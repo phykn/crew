@@ -438,6 +438,7 @@ function CopyAnswer({ text }: { text: string }) {
       variant="quiet"
       size="sm"
       iconOnly
+      bare
       className="copy-answer"
       data-copied={copied || undefined}
       aria-label={t(copied ? 'chat.copied' : 'chat.copy')}

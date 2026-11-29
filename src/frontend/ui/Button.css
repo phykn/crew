@@ -115,6 +115,13 @@
   opacity: 0.4;
 }
 
+/* Bare keeps its resting look under the pointer: nothing lights up, nothing presses in */
+.ui-button--bare:hover:not(:disabled),
+.ui-button--bare:active:not(:disabled) {
+  background: none;
+  color: var(--text-muted);
+}
+
 /* Row: a whole line; the screen lays out what is inside */
 .ui-button--row {
   justify-content: flex-start;

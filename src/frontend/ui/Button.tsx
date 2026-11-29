@@ -9,6 +9,8 @@ type ButtonProps = Omit<ComponentProps<'button'>, 'aria-pressed'> & {
   tone?: 'danger' | 'muted';
   size?: 'sm' | 'md' | 'lg';
   iconOnly?: boolean;
+  // Bare: acts where it stands, with no hover or press chrome of its own
+  bare?: boolean;
   pressed?: boolean;
   // Unsaved changes wait behind this button
   dirty?: boolean;
@@ -24,6 +26,7 @@ export function Button({
   tone,
   size,
   iconOnly,
+  bare,
   pressed,
   dirty,
   wrap,
@@ -40,6 +43,7 @@ export function Button({
     sized && `ui-button--${sized}`,
     text && `ui-button--text-${text}`,
     iconOnly && 'ui-button--icon',
+    bare && 'ui-button--bare',
     tone && `ui-button--${tone}`,
     wrap && 'ui-button--wrap',
     className,
