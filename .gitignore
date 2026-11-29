@@ -13,3 +13,7 @@ playwright-report/
 demo/video/assets/
 demo/video/renders/
 demo/video/.hyperframes/
+
+# Coding agents' scratch folders and macOS cruft
+.DS_Store
+.codex-attachments/

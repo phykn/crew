@@ -28,3 +28,33 @@ test("a resumed Claude session reports running totals, so usage counts only each
   );
   expect(usage).toEqual({ sonnet: [6, 80, 0.08], opus: [1, 20, 0.02] });
 });
+
+test('OpenCode keeps its own session and per-run totals when switching engines', () => {
+  const { store, project } = openScratch();
+  const p = store.addProject(project);
+  const s = store.createSession(p.id);
+  store.seedMembers(p.id, [{ key: 'coder', nickname: 'Coder', model: 'sonnet' }]);
+  const member = store.readMember(p.id, 'coder');
+  const agent = store.openAgentSession(s.id, member.id).id;
+  store.writeAgentId(agent, 'claude', 'claude-session', 'sonnet');
+  store.writeAgentId(agent, 'opencode', 'opencode-session', 'local');
+  expect(store.openAgentSession(s.id, member.id)).toMatchObject({ claudeId: 'claude-session', model: 'sonnet' });
+  expect(store.openAgentSession(s.id, member.id, 'opencode')).toMatchObject({
+    claudeId: 'opencode-session',
+    model: 'local',
+  });
+
+  const spend = (model: string, inputTokens: number, engine: 'opencode' | 'claude') =>
+    store.finishRun(store.startRun(agent, model, null, false, engine), {
+      status: 'done',
+      usage: { turns: 1, inputTokens, outputTokens: 0, costUsd: 0 },
+    });
+  spend('sonnet', 10, 'claude');
+  spend('local', 20, 'opencode');
+  spend('local', 25, 'opencode');
+  spend('sonnet', 35, 'claude');
+  expect(Object.fromEntries(sumUsage(store.listRunSpend(s.id)).map((u) => [u.model, u.inputTokens]))).toEqual({
+    sonnet: 35,
+    local: 45,
+  });
+});

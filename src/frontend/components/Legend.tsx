@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import type { CrewMember } from '../../backend/domain/crew';
 import { MODELS } from '../../shared';
-import { type Args, call } from '../api';
+import { type Args, call, follow } from '../api';
 import { Fold } from '../ui/Fold';
 import { Label } from '../ui/Field';
 import { Badge } from '../ui/Badge';
@@ -33,6 +33,16 @@ export function Legend({ members, onMemory }: { members: CrewMember[]; onMemory:
   }, []);
   const [shown, setShown] = useState<Definition | null>(null);
   const [resetting, setResetting] = useState(false);
+  const [localModel, setLocalModel] = useState<string | null>(null);
+  useEffect(
+    () =>
+      follow(
+        async () => (await call('connections.list')).find((p) => p.id === 'opencode-local' && p.active)?.model ?? null,
+        setLocalModel,
+        (topic) => topic === 'connections',
+      ),
+    [],
+  );
   const current = members.find((m) => m.id === shown?.id);
 
   function update(m: CrewMember, change: Omit<Args<'members.update'>, 'id'>) {
@@ -67,7 +77,9 @@ export function Legend({ members, onMemory }: { members: CrewMember[]; onMemory:
                 <span className="hired-dot" aria-hidden="true" />
                 <span className="role">{m.role}</span>
                 <span className="nick">{m.nickname}</span>
-                <span className="model-tag">{m.status === 'hired' ? modelLabel(m.model) : t('legend.unhired')}</span>
+                <span className="model-tag">
+                  {m.status === 'hired' ? modelLabel(localModel ?? m.model) : t('legend.unhired')}
+                </span>
               </Button>
             </li>
           ))}
@@ -80,12 +92,16 @@ export function Legend({ members, onMemory }: { members: CrewMember[]; onMemory:
         {current && (
           <div className="member-basics">
             <Nickname member={current} onSave={(nickname) => update(current, { nickname })} />
-            <Choice
-              label={t('legend.model', { role: current.role })}
-              value={current.model}
-              options={MODEL_OPTIONS}
-              onChange={(model) => update(current, { model: model as Args<'members.update'>['model'] })}
-            />
+            {localModel ? (
+              <Label text={t('legend.model', { role: current.role })}>{modelLabel(localModel)}</Label>
+            ) : (
+              <Choice
+                label={t('legend.model', { role: current.role })}
+                value={current.model}
+                options={MODEL_OPTIONS}
+                onChange={(model) => update(current, { model: model as Args<'members.update'>['model'] })}
+              />
+            )}
             {!current.kept && (
               <Label inline text={t('legend.hire')} className="hire">
                 <Switch

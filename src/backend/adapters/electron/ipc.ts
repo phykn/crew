@@ -151,6 +151,13 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'connections.removeKey': handle(z.object({ id: provider }), (a) => chat.connections.removeKey(a.id)),
     'connections.use': handle(z.object({ id: provider }), (a) => chat.connections.use(a.id)),
     'connections.check': handle(z.object({ id: provider }), (a) => chat.connections.check(a.id)),
+    'connections.openCodeModels': handle(z.undefined(), () => chat.connections.openCodeModels()),
+    'connections.useOpenCode': handle(z.object({ model: z.string().min(1) }), ({ model }) =>
+      chat.connections.useOpenCode(model),
+    ),
+    'connections.checkOpenCode': handle(z.object({ model: z.string().min(1) }), ({ model }) =>
+      chat.connections.checkOpenCode(model),
+    ),
     'members.reset': handle(z.object({ id }), (a) => members.reset(a.id)),
     'members.permissions': handle(z.object({ id }), (a) => {
       const member = store.readMemberById(a.id);

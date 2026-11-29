@@ -64,4 +64,7 @@ export const MIGRATIONS = [
      id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE, kind TEXT NOT NULL,
      version INTEGER NOT NULL, rules TEXT NOT NULL, layout TEXT, author TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL,
      UNIQUE (project_id, kind, version));`,
+  `ALTER TABLE agent_sessions ADD COLUMN opencode_id TEXT;
+   ALTER TABLE agent_sessions ADD COLUMN opencode_model TEXT;
+   ALTER TABLE runs ADD COLUMN engine TEXT NOT NULL DEFAULT 'claude';`,
 ];

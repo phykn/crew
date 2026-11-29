@@ -42,6 +42,7 @@ export function Choice({
   options,
   onChange,
   label,
+  placeholder,
   size,
   wide,
 }: {
@@ -49,13 +50,16 @@ export function Choice({
   options: Option[];
   onChange: (v: string) => void;
   label: string;
+  placeholder?: string;
   size?: Size;
   wide?: boolean;
 }) {
   return (
     <Select.Root value={value} onValueChange={onChange}>
       <ChoiceTrigger label={label} size={size} wide={wide}>
-        <ChoiceValue />
+        <ChoiceValue>
+          <Select.Value placeholder={placeholder} />
+        </ChoiceValue>
       </ChoiceTrigger>
       <SelectMenu>
         {options.map((o) => (

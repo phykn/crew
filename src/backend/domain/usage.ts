@@ -1,3 +1,5 @@
+import type { AgentEngine } from './providers';
+
 // What a run spent, as the SDK reported it
 type Spend = { inputTokens: number; outputTokens: number; costUsd: number };
 // One run as recorded: whose session it ran on, how long it took, and the totals the SDK reported at its end
@@ -7,6 +9,7 @@ export type RunSpend = Spend & {
   model: string;
   seconds: number;
   side: boolean;
+  engine?: AgentEngine;
 };
 // A member's spend on one model in a session
 export type Usage = Spend & { memberId: number; model: string; runs: number; seconds: number };
@@ -33,9 +36,10 @@ export function usage(runs: RunSpend[]): Usage[] {
   const before = new Map<number, RunSpend>();
   for (const r of runs) {
     const last = before.get(r.agentSessionId);
-    const own = ownSpend(r, last && last.model === r.model ? last : null);
+    const own = r.engine === 'opencode' ? r : ownSpend(r, last && last.model === r.model ? last : null);
     // A run that never reported (still running, or cut before its result) says nothing about the session's totals
-    if (!r.side && (r.costUsd || r.inputTokens || r.outputTokens)) before.set(r.agentSessionId, r);
+    if (r.engine !== 'opencode' && !r.side && (r.costUsd || r.inputTokens || r.outputTokens))
+      before.set(r.agentSessionId, r);
     const key = `${r.memberId} ${r.model}`;
     const sum = sums.get(key) ?? { memberId: r.memberId, model: r.model, runs: 0, seconds: 0, ...NO_SPEND };
     sums.set(key, {

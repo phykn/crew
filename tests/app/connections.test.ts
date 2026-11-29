@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { openChat } from '../support';
 
 test('the crew runs on the subscription with no key until the API, once its key is saved, is put in use', () => {
@@ -27,4 +27,20 @@ test('the crew runs on the subscription with no key until the API, once its key 
 test("the API's check without a saved key says so instead of asking anyone", async () => {
   const { chat } = openChat();
   expect(await chat.connections.check('claude-api')).toEqual({ ok: false, error: { code: 'account.noKey' } });
+});
+
+test('selects an explicit OpenCode model and keeps the current one when another is unavailable', async () => {
+  const { chat } = openChat();
+  const model = { id: 'opencode/vision', provider: 'opencode', name: 'Vision', vision: true };
+  const unavailable = { ok: false, error: { code: 'connect.opencodeUnavailable', model: 'ollama/missing' } } as const;
+  const models = vi
+    .spyOn(chat.localAgent, 'models')
+    .mockResolvedValueOnce({ ok: true, models: [model] })
+    .mockResolvedValueOnce(unavailable);
+  await expect(chat.connections.useOpenCode(model.id)).resolves.toEqual({ ok: true });
+  expect(chat.connections.engine()).toBe('opencode');
+  expect(chat.connections.model('opencode', 'sonnet')).toBe(model.id);
+  await expect(chat.connections.useOpenCode('ollama/missing')).resolves.toEqual(unavailable);
+  expect(chat.connections.localModel()).toBe(model.id);
+  expect(models.mock.calls).toEqual([[model.id], ['ollama/missing']]);
 });

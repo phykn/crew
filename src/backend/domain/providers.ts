@@ -1,8 +1,15 @@
 import type { Say } from '../../shared';
 
 // Each connection is its own service, so another joins here with an adapter that runs the crew on it; one with a key needs it saved first
-export const PROVIDERS = [{ id: 'claude-subscription' }, { id: 'claude-api', key: true }] as const;
+export const PROVIDERS = [
+  { id: 'claude-subscription' },
+  { id: 'claude-api', key: true },
+  { id: 'opencode-local' },
+] as const;
 export type ProviderId = (typeof PROVIDERS)[number]['id'];
+export type OpenCodeModel = { id: string; provider: string; name: string; vision: boolean };
+export type OpenCodeCatalog = { ok: true; models: OpenCodeModel[] } | { ok: false; error: Say };
+export type AgentEngine = 'claude' | 'opencode';
 export const DEFAULT_PROVIDER: ProviderId = 'claude-subscription';
 
 // Who a connection answers as, and on which plan when it is a subscription

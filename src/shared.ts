@@ -15,6 +15,7 @@ export const imageUrl = (messageId: number, n: number, sentAt: string) =>
   `${IMAGE_SCHEME}://message/${messageId}/${n}?at=${encodeURIComponent(sentAt)}`;
 
 export const MODELS = ['haiku', 'sonnet', 'opus'] as const;
+export const OLLAMA_URL = 'http://127.0.0.1:11434';
 
 // The shipped crew in legend order, each with the model it starts on
 export const MEMBERS: Record<string, { model: (typeof MODELS)[number] }> = {

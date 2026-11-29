@@ -22,7 +22,7 @@ import type {
 } from '../domain/records';
 import type { RunSpend } from '../domain/usage';
 import type { Crew } from '../domain/crew';
-import type { Account } from '../domain/providers';
+import type { Account, AgentEngine, OpenCodeCatalog } from '../domain/providers';
 import type { Step, Workflow } from '../domain/workflow';
 import type { Chat } from './chat';
 
@@ -90,9 +90,9 @@ export interface ConversationRecords {
 }
 
 interface RunRecords {
-  openAgentSession(sessionId: number, memberId: number): AgentSession;
-  writeClaudeId(agentSessionId: number, claudeId: string, model: string): void;
-  startRun(agentSessionId: number, model: string, taskId?: number | null, side?: boolean): number;
+  openAgentSession(sessionId: number, memberId: number, engine?: AgentEngine): AgentSession;
+  writeAgentId(agentSessionId: number, engine: AgentEngine, id: string, model: string): void;
+  startRun(agentSessionId: number, model: string, taskId?: number | null, side?: boolean, engine?: AgentEngine): number;
   finishRun(id: number, out: RunResult): void;
   listRunSpend(sessionId: number): RunSpend[];
 }
@@ -191,6 +191,11 @@ export interface Agent {
   check(key: string | null): Promise<Account>;
 }
 
+export interface LocalAgent extends Pick<Agent, 'start'> {
+  models(selected?: string): Promise<OpenCodeCatalog>;
+  check(model: string): Promise<Account>;
+}
+
 // Saved credentials, unreadable to anyone who copies the record file
 export interface Secrets {
   read(name: string): string | null;
@@ -244,6 +249,7 @@ export type Paths = { output: string; protected: string[] };
 export type Ports = {
   records: Records;
   agent: Agent;
+  localAgent: LocalAgent;
   secrets: Secrets;
   files: Files;
   versions: Versions;

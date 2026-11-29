@@ -1,6 +1,6 @@
 import type { Image, Mode, Say } from '../../shared';
 import type { Crew } from '../domain/crew';
-import type { Agent, Feed, Files, Paths, Ports, Records, Secrets, ToolServers, Versions } from './ports';
+import type { Agent, Feed, Files, LocalAgent, Paths, Ports, Records, Secrets, ToolServers, Versions } from './ports';
 import { Connections } from './connections';
 import { Questions } from './questions';
 import { Requests } from './requests';
@@ -23,6 +23,7 @@ export class Chat {
 
   readonly store: Records;
   readonly agent: Agent;
+  readonly localAgent: LocalAgent;
   readonly secrets: Secrets;
   readonly connections: Connections;
   readonly files: Files;
@@ -35,6 +36,7 @@ export class Chat {
   constructor(ports: Ports) {
     this.store = ports.records;
     this.agent = ports.agent;
+    this.localAgent = ports.localAgent;
     this.secrets = ports.secrets;
     this.files = ports.files;
     this.versions = ports.versions;

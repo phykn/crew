@@ -8,6 +8,7 @@ import { guardMember } from './guard';
 import { projectWrites, type Policy } from '../domain/policy';
 import { Locks } from './locks';
 import { usage } from '../domain/usage';
+import type { AgentEngine } from '../domain/providers';
 
 type RunOptions = {
   images?: Image[];
@@ -19,7 +20,14 @@ type RunOptions = {
   alive?: () => boolean;
 };
 
-type Active = { run: AgentRun; memberId: number; sessionId: number; taskId: number | null; secretary: boolean };
+type Active = {
+  run: AgentRun;
+  engine: AgentEngine;
+  memberId: number;
+  sessionId: number;
+  taskId: number | null;
+  secretary: boolean;
+};
 
 // Every member run: one at a time per member and session, each behind its own guard
 export class Runs {
@@ -48,12 +56,13 @@ export class Runs {
   }
 
   // Each Claude session's memory and wiki index as last sent, so an unchanged one is not sent again
-  contexts = new Map<number, string>();
+  contexts = new Map<string, string>();
 
   // Whether the member's next run continues its Claude session, which already holds what it was told
   resumes(member: Member, sessionId: number) {
-    const a = this.chat.store.openAgentSession(sessionId, member.id);
-    return !!a.claudeId && a.model === member.model;
+    const engine = this.chat.connections.engine();
+    const a = this.chat.store.openAgentSession(sessionId, member.id, engine);
+    return !!a.claudeId && a.model === this.chat.connections.model(engine, member.model);
   }
 
   // Runs one member in its own Claude session for this app session, after whatever it is already doing
@@ -88,17 +97,27 @@ export class Runs {
     if (member.status !== 'hired' || member.leaving) return skipped('failed', NOT_HIRED);
     const project = store.projectOf(sessionId);
     const settings = members.settings(member);
-    const agentSession = store.openAgentSession(sessionId, member.id);
+    const engine = this.chat.connections.engine();
+    const model = this.chat.connections.model(engine, member.model);
+    if (!model) return skipped('failed', 'Choose an OpenCode model in Connect.');
+    const agent = engine === 'opencode' ? this.chat.localAgent : this.chat.agent;
+    const agentSession = store.openAgentSession(sessionId, member.id, engine);
     // A Claude session started on another model is not continued; the new one is handed what came before
-    const resume = this.resumes(member, sessionId) ? agentSession.claudeId : null;
+    const resume = agentSession.model === model ? agentSession.claudeId : null;
     let prompt = typeof given === 'function' ? given(!!resume) : given;
-    if (agentSession.claudeId && !resume) prompt = `${this.handoff(member, sessionId)}\n\n${prompt}`;
+    if (
+      !resume &&
+      (agentSession.claudeId ||
+        store.openAgentSession(sessionId, member.id, engine === 'claude' ? 'opencode' : 'claude').claudeId)
+    )
+      prompt = `${this.handoff(member, sessionId)}\n\n${prompt}`;
     // Memory and the wiki index change often, so they ride in the prompt and the system prompt stays cached
     const context = this.chat.wiki.context(project.id, member.id);
-    if (!resume || this.contexts.get(agentSession.id) !== context) prompt = `${context}\n\n${prompt}`;
-    const run = this.chat.agent.start({
+    const contextKey = `${engine}:${agentSession.id}`;
+    if (!resume || this.contexts.get(contextKey) !== context) prompt = `${context}\n\n${prompt}`;
+    const run = agent.start({
       cwd: project.path,
-      model: member.model,
+      model,
       system: this.system(member, project),
       mcpServers: {
         ...crew.mcpServers(settings),
@@ -106,26 +125,26 @@ export class Runs {
         ...opts.mcpServers,
       },
       resume,
-      canUseTool: this.guard(member, project, sessionId, taskId),
+      canUseTool: this.guard(member, project, sessionId, taskId, engine),
       schema: opts.schema,
       onText: opts.onText,
       onReply: opts.onReply,
     });
     // A run that waited in its lane for work no longer wanted never starts
     if (opts.alive?.() === false) return skipped('stopped');
-    const active = { run, memberId: member.id, sessionId, taskId, secretary: member.key === 'interpreter' };
+    const active = { run, engine, memberId: member.id, sessionId, taskId, secretary: member.key === 'interpreter' };
     this.active.add(active);
     if (this.active.size === 1) this.chat.emit('busy', true);
-    const runId = store.startRun(agentSession.id, member.model, taskId);
+    const runId = store.startRun(agentSession.id, model, taskId, false, engine);
     const out: RunOutput = await run.run(prompt, opts.images).finally(() => {
       this.active.delete(active);
       if (this.active.size === 0) this.chat.emit('busy', false);
     });
     // A member let go mid-run leaves once this run, its last, has ended
     if (!this.busy(member.id) && store.readMemberById(member.id).leaving) members.leave(member.id);
-    if (out.claudeId) store.writeClaudeId(agentSession.id, out.claudeId, member.model);
+    if (out.claudeId) store.writeAgentId(agentSession.id, engine, out.claudeId, model);
     // Only a run that answered surely read its context
-    if (out.claudeId && out.status === 'done') this.contexts.set(agentSession.id, context);
+    if (out.claudeId && out.status === 'done') this.contexts.set(contextKey, context);
     store.finishRun(runId, out);
     return out;
   }
@@ -148,24 +167,30 @@ export class Runs {
   async ask(member: Member, sessionId: number, question: string): Promise<RunOutput | null> {
     const { store } = this.chat;
     const project = store.projectOf(sessionId);
-    const agentSession = store.openAgentSession(sessionId, member.id);
-    const working = [...this.active].find((a) => a.memberId === member.id && a.sessionId === sessionId)?.run;
-    const claudeId = working?.claudeId ?? agentSession.claudeId;
+    const working = [...this.active].find((a) => a.memberId === member.id && a.sessionId === sessionId);
+    const engine = working?.engine ?? this.chat.connections.engine();
+    const agentSession = store.openAgentSession(sessionId, member.id, engine);
+    const claudeId = working?.run.claudeId ?? agentSession.claudeId;
     if (!claudeId) return null;
-    const model = working?.model ?? agentSession.model ?? member.model;
-    const run = this.chat.agent.start({
+    const model = working?.run.model ?? agentSession.model ?? this.chat.connections.model(engine, member.model);
+    if (!model) return null;
+    const agent = engine === 'opencode' ? this.chat.localAgent : this.chat.agent;
+    const run = agent.start({
       cwd: project.path,
       model,
       system: this.system(member, project),
       resume: claudeId,
       fork: true,
       // Read-only tools need no permission, so they still work; anything else would change what the member is working on
-      canUseTool: async () => ({
-        behavior: 'deny',
-        message: 'This is a side question: answer from what you know and can read.',
-      }),
+      canUseTool: async (tool, input) =>
+        engine === 'opencode' && ['Read', 'LS'].includes(tool)
+          ? { behavior: 'allow', updatedInput: input }
+          : {
+              behavior: 'deny',
+              message: 'This is a side question: answer from what you know and can read.',
+            },
     });
-    const runId = store.startRun(agentSession.id, model, null, true);
+    const runId = store.startRun(agentSession.id, model, null, true, engine);
     const out = await run.run(
       `[Side question from the user, through the interpreter] You are answering in a copy of your session: nothing you do here reaches your work, and you cannot change files. Answer in a few sentences in the user's language.\n\n${question}`,
     );
@@ -190,7 +215,7 @@ export class Runs {
             .slice(-10)
             .map((r) => `Task #${r.taskId} ${r.stepId}: ${r.handback!.summary}`);
     return [
-      '[Handoff] Your earlier session in this conversation cannot be continued (the model changed). What happened so far:',
+      '[Handoff] Your earlier session in this conversation is on a different model or engine. What happened so far:',
       ...lines,
     ].join('\n');
   }
@@ -221,10 +246,13 @@ export class Runs {
     return this.chat.files.ensureDir(path.join(this.chat.paths.output, String(project.id), scope));
   }
 
-  guard(member: Member, project: Project, sessionId: number, taskId: number | null) {
+  guard(member: Member, project: Project, sessionId: number, taskId: number | null, engine: AgentEngine = 'claude') {
     const scope = taskId ? `task-${taskId}` : `session-${sessionId}`;
     // Read from the record on every call, so a permission changed or revoked mid-run applies to the next call
-    const policy = () => this.policy(this.chat.store.readMemberById(member.id), project, scope);
+    const policy = () => ({
+      ...this.policy(this.chat.store.readMemberById(member.id), project, scope),
+      resolvePath: engine === 'opencode' ? (file: string) => this.chat.files.realPath(file) : undefined,
+    });
     const reserve = taskId
       ? (tool: string, input: Record<string, unknown>) => this.reserve(project, taskId, policy(), tool, input)
       : (tool: string, input: Record<string, unknown>) => this.checkFree(project, policy(), tool, input);

@@ -9,6 +9,9 @@
   box-shadow: var(--shadow-float);
   list-style: none;
 }
+.ui-menu [data-radix-select-viewport] {
+  max-height: calc(var(--radix-select-content-available-height) - 2 * (var(--sp-1) + var(--bw)));
+}
 .ui-menu-item {
   display: flex;
   flex-wrap: wrap;

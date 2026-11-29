@@ -1,10 +1,11 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import type { Account } from '../../backend/domain/providers';
 import { call, follow } from '../api';
-import { providerName, say } from '../locale';
+import { modelLabel, providerName, say } from '../locale';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Confirm } from '../ui/Confirm';
+import { Choice } from '../ui/Choice';
 import { Input } from '../ui/Field';
 import { t } from '../lang';
 
@@ -24,10 +25,116 @@ export function Connections() {
   );
   return (
     <div className="connections">
-      {providers.map((p) => (
-        <Connection key={p.id} provider={p} />
-      ))}
+      {providers.map((p) =>
+        p.id === 'opencode-local' ? (
+          <OpenCodeConnection key={p.id} active={p.active} model={p.model} />
+        ) : (
+          <Connection key={p.id} provider={p} />
+        ),
+      )}
     </div>
+  );
+}
+
+function OpenCodeConnection({ active, model }: { active: boolean; model: string | null }) {
+  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof call<'connections.openCodeModels'>>> | null>(null);
+  const [selected, setSelected] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState<Account | null>(null);
+  const label = t('connect.opencode');
+
+  useEffect(() => {
+    let current = true;
+    call('connections.openCodeModels')
+      .catch(() => ({ ok: false, error: { code: 'connect.opencodeFailed' } }) as const)
+      .then((catalog) => {
+        if (current) setCatalog(catalog);
+      });
+    return () => {
+      current = false;
+    };
+  }, [refresh]);
+
+  const models = catalog?.ok ? catalog.models : [];
+  const choice = models.find(({ id }) => id === (selected || model));
+  const act = async (use: boolean) => {
+    if (!choice) return;
+    setBusy(true);
+    try {
+      if (use) {
+        const result = await call('connections.useOpenCode', { model: choice.id });
+        setResult(result.ok ? null : result);
+      } else {
+        setResult(await call('connections.checkOpenCode', { model: choice.id }));
+      }
+    } catch {
+      setResult({ ok: false, error: { code: 'connect.opencodeFailed' } });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="connection" aria-label={label} data-active={active || undefined}>
+      <header className="connection-head">
+        <h3>{label}</h3>
+        {active && <Badge>{t('connect.inUse')}</Badge>}
+        {(!catalog || busy) && <Badge tone="wait">{t('connect.checking')}</Badge>}
+        {result && <Badge tone={result.ok ? 'ok' : 'bad'}>{t(result.ok ? 'connect.ok' : 'connect.notOk')}</Badge>}
+        <span className="connection-actions">
+          <Button
+            disabled={!catalog || busy}
+            onClick={() => {
+              setCatalog(null);
+              setResult(null);
+              setRefresh((n) => n + 1);
+            }}
+          >
+            {t('connect.opencodeRefresh')}
+          </Button>
+          <Button disabled={!choice || busy} onClick={() => void act(false)}>
+            {t('connect.check')}
+          </Button>
+        </span>
+      </header>
+      <p className="connection-how" role="status">
+        {result
+          ? result.ok
+            ? t('connect.opencodeOk', { name: modelLabel(result.who) })
+            : say(result.error)
+          : catalog && !catalog.ok
+            ? say(catalog.error)
+            : active && model
+              ? t('connect.opencodeActive', { name: model })
+              : t('connect.opencodeHow')}
+      </p>
+      {models.length > 0 && (
+        <div className="connection-key">
+          <Choice
+            value={choice?.id ?? ''}
+            onChange={(value) => {
+              setSelected(value);
+              setResult(null);
+            }}
+            options={models.map(({ id, provider, name, vision }) => ({
+              value: id,
+              label: `${name} · ${provider}`,
+              hint: t(vision ? 'connect.opencodeVision' : 'connect.opencodeText'),
+            }))}
+            label={t('connect.opencodeModel')}
+            placeholder={t('connect.opencodeChoose')}
+          />
+          <Button
+            variant="primary"
+            disabled={!choice || busy || (active && choice.id === model)}
+            onClick={() => void act(true)}
+          >
+            {t('connect.use')}
+          </Button>
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -14,6 +14,7 @@ export type Policy = {
   output: string;
   // The app's own record and crew files: a member who could rewrite these could switch the guard off
   protected: string[];
+  resolvePath?: (file: string) => string;
   mode: Mode;
 };
 
@@ -132,17 +133,22 @@ function checkShell(policy: Policy, cmd: string): Verdict {
 }
 
 function checkWrite(policy: Policy, file: string): Verdict {
-  if (policy.protected.some((p) => inside(file, p))) {
+  if (policy.protected.some((p) => insideWrite(policy, file, p))) {
     return { kind: 'deny', reason: `${file} keeps the app's record and crew working; only the user changes it` };
   }
   const allowed = [policy.output, ...(policy.write === 'project' ? [policy.project] : [])];
-  if (policy.write === 'none' || !allowed.some((a) => inside(file, a))) {
+  if (policy.write === 'none' || !allowed.some((a) => insideWrite(policy, file, a))) {
     return {
       kind: 'deny',
       reason: `${file} is outside where ${policy.role} may write (${policy.write === 'none' ? 'nowhere' : allowed.join(', ')})`,
     };
   }
   return { kind: 'allow' };
+}
+
+function insideWrite(policy: Policy, file: string, dir: string) {
+  const resolve = policy.resolvePath;
+  return resolve && path.isAbsolute(file) ? inside(resolve(file), resolve(dir)) : inside(file, dir);
 }
 
 function resolveTarget(target: string, cwd: string) {
@@ -238,7 +244,7 @@ export function projectWrites(policy: Policy, tool: string, input: Record<string
   if (policy.write !== 'project' || READ_ONLY.includes(tool) || tool.startsWith('mcp__')) return [];
   const files = namedWrites(tool, input);
   if (SHELLS.includes(tool) && (!files.length || files.some((t) => BUILT.test(t)))) return [policy.project];
-  return files.map((t) => resolveTarget(t, policy.project)).filter((f) => inside(f, policy.project));
+  return files.map((t) => resolveTarget(t, policy.project)).filter((f) => insideWrite(policy, f, policy.project));
 }
 
 export function inside(file: string, dir: string) {

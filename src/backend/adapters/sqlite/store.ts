@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { AgentEngine } from '../../domain/providers';
 import { ALLOW, CANCEL } from '../../domain/answers';
 import { RESTARTED } from '../../domain/task';
 import type { Workflow } from '../../domain/workflow';
@@ -264,21 +265,26 @@ export class Store implements Records {
     return rows.map((r) => ({ say: JSON.parse(r.change), at: r.at }));
   }
 
-  openAgentSession(sessionId: number, memberId: number): AgentSession {
+  openAgentSession(sessionId: number, memberId: number, engine: AgentEngine = 'claude'): AgentSession {
     this.db
       .prepare('INSERT OR IGNORE INTO agent_sessions (session_id, member_id, created_at) VALUES (?, ?, ?)')
       .run(sessionId, memberId, now());
+    const id = engine === 'claude' ? 'claude_id' : 'opencode_id';
+    const model = engine === 'claude' ? 'model' : 'opencode_model';
     return this.db
       .prepare(
-        'SELECT id, session_id AS sessionId, member_id AS memberId, claude_id AS claudeId, model FROM agent_sessions WHERE session_id = ? AND member_id = ?',
+        `SELECT id, session_id AS sessionId, member_id AS memberId, ${id} AS claudeId, ${model} AS model
+         FROM agent_sessions WHERE session_id = ? AND member_id = ?`,
       )
       .get(sessionId, memberId) as AgentSession;
   }
 
-  writeClaudeId(agentSessionId: number, claudeId: string, model: string) {
+  writeAgentId(agentSessionId: number, engine: AgentEngine, session: string, model: string) {
+    const id = engine === 'claude' ? 'claude_id' : 'opencode_id';
+    const column = engine === 'claude' ? 'model' : 'opencode_model';
     this.db
-      .prepare('UPDATE agent_sessions SET claude_id = ?, model = ? WHERE id = ?')
-      .run(claudeId, model, agentSessionId);
+      .prepare(`UPDATE agent_sessions SET ${id} = ?, ${column} = ? WHERE id = ?`)
+      .run(session, model, agentSessionId);
   }
 
   addMessage(
@@ -412,12 +418,18 @@ export class Store implements Records {
     ).map((e) => ({ ...e, say: JSON.parse(e.say) }));
   }
 
-  startRun(agentSessionId: number, model: string, taskId: number | null = null, side = false): number {
+  startRun(
+    agentSessionId: number,
+    model: string,
+    taskId: number | null = null,
+    side = false,
+    engine: AgentEngine = 'claude',
+  ): number {
     const { lastInsertRowid } = this.db
       .prepare(
-        "INSERT INTO runs (agent_session_id, model, started_at, status, task_id, side) VALUES (?, ?, ?, 'running', ?, ?)",
+        "INSERT INTO runs (agent_session_id, model, started_at, status, task_id, side, engine) VALUES (?, ?, ?, 'running', ?, ?, ?)",
       )
-      .run(agentSessionId, model, now(), taskId, side ? 1 : 0);
+      .run(agentSessionId, model, now(), taskId, side ? 1 : 0, engine);
     return Number(lastInsertRowid);
   }
 
@@ -436,7 +448,7 @@ export class Store implements Records {
       .prepare(
         `SELECT a.member_id AS memberId, r.agent_session_id AS agentSessionId, r.model,
                 COALESCE((julianday(r.ended_at) - julianday(r.started_at)) * 86400, 0) AS seconds,
-                r.input_tokens AS inputTokens, r.output_tokens AS outputTokens, r.cost_usd AS costUsd, r.side
+                r.input_tokens AS inputTokens, r.output_tokens AS outputTokens, r.cost_usd AS costUsd, r.side, r.engine
          FROM runs r JOIN agent_sessions a ON a.id = r.agent_session_id WHERE a.session_id = ? ORDER BY r.id`,
       )
       .all(sessionId) as (Omit<RunSpend, 'side'> & { side: number })[];
