@@ -47,6 +47,12 @@ const mcpStatus = z.object({
   data: z.array(z.object({ name: z.string(), status: z.object({ status: z.string(), error: z.string().optional() }) })),
 });
 
+// The wait's own timeout says a bare TimeoutError; a run that dies there should say what never connected
+export function toolWaitError(error: unknown, signal: AbortSignal, servers: string[]): Error | undefined {
+  if (signal.reason?.name !== 'TimeoutError') return undefined;
+  return new Error(`OpenCode did not connect to the crew tools (${servers.join(', ')}) within 60 seconds`);
+}
+
 class OpenCodeRun implements AgentRun {
   readonly model: string;
   claudeId: string | null;
@@ -141,18 +147,22 @@ class OpenCodeRun implements AgentRun {
   }
 
   private async waitForTools(workspace: string, servers: string[]) {
-    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(10_000)]);
+    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(60_000)]);
     const route = '/api/mcp?' + new URLSearchParams({ 'location[directory]': workspace });
-    for (;;) {
-      const response = await this.host!.request(route, { signal });
-      const { data } = mcpStatus.parse(await response.json());
-      const unavailable = data.find(({ name, status }) => servers.includes(name) && status.status === 'failed');
-      if (unavailable)
-        throw new Error(`OpenCode could not connect to ${unavailable.name}: ${unavailable.status.error}`);
-      if (servers.every((name) => data.some((entry) => entry.name === name && entry.status.status === 'connected'))) {
-        return;
+    try {
+      for (;;) {
+        const response = await this.host!.request(route, { signal });
+        const { data } = mcpStatus.parse(await response.json());
+        const unavailable = data.find(({ name, status }) => servers.includes(name) && status.status === 'failed');
+        if (unavailable)
+          throw new Error(`OpenCode could not connect to ${unavailable.name}: ${unavailable.status.error}`);
+        if (servers.every((name) => data.some((entry) => entry.name === name && entry.status.status === 'connected'))) {
+          return;
+        }
+        await delay(150, undefined, { signal });
       }
-      await delay(150, undefined, { signal });
+    } catch (error) {
+      throw toolWaitError(error, signal, servers) ?? error;
     }
   }
 
