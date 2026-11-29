@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -26,7 +26,8 @@ export function resetModelCatalog(data: string) {
     if (!existsSync(file)) return;
     const db = new DatabaseSync(file);
     try {
-      db.exec("DELETE FROM kv WHERE key LIKE 'models-dev:v2:catalog%'");
+      // A short wait, since a busy record only means a stale catalog for one start
+      db.exec("PRAGMA busy_timeout = 500; DELETE FROM kv WHERE key LIKE 'models-dev:v2:catalog%'");
     } finally {
       db.close();
     }
@@ -35,11 +36,24 @@ export function resetModelCatalog(data: string) {
   }
 }
 
-// OpenWork writes its provider connections (API keys, plugins) into its own opencode config; sharing
-// it lets crew offer the same model list OpenWork shows, with or without OpenWork running
-export function sharedOpenWorkConfig(home = homedir()) {
-  const dir = path.join(home, '.config', 'openwork', 'opencode-v2', 'state', 'config');
-  return existsSync(path.join(dir, 'opencode.json')) ? { OPENCODE_CONFIG_DIR: dir } : {};
+export function openWorkConfigFile(home = homedir()) {
+  return path.join(home, '.config', 'openwork', 'opencode-v2', 'state', 'config', 'opencode.json');
+}
+
+// OpenWork's opencode config holds the user's provider connections; crew reuses just those, written
+// beside its own config: the desktop's plugins reach for OpenWork's own servers, and one that
+// cannot answer disables the whole MCP subsystem, which once stalled runs for their whole wait
+export function sharedOpenWorkConfig(into: string, from = openWorkConfigFile()) {
+  try {
+    const shared = JSON.parse(readFileSync(from, 'utf8'));
+    if (!shared.providers) return {};
+    mkdirSync(into, { recursive: true });
+    writeFileSync(path.join(into, 'opencode.json'), JSON.stringify({ providers: shared.providers }), { mode: 0o600 });
+    return { OPENCODE_CONFIG_DIR: into };
+  } catch {
+    // No OpenWork config, or one that cannot be read: the app runs on its own connections alone
+    return {};
+  }
 }
 
 export function openCodeEnvironment(dir: string, data: string, config: string) {
@@ -51,7 +65,7 @@ export function openCodeEnvironment(dir: string, data: string, config: string) {
     XDG_CACHE_HOME: path.join(dir, 'cache'),
     XDG_STATE_HOME: path.join(dir, 'state'),
     OPENCODE_CONFIG: config,
-    ...sharedOpenWorkConfig(),
+    ...sharedOpenWorkConfig(path.join(dir, 'config')),
   };
 }
 

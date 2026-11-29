@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -34,11 +34,20 @@ test('skips a state with no database yet without failing', async () => {
   expect(() => resetModelCatalog(dir)).not.toThrow();
 });
 
-test('shares the OpenWork config only when it exists', async () => {
+test('writes the OpenWork providers alone where the run can read them', async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'crew-host-'));
-  expect(sharedOpenWorkConfig(dir)).toEqual({});
-  const config = path.join(dir, '.config', 'openwork', 'opencode-v2', 'state', 'config');
-  await mkdir(config, { recursive: true });
-  await writeFile(path.join(config, 'opencode.json'), '{}');
-  expect(sharedOpenWorkConfig(dir)).toEqual({ OPENCODE_CONFIG_DIR: config });
+  const from = path.join(dir, 'openwork.json');
+  await writeFile(from, JSON.stringify({ providers: { nvidia: { settings: { apiKey: 'k' } } }, skills: {}, plugins: [] }));
+  const into = path.join(dir, 'config');
+  expect(sharedOpenWorkConfig(into, from)).toEqual({ OPENCODE_CONFIG_DIR: into });
+  const shared = JSON.parse(await readFile(path.join(into, 'opencode.json'), 'utf8'));
+  expect(shared).toEqual({ providers: { nvidia: { settings: { apiKey: 'k' } } } });
+});
+
+test('runs on its own connections when OpenWork has no providers to share', async () => {
+  dir = await mkdtemp(path.join(tmpdir(), 'crew-host-'));
+  const from = path.join(dir, 'openwork.json');
+  await writeFile(from, JSON.stringify({ skills: {} }));
+  expect(sharedOpenWorkConfig(path.join(dir, 'config'), from)).toEqual({});
+  expect(sharedOpenWorkConfig(path.join(dir, 'config'), path.join(dir, 'absent.json'))).toEqual({});
 });
