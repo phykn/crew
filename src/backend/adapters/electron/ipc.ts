@@ -1,4 +1,4 @@
-import { BrowserWindow, Notification, dialog, ipcMain } from 'electron';
+import { BrowserWindow, Notification, clipboard, dialog, ipcMain } from 'electron';
 import { z } from 'zod';
 import { campState } from './camp';
 import type { Chat } from '../../app/chat';
@@ -33,6 +33,8 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
       note.show();
     }),
     'projects.list': handle(z.undefined(), () => store.listProjects()),
+    // The window's only door onto the clipboard, so what lands there is a copy the user asked for
+    'clipboard.write': handle(z.object({ text: z.string().max(200_000) }), (a) => clipboard.writeText(a.text)),
     'projects.open': handle(z.undefined(), async () => {
       const w = win();
       const picked = w

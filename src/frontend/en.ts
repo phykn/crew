@@ -123,6 +123,8 @@ export const EN: Record<Key, string> = {
   'chat.mode': 'Approval mode',
   'chat.stop': 'Stop',
   'chat.send': 'Send',
+  'chat.copy': 'Copy answer',
+  'chat.copied': 'Copied',
   'chat.sentPicture': 'Attached picture {n}',
   'chat.me': 'Me',
   'chat.interpreter': 'Interpreter',

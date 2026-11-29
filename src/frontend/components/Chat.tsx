@@ -400,13 +400,74 @@ function Bubble({ author, text, pictures = [], pending, question, children }: Bu
       {question ? (
         <AnswerCard question={question} />
       ) : (
-        <div className="bubble">
-          <Pictures srcs={pictures} />
-          {text ? renderInline(text) : pending ? <span className="typing">···</span> : ''}
-          {children}
-        </div>
+        <>
+          <div className="bubble">
+            <Pictures srcs={pictures} />
+            {text ? renderInline(text) : pending ? <span className="typing">···</span> : ''}
+            {children}
+          </div>
+          {author === 'secretary' && !pending && text && <CopyAnswer text={text} />}
+        </>
       )}
     </div>
+  );
+}
+
+// Under a finished answer: one icon that puts the words on the clipboard, then says so for a moment
+function CopyAnswer({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const copy = () => {
+    call('clipboard.write', { text }).then(
+      () => {
+        setCopied(true);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(false), 1500);
+      },
+      () => {},
+    );
+  };
+  return (
+    <Button
+      variant="quiet"
+      size="sm"
+      iconOnly
+      className="copy-answer"
+      data-copied={copied || undefined}
+      aria-label={t(copied ? 'chat.copied' : 'chat.copy')}
+      title={t(copied ? 'chat.copied' : 'chat.copy')}
+      onClick={copy}
+    >
+      {copied ? (
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path
+            d="M4.5 10.5l3.5 3.5 7.5-8"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="7.5" y="7.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <path
+            d="M12.5 4.5H6A1.5 1.5 0 0 0 4.5 6v6.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+    </Button>
   );
 }
 

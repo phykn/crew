@@ -325,6 +325,12 @@ code {
 }
 .message.secretary {
   align-self: flex-start;
+  /* The copy icon tucks in under the answer, so the words stack above it */
+  flex-direction: column;
+  align-items: flex-start;
+}
+.copy-answer {
+  margin-top: calc(-1 * var(--sp-1));
 }
 .bubble {
   padding: var(--sp-2) var(--sp-3);

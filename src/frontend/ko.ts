@@ -120,6 +120,8 @@ export const KO = {
   'chat.mode': '승인 모드',
   'chat.stop': '중지',
   'chat.send': '보내기',
+  'chat.copy': '답변 복사',
+  'chat.copied': '복사됨',
   'chat.sentPicture': '첨부 그림 {n}',
   'chat.me': '나',
   'chat.interpreter': '통역',
