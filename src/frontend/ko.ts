@@ -279,6 +279,7 @@ export const KO = {
   'task.stopConfirm': '중단 확인',
   'task.stopAsk': '중단할까요?',
   'task.resume': '재개',
+  'task.dismiss': '카드 닫기',
 
   'wf.newStep': '새 단계',
   'wf.saved': '버전 {v} 저장, 새 업무부터 적용',

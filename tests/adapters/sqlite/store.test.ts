@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { openScratch } from '../../support';
+import { CREW, openScratch } from '../../support';
 import { usage as sumUsage } from '../../../src/backend/domain/usage';
 
 test("a resumed Claude session reports running totals, so usage counts only each run's own share", () => {
@@ -57,4 +57,22 @@ test('OpenCode keeps its own session and per-run totals when switching engines',
     sonnet: 35,
     local: 45,
   });
+});
+
+test("a failed task's card is dismissed in the record, and the task itself stays", () => {
+  const { store, project } = openScratch();
+  const p = store.addProject(project);
+  const s = store.createSession(p.id);
+  const task = store.createTask({
+    sessionId: s.id,
+    kind: 'code',
+    title: '이쁘게 만들기',
+    request: 'r',
+    workflow: CREW.shipped[0],
+  });
+  expect(store.listTasks(s.id)[0].dismissed).toBe(false);
+  expect(store.dismissTask(task.id)).toBe(s.id);
+  expect(store.listTasks(s.id)[0].dismissed).toBe(true);
+  // The card alone goes: the record keeps the task, so its log and report stay reachable
+  expect(store.readTask(task.id).title).toBe('이쁘게 만들기');
 });

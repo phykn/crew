@@ -38,6 +38,7 @@ const STOPS = ['task.fail', 'task.stopped', 'task.limit', 'task.restarted', 'ste
 // Window calls the interpreter does not get, each with why
 export const OFF_CATALOG: Record<string, string> = {
   'window.notify': 'window state, not an action',
+  'tasks.dismiss': 'whether a failed task stays pinned is the user’s to clear',
   'clipboard.write': 'the copy icon under an answer is the user’s hand, not an action',
   'projects.list': 'the interpreter sees only its own project',
   'projects.open': 'opening a folder needs the native dialog',

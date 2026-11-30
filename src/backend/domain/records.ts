@@ -79,6 +79,8 @@ export type Task = {
   workflow: Workflow;
   status: TaskStatus;
   stage: string;
+  // A failed or stopped task's card stops being pinned when the user dismisses it
+  dismissed: boolean;
   createdAt: string;
   updatedAt: string;
 };

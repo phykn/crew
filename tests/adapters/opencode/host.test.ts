@@ -37,7 +37,10 @@ test('skips a state with no database yet without failing', async () => {
 test('writes the OpenWork providers alone where the run can read them', async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'crew-host-'));
   const from = path.join(dir, 'openwork.json');
-  await writeFile(from, JSON.stringify({ providers: { nvidia: { settings: { apiKey: 'k' } } }, skills: {}, plugins: [] }));
+  await writeFile(
+    from,
+    JSON.stringify({ providers: { nvidia: { settings: { apiKey: 'k' } } }, skills: {}, plugins: [] }),
+  );
   const into = path.join(dir, 'config');
   expect(sharedOpenWorkConfig(into, from)).toEqual({ OPENCODE_CONFIG_DIR: into });
   const shared = JSON.parse(await readFile(path.join(into, 'opencode.json'), 'utf8'));

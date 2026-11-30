@@ -282,6 +282,7 @@ export const EN: Record<Key, string> = {
   'task.stopConfirm': 'Confirm stop',
   'task.stopAsk': 'Stop it?',
   'task.resume': 'Resume',
+  'task.dismiss': 'Dismiss',
 
   'wf.newStep': 'New step',
   'wf.saved': 'Saved version {v}; applies from the next task',

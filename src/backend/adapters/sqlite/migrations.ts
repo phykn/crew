@@ -67,4 +67,5 @@ export const MIGRATIONS = [
   `ALTER TABLE agent_sessions ADD COLUMN opencode_id TEXT;
    ALTER TABLE agent_sessions ADD COLUMN opencode_model TEXT;
    ALTER TABLE runs ADD COLUMN engine TEXT NOT NULL DEFAULT 'claude';`,
+  `ALTER TABLE tasks ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;`,
 ];

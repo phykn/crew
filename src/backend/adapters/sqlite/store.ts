@@ -43,10 +43,10 @@ type QuestionRow = Omit<Question, 'options' | 'payload' | 'say'> & {
   payload: string;
   say: string;
 };
-type TaskRow = Omit<Task, 'workflow'> & { workflow: string };
+type TaskRow = Omit<Task, 'workflow' | 'dismissed'> & { workflow: string; dismissed: number };
 const TASK =
-  'SELECT id, session_id AS sessionId, kind, title, request, workflow, status, stage, created_at AS createdAt, updated_at AS updatedAt FROM tasks';
-const toTask = (r: TaskRow): Task => ({ ...r, workflow: JSON.parse(r.workflow) });
+  'SELECT id, session_id AS sessionId, kind, title, request, workflow, status, stage, dismissed, created_at AS createdAt, updated_at AS updatedAt FROM tasks';
+const toTask = (r: TaskRow): Task => ({ ...r, workflow: JSON.parse(r.workflow), dismissed: !!r.dismissed });
 type StepRunRow = Omit<StepRun, 'handback'> & { handback: string | null };
 
 function now() {
@@ -472,6 +472,13 @@ export class Store implements Records {
 
   listTasks(sessionId: number): Task[] {
     return (this.db.prepare(`${TASK} WHERE session_id = ? ORDER BY id`).all(sessionId) as TaskRow[]).map(toTask);
+  }
+
+  // A failed or stopped task's card stops being pinned; the record keeps the task and its log
+  dismissTask(id: number): number | null {
+    const task = this.readTask(id);
+    this.db.prepare('UPDATE tasks SET dismissed = 1, updated_at = ? WHERE id = ?').run(now(), id);
+    return task.sessionId;
   }
 
   // A status change and its log line are written together, so the log never disagrees with the card

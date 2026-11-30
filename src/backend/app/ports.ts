@@ -101,6 +101,7 @@ interface TaskRecords {
   createTask(t: { sessionId: number; kind: string; title: string; request: string; workflow: Workflow }): Task;
   readTask(id: number): Task;
   listTasks(sessionId: number): Task[];
+  dismissTask(id: number): number | null;
   writeTaskStatus(id: number, status: TaskStatus, stage: string, say: Say): void;
   writeTaskWorkflow(taskId: number, w: Workflow): void;
   settleTask(taskId: number, kind: string, request: string, w: Workflow): void;

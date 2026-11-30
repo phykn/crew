@@ -47,7 +47,7 @@ export function TaskCards({
   onLog: (taskId: number) => void;
   onAnswer: (questionId: number) => void;
 }) {
-  const open = tasks.filter((task) => task.status !== 'done');
+  const open = tasks.filter((task) => task.status !== 'done' && !task.dismissed);
   // Stop asks once inline, since a click cuts off the work in progress
   const [stopping, setStopping] = useState<number | null>(null);
   if (!open.length) return null;
@@ -92,6 +92,28 @@ export function TaskCards({
               <TaskLink onClick={() => call('tasks.resume', { id: task.id })}>{t('task.resume')}</TaskLink>
             )}
             <TaskLink onClick={() => onLog(task.id)}>{t('tab.log')}</TaskLink>
+            {['stopped', 'failed'].includes(task.status) && (
+              <Button
+                variant="quiet"
+                size="sm"
+                iconOnly
+                bare
+                className="task-dismiss"
+                aria-label={t('task.dismiss')}
+                title={t('task.dismiss')}
+                onClick={() => call('tasks.dismiss', { id: task.id })}
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path
+                    d="M6 6l8 8M14 6l-8 8"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </Button>
+            )}
           </div>
         );
       })}
