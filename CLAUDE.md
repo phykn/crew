@@ -9,7 +9,7 @@
 - `records.ts`: every record type, snapshots and `changedFiles`, diffs, and a run's output (`skipped`, `NOT_HIRED`).
 - `task.ts`: an XState machine says which status moves are allowed; the handback schema; which steps are satisfied, sent back, stuck, or skipped by a small change (`withoutPlan`).
 - `workflow.ts`: `crew/workflows/*.json` steps (`after`, `verdict` + `rework` + `loops`, `requires`) and their validation.
-- `policy.ts`: `checkCall` judges one tool call against a run's `Policy`: forbidden commands and writes outside scope are denied, and `writeTargets` reads what a shell command writes.
+- `policy.ts`: `checkCall` judges one tool call against a run's `Policy`: forbidden commands and writes outside scope are denied, and `writeTargets` reads what a shell command writes; a shell call made only of looking commands (`ls`, `grep`, `git status`, ...) reserves nothing, and any other whose writes its text does not show reserves the whole project.
 - `crew.ts`: `Crew` reads and checks the crew folder's contents (`CrewData`): `agents.json` (what each agent is for and the tools, write scope, skills, and MCP servers it starts with), each agent's instructions, rules, `mcp.json` (servers and their look-only tools), each skill's procedure, and the workflows; a copy (`temp`) is its original's key with the task and step after a dash (`baseKey`), runs on its definition, and is hidden once gone. The window hands over the names it shows at start (`useNames`): members' roles and starting nickname (`nicknameOf`, for a member the user has not named), workflow and step names (`workflows` fills steps nobody named), and approval modes; until then everything goes by its key. Only the user changes who holds what, in the window.
 - `usage.ts`: a run keeps the running totals the SDK reported; `usage` counts each run's own share against the session's last report.
 - `wiki.ts`: wiki documents, log lines, memories, and `[[title]]` links. `answers.ts`: the answer values allow, refuse, cancel.
@@ -57,7 +57,7 @@ Elsewhere:
 - `graphics/`: working files for drawing the camp, which the app never loads: one folder per thing under `props/`, `ground/`, `effects/`, and `characters/`, each a `brief.md` and its final pictures, and `preview.html`, which paints props with the app's own code (see its README).
 - `docs/agents.md`: the crew's design: each agent's jobs, what it takes and gives, its skills, write scope, and starting model, the workflows, and the rules, memory, and wiki they follow.
 - `tests/`: Vitest with a fake SDK (`npm test`), one file per module in folders that mirror `src/backend` (`domain/`, `app/`, `adapters/`); `tests/support.ts` holds the shared setup (`openChat`, `reopenChat`, the scripted crew); `tests/live/` calls real Claude (`npm run test:live`).
-- `e2e/`: Playwright Electron tests; they run on the packaged build (`npm run test:e2e`).
+- `e2e/`: Playwright Electron tests; they run on the packaged build (`npm run test:e2e`), after one warm-up launch (`launch.ts`), since macOS takes most of a minute over the first launch after a new package. Gallery baselines are kept per platform (`-win32`, `-darwin`).
 - `demo/`: the README's English-only GIF at `assets/demo.gif` (`npm run demo`): `record.spec.ts` plays a scripted task in the app and keeps Chrome's screencast frames (a scripted turn's `wait` makes the crew visibly work), `make.mjs` cuts them into scenes, and `video/index.html` is the HyperFrames composition that adds the captions and camera.
 
 ## Design system

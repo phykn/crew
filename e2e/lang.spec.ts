@@ -8,14 +8,23 @@ test('the title bar switches the window to English beside the window buttons, an
   const toggle = page.getByRole('group', { name: '언어' });
   await expect(toggle.getByRole('button', { name: '한국어' })).toHaveAttribute('aria-pressed', 'true');
 
-  // It ends where the overlay's window buttons begin, with only the bar's own gap between
+  // It ends where the window's own buttons begin, on the right on Windows, and the title starts after them on a Mac
   const edges = await page.evaluate(() => {
-    const box = document.querySelector('.titlebar-lang')!.getBoundingClientRect();
+    const free = (
+      navigator as unknown as { windowControlsOverlay: { getTitlebarAreaRect(): DOMRect } }
+    ).windowControlsOverlay.getTitlebarAreaRect();
     const bar = document.querySelector('.titlebar')!;
-    return { right: box.right, gap: parseFloat(getComputedStyle(bar).paddingRight), width: innerWidth };
+    return {
+      free: { left: free.left, right: free.right },
+      lang: document.querySelector('.titlebar-lang')!.getBoundingClientRect().right,
+      title: bar.firstElementChild!.getBoundingClientRect().left,
+      gap: parseFloat(getComputedStyle(bar).paddingRight),
+      width: innerWidth,
+    };
   });
-  expect(edges.right + edges.gap).toBeCloseTo(edges.width, 0);
-  expect(edges.gap).toBeGreaterThan(100);
+  expect(edges.lang + edges.gap).toBeCloseTo(edges.width, 0);
+  expect(edges.lang).toBeLessThan(edges.free.right);
+  expect(edges.title).toBeGreaterThan(edges.free.left);
 
   await toggle.getByRole('button', { name: 'ENG' }).click();
   await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();

@@ -168,6 +168,7 @@ code {
 }
 /* Beside the window's own buttons: the overlay's box says where they start, on the right on Windows and the left on a Mac */
 .titlebar {
+  padding-left: calc(env(titlebar-area-x, 0px) + var(--sp-4));
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--sp-2));
 }
 .titlebar-lang {

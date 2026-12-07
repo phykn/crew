@@ -36,7 +36,8 @@ export async function launchApp(
   }
   // Set by editors that host Node in Electron; it would start Electron as plain Node
   delete env.ELECTRON_RUN_AS_NODE;
-  const app = await electron.launch({ args: ['.', ...OFFSCREEN], env });
+  // A first launch after a new package is slow, so the wait is long enough for the warm-up below
+  const app = await electron.launch({ args: ['.', ...OFFSCREEN], env, timeout: 120_000 });
   await app.firstWindow();
   // Off the screen, so the tests neither cover the user's work nor catch their clicks
   await app.evaluate(({ BrowserWindow }) =>
@@ -77,4 +78,11 @@ export async function openProject(
   await page.getByLabel(words.project).click();
   await page.getByRole('option', { name: words.openMore }).click();
   return page;
+}
+
+// Run once before the tests: the first launch after a new package can take most of a minute on macOS while the system
+// looks the new app over, which would time out whichever tests happen to start first
+export default async function warmUp() {
+  const app = await launchApp(makeScratch().db);
+  await app.close();
 }

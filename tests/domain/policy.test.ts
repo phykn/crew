@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { writeTargets } from '../../src/backend/domain/policy';
+import { type Policy, projectWrites, writeTargets } from '../../src/backend/domain/policy';
 
 test('write targets are read from redirects, tee, cp, sed -i, and PowerShell, not from quoted text', () => {
   expect(writeTargets('echo "a > b" > out.txt 2>&1')).toEqual(['out.txt']);
@@ -7,4 +7,25 @@ test('write targets are read from redirects, tee, cp, sed -i, and PowerShell, no
   expect(writeTargets("sed -i 's/a/b/' file.js")).toEqual(['file.js']);
   expect(writeTargets('Set-Content -Path notes.md -Value hi')).toEqual(['notes.md']);
   expect(writeTargets('x=$(python cli.py 2>/dev/null)')).toEqual(['/dev/null']);
+});
+
+test('a shell call made only of looking reserves nothing; anything that may write takes the whole project', () => {
+  const policy: Policy = {
+    key: 'coder',
+    role: 'coder',
+    tools: ['Bash'],
+    write: 'project',
+    mcp: [],
+    project: '/p',
+    output: '/out',
+    protected: [],
+    mode: 'manual',
+  };
+  const writes = (command: string) => projectWrites(policy, 'Bash', { command });
+  expect(writes('ls src && git status && grep -rn foo src | head -5 2>/dev/null')).toEqual([]);
+  expect(writes('npm test')).toEqual(['/p']);
+  expect(writes('ls $(touch x)')).toEqual(['/p']);
+  expect(writes('git diff --output=patch.txt')).toEqual(['/p']);
+  expect(writes('git checkout main')).toEqual(['/p']);
+  expect(writes('cat a > b.txt')).toEqual(['/p/b.txt']);
 });

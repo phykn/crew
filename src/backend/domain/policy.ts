@@ -243,8 +243,24 @@ function readOption(args: string[], names: string[]) {
 export function projectWrites(policy: Policy, tool: string, input: Record<string, unknown>): string[] {
   if (policy.write !== 'project' || READ_ONLY.includes(tool) || tool.startsWith('mcp__')) return [];
   const files = namedWrites(tool, input);
+  if (SHELLS.includes(tool) && !files.length && readsOnly(String(input.command ?? ''))) return [];
   if (SHELLS.includes(tool) && (!files.length || files.some((t) => BUILT.test(t)))) return [policy.project];
   return files.map((t) => resolveTarget(t, policy.project)).filter((f) => insideWrite(policy, f, policy.project));
+}
+
+// A command made only of programs that look, so a task exploring the project does not hold it from the others
+function readsOnly(cmd: string) {
+  // A command run inside another, such as $(touch x), could write anything
+  if (/\$\(|`|<\(/.test(cmd)) return false;
+  return splitShell(cmd).segments.every((seg) => {
+    const [name, sub, ...rest] = readWords(seg);
+    if (!name) return true;
+    if (name === 'git')
+      return ['status', 'log', 'diff', 'show'].includes(sub) && !rest.some((w) => w.startsWith('--output'));
+    return ['ls', 'cat', 'head', 'tail', 'grep', 'rg', 'wc', 'pwd', 'echo', 'tree', 'stat', 'file', 'which'].includes(
+      name,
+    );
+  });
 }
 
 export function inside(file: string, dir: string) {
