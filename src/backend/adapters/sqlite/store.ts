@@ -273,7 +273,7 @@ export class Store implements Records {
     const model = engine === 'claude' ? 'model' : 'opencode_model';
     return this.db
       .prepare(
-        `SELECT id, session_id AS sessionId, member_id AS memberId, ${id} AS claudeId, ${model} AS model
+        `SELECT id, session_id AS sessionId, member_id AS memberId, ${id} AS sessionRef, ${model} AS model
          FROM agent_sessions WHERE session_id = ? AND member_id = ?`,
       )
       .get(sessionId, memberId) as AgentSession;

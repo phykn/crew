@@ -9,7 +9,7 @@ import {
   type StepRun,
   type Task,
 } from '../domain/records';
-import { ancestors, type Step, type Workflow } from '../domain/workflow';
+import type { Step, Workflow } from '../domain/workflow';
 import {
   ASSIGN,
   ASSIGN_SCHEMA,
@@ -32,9 +32,12 @@ import {
   planStep,
   nextStatus,
   HandbackShape,
+  isReplan,
+  pendingJudge,
+  REPLAN,
   RESTARTED,
+  USER,
   satisfied,
-  sendsBack,
   sentBack,
   solo,
   stuck,
@@ -43,6 +46,7 @@ import {
   whyText,
 } from '../domain/task';
 import { REFUSE } from '../domain/answers';
+import { assignBrief, brief, judgeBrief, report, retryText } from './briefs';
 import { ACTIVE, type Say, baseKey } from '../../shared';
 
 // Transient failures of one step are retried this many times
@@ -51,7 +55,12 @@ const RETRIES = 3;
 const LIMIT: Say = { code: 'limit' };
 const STOPPED: Say = { code: 'stopped' };
 const DONE: Say = { code: 'done' };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const HANDBACK_FORMAT = 'the result did not match the handback format';
+
+// A run's answer, taken or sent back with what to fix
+type Accepted =
+  | { problem: string; retry: string; hb?: Handback; missing?: string[] }
+  | { hb: Handback; detail?: unknown; next?: () => Say };
 
 export class Tasks {
   // Each task's current drive; a loop or a queued step from an earlier drive sees it is no longer current and ends
@@ -298,7 +307,7 @@ export class Tasks {
     const prompt = (resumes: boolean) => {
       if (resumes && retry) return retry;
       const now = store.readTask(task.id);
-      return assigning ? this.assignBrief(now) : judging ? this.judgeBrief(now) : this.brief(now, step);
+      return assigning ? assignBrief(this, now) : judging ? judgeBrief(this, now) : brief(this, now, step);
     };
     const log = (say: Say, detail: unknown = null) =>
       store.addEvent({
@@ -343,87 +352,103 @@ export class Tasks {
         store.finishStepRun(runId, 'stopped', null, out.error ?? out.status);
         return out.status === 'limit' ? LIMIT : STOPPED;
       }
-      if (assigning && out.status === 'done') {
-        const a = AssignShape.safeParse(out.structured);
-        const problem = a.success ? this.settle(task, a.data) : 'the result did not match the assignment format';
-        if (problem || !a.success) {
-          store.finishStepRun(runId, 'failed', null, problem);
-          errors.push(problem!);
-          retry = `Your assignment could not be used: ${problem}. Answer again with a valid assignment.`;
-          continue;
-        }
-        // The log line carries a handback like every step's, so the window reads and marks it the same way
-        const done = HandbackShape.parse({ summary: a.data.summary, body: a.data.body });
-        store.finishStepRun(runId, 'done', done);
-        log({ code: 'step.done', role, step: step.label, verdict: null, summary: a.data.summary }, done);
-        this.chat.emit('changed', { topic: 'tasks', sessionId: task.sessionId });
-        return DONE;
-      }
-      if (judging && out.status === 'done') {
-        const j = JudgeShape.safeParse(out.structured);
-        const problem = j.success ? this.judgeProblem(task, j.data) : 'the result did not match the judgment format';
-        if (problem || !j.success) {
-          store.finishStepRun(runId, 'failed', null, problem);
-          errors.push(problem!);
-          retry = `Your step: judge. Your judgment could not be used: ${problem}. Answer again with a valid judgment.`;
-          continue;
-        }
-        const verdict = j.data.decision === 'rework' ? 'rework' : j.data.decision === 'done' ? 'pass' : undefined;
-        const judged: Handback = {
-          ...HandbackShape.parse({ summary: j.data.summary, body: j.data.body, points: j.data.points }),
-          verdict,
-          // A rework names the step it sends back to, as the user's does
-          ...(j.data.decision === 'rework' ? { target: j.data.target } : {}),
-        };
-        store.finishStepRun(runId, 'done', judged);
-        log({ code: 'step.done', role, step: step.label, verdict: verdict ?? null, summary: j.data.summary }, judged);
-        this.chat.emit('changed', { topic: 'tasks', sessionId: task.sessionId });
-        return this.judged(task, j.data);
-      }
-      const parsed = out.status === 'done' ? HandbackShape.safeParse(out.structured) : null;
-      if (!parsed?.success) {
-        const why = out.error ?? 'the result did not match the handback format';
+      if (out.status !== 'done') {
+        const why = out.error ?? HANDBACK_FORMAT;
         store.finishStepRun(runId, 'failed', null, why);
         errors.push(why.slice(0, 400));
         // A run that failed, rather than one that answered in the wrong shape, may have met a passing fault
-        if (out.status === 'failed' && attempt < RETRIES) await sleep(this.retryWaits[attempt]);
-        // An answer in the wrong shape means the session holds the brief, so the retry says only what went wrong
-        if (out.status === 'done')
-          retry = `Your answer could not be used: ${why.slice(0, 400)}. Answer again with the complete structured handback.`;
+        if (attempt < RETRIES) await new Promise((r) => setTimeout(r, this.retryWaits[attempt]));
         continue;
       }
-      const hb: Handback = parsed.data;
-      // A making step's files are what really changed since the task began, whatever the handback lists
-      const snap = step.verdict ? null : this.chat.files.snapshot(project.path);
-      const files = snap ? this.ownChanges(task, step, snap) : [];
-      if (files.length) hb.files = files;
-      const missing = step.requires.filter((k) => hb[k].length === 0);
-      if (missing.length) {
-        // An incomplete handoff goes back to the same member, in its own session, before anyone takes it
-        store.finishStepRun(runId, 'failed', hb, `missing ${missing.join(', ')}`);
-        errors.push(`missing ${missing.join(', ')}`);
-        log({ code: 'step.incomplete', role, step: step.label, missing }, { missing });
-        retry = `Your handback is missing ${missing.join(' and ')}, which the next step needs. Answer again with the complete handback.`;
+      const got = assigning
+        ? this.acceptAssignment(task, out.structured)
+        : judging
+          ? this.acceptJudgment(task, out.structured)
+          : await this.acceptHandback(task, step, member, out.structured);
+      if ('problem' in got) {
+        store.finishStepRun(runId, 'failed', got.hb ?? null, got.problem);
+        errors.push(got.problem.slice(0, 400));
+        if (got.missing)
+          log({ code: 'step.incomplete', role, step: step.label, missing: got.missing }, { missing: got.missing });
+        retry = got.retry;
         continue;
       }
-      // A verdict step that gives no verdict has not judged anything
-      if (step.verdict && !hb.verdict) hb.verdict = 'rework';
-      store.finishStepRun(runId, 'done', hb);
-      // A making step's result is a new change version, unless it left the files as the last one did
-      const last = store.latestVersion(task.id);
-      const same = last && JSON.stringify(store.versionSnapshot(last.id)) === JSON.stringify(snap);
-      const version = snap && files.length && !same ? store.addVersion(task.id, files, snap) : null;
-      // The log line names its version only when git kept it, so only then does the window offer its diff
-      const kept = version !== null && (await this.chat.versions.mark(project.path, task.id, `version-${version}`));
+      store.finishStepRun(runId, 'done', got.hb);
       log(
-        { code: 'step.done', role, step: step.label, verdict: hb.verdict ?? null, summary: hb.summary },
-        kept ? { ...hb, version } : hb,
+        { code: 'step.done', role, step: step.label, verdict: got.hb.verdict ?? null, summary: got.hb.summary },
+        got.detail ?? got.hb,
       );
       this.chat.emit('changed', { topic: 'tasks', sessionId: task.sessionId });
-      return DONE;
+      return got.next?.() ?? DONE;
     }
     log({ code: 'step.failed', role, step: step.label, n: RETRIES }, { errors });
     return { code: 'retries', step: step.label, n: RETRIES };
+  }
+
+  // The conductor's assignment settles the task's kind and steps; one it cannot use goes back to it
+  acceptAssignment(task: Task, structured: unknown): Accepted {
+    const a = AssignShape.safeParse(structured);
+    const problem = a.success ? this.settle(task, a.data) : 'the result did not match the assignment format';
+    if (problem || !a.success)
+      return {
+        problem: problem!,
+        retry: retryText.assignment(problem!),
+      };
+    // The log line carries a handback like every step's, so the window reads and marks it the same way
+    return { hb: HandbackShape.parse({ summary: a.data.summary, body: a.data.body }) };
+  }
+
+  acceptJudgment(task: Task, structured: unknown): Accepted {
+    const j = JudgeShape.safeParse(structured);
+    const problem = j.success ? this.judgeProblem(task, j.data) : 'the result did not match the judgment format';
+    if (problem || !j.success)
+      return {
+        problem: problem!,
+        retry: retryText.judgment(problem!),
+      };
+    const verdict = j.data.decision === 'rework' ? 'rework' : j.data.decision === 'done' ? 'pass' : undefined;
+    const hb: Handback = {
+      ...HandbackShape.parse({ summary: j.data.summary, body: j.data.body, points: j.data.points }),
+      verdict,
+      // A rework names the step it sends back to, as the user's does
+      ...(j.data.decision === 'rework' ? { target: j.data.target } : {}),
+    };
+    return { hb, next: () => this.judged(task, j.data) };
+  }
+
+  async acceptHandback(task: Task, step: Step, member: Member, structured: unknown): Promise<Accepted> {
+    const { store } = this.chat;
+    const project = this.projectOf(task);
+    const parsed = HandbackShape.safeParse(structured);
+    // An answer in the wrong shape means the session holds the brief, so the retry says only what went wrong
+    if (!parsed.success)
+      return {
+        problem: HANDBACK_FORMAT,
+        retry: retryText.handback(HANDBACK_FORMAT),
+      };
+    const hb: Handback = parsed.data;
+    // A member who writes the project hands back what it really changed since the task began, whatever it lists
+    const writes = !step.verdict && this.chat.members.settings(member).write === 'project';
+    const snap = writes ? this.chat.files.snapshot(project.path) : null;
+    if (snap) hb.files = this.ownChanges(task, step, snap);
+    const missing = step.requires.filter((k) => hb[k].length === 0);
+    // An incomplete handoff goes back to the same member, in its own session, before anyone takes it
+    if (missing.length)
+      return {
+        problem: `missing ${missing.join(', ')}`,
+        retry: retryText.missing(missing),
+        hb,
+        missing,
+      };
+    // A verdict step that gives no verdict has not judged anything
+    if (step.verdict && !hb.verdict) hb.verdict = 'rework';
+    // A making step's result is a new change version, unless it left the files as the last one did
+    const last = store.latestVersion(task.id);
+    const same = last && JSON.stringify(store.versionSnapshot(last.id)) === JSON.stringify(snap);
+    const version = snap && hb.files.length && !same ? store.addVersion(task.id, hb.files, snap) : null;
+    // The log line names its version only when git kept it, so only then does the window offer its diff
+    const kept = version !== null && (await this.chat.versions.mark(project.path, task.id, `version-${version}`));
+    return { hb, detail: kept ? { ...hb, version } : hb };
   }
 
   // The task's versions that git kept, numbered as the user sees them; none outside a git repository
@@ -492,33 +517,6 @@ export class Tasks {
     return sent.length > JUDGE_LOOPS ? { code: 'overLimit', step: this.judgeStep().label, loops: JUDGE_LOOPS } : DONE;
   }
 
-  // What the conductor needs to judge a task: the request, and every step's report as it stands
-  judgeBrief(task: Task) {
-    const runs = this.chat.store.listStepRuns(task.id);
-    const making = task.workflow.steps
-      .filter((s) => !s.verdict)
-      .map((s) => `- ${s.id}: ${s.label} (${this.roleOf(task, s)})`);
-    const word = pendingJudge(runs);
-    const before = this.seenBy(task, this.memberFor(task, this.judgeStep()));
-    const reports = task.workflow.steps
-      .filter((s) => lastDone(runs, s.id) && (!before || lastDone(runs, s.id)!.id > before.id))
-      .map((s) => section(`${s.id}: ${s.label} (${this.roleOf(task, s)})`, lastDone(runs, s.id)!.handback!));
-    return [
-      ...(before
-        ? [`[Task #${task.id}] ${task.title}, continued`]
-        : [`[Task #${task.id}] ${task.title}`, `The user's request, through the interpreter:\n${task.request}`]),
-      word && isReplan(word)
-        ? `Your step: judge. The task got stuck: ${word.handback!.summary.slice(REPLAN.length)}. Decide how it goes on: send a step back with new points that get past it, or fail.`
-        : word
-          ? `Your step: judge. The user added to the request: ${word.handback!.summary}\nDecide which step redoes what, as rework with its points; done only when nothing needs redoing.`
-          : 'Your step: judge. Every step has finished and every check passed. Decide from the reports whether the task reached the goal the user asked for.',
-      ...(reports.length ? [before ? '# Reports since your last turn' : '# Reports', ...reports] : []),
-      `# Steps that can fix points\n${making.join('\n')}`,
-      'Answer done when the goal is reached; rework with a target step and its points when something the user asked for is missing or wrong; replan when the plan itself was wrong; fail when only the user can decide. Do not send work back for what the request did not ask.',
-      'Answer with the structured judgment. Write summary, body, and points in the user’s language.',
-    ].join('\n\n');
-  }
-
   // The members the conductor may give a whole request: hired, not a copy, and not one who runs the crew itself
   alone(projectId: number) {
     return this.chat.store
@@ -526,111 +524,17 @@ export class Tasks {
       .filter((m) => m.status === 'hired' && !m.temp && !['interpreter', 'conductor', 'librarian'].includes(m.key));
   }
 
-  // What the conductor needs to assign a task: the request, and the kinds and members to choose from
-  assignBrief(task: Task) {
-    const project = this.projectOf(task);
-    const kinds = this.chat.workflows.shipped.map((w) => `- ${w.kind}: ${w.use}`);
-    const members = this.alone(project.id).map(
-      (m) => `- ${m.key} (${this.chat.crew.defOf(m).role}): ${this.chat.crew.defOf(m).description}`,
-    );
-    return [
-      `[Task #${task.id}] ${task.title}`,
-      `The user's request, through the interpreter:\n${task.request}`,
-      `Your step: assign. Decide how this task is done.`,
-      `Project folder: ${project.path}`,
-      `# Kinds\n${kinds.join('\n')}`,
-      `# Members who can take a request alone\n${members.join('\n')}`,
-      'A kind runs its steps with the members its workflow names. Give one member the whole request only when the request is that member’s work alone and needs none of the checks. A code change is small when it stays within one or two files and needs no design choice, which skips the plan and its review.',
-      'Answer with the structured assignment: summary, body, kind, size, and member only when one member takes it alone. Write summary and body in the user’s language.',
-    ].join('\n\n');
-  }
-
-  // The member's last finished run of this task, when its Claude session goes on and so still holds what that run was told
-  seenBy(task: Task, member: Member) {
-    if (!this.chat.runs.resumes(member, task.sessionId)) return null;
-    return (
-      this.chat.store
-        .listStepRuns(task.id)
-        .findLast((r) => r.memberId === member.id && ![USER, ASSIGN].includes(r.stepId) && r.status === 'done') ?? null
-    );
-  }
-
-  // What one member needs to do its step: the request, its step, and every earlier step's handback
-  brief(task: Task, step: Step) {
-    const { store } = this.chat;
-    const w = task.workflow;
-    const runs = store.listStepRuns(task.id);
-    const project = this.projectOf(task);
-    const own = lastDone(runs, step.id);
-    const before = this.seenBy(task, this.memberFor(task, step));
-    // A run cut off by a restart may have saved files already; the new run checks them instead of starting over
-    // The run this brief is for is already open, so the one before it is the one that may have been cut
-    const cut = runs.filter((r) => r.stepId === step.id && r.status !== 'running').at(-1)?.error === RESTARTED;
-    const saved =
-      cut && !step.verdict ? changedFiles(store.readBaseline(task.id), this.chat.files.snapshot(project.path)) : [];
-    const earlier = w.steps
-      .filter(
-        (s) =>
-          s.id !== step.id &&
-          lastDone(runs, s.id) &&
-          // A Claude session that already read a handback is not sent it again
-          (!before || lastDone(runs, s.id)!.id > before.id) &&
-          (step.after.includes(s.id) || (s.after.length === 0 && ancestors(w, step.id).includes(s.id))),
-      )
-      .map((s) => {
-        const hb = lastDone(runs, s.id)!.handback!;
-        // A check judges what was made, not what its maker says of it: only the files reach it
-        const made = step.verdict && !s.verdict && baseKey(this.memberFor(task, s).key) !== 'conductor';
-        return section(
-          `${s.label} (${this.roleOf(task, s)})`,
-          made ? { ...hb, summary: '', body: '', points: [], checks: [] } : hb,
-        );
-      });
-    const sentBackBy = sendsBack(w, runs, step.id, own?.id).map((r) =>
-      section(
-        `Sent back by ${w.steps.find((s) => s.id === r.stepId)?.label ?? (r.stepId === JUDGE ? this.judgeStep().label : isReplan(r) ? 'the app, to plan again' : 'the user')}`,
-        r.handback!,
-      ),
-    );
-    return [
-      ...(before
-        ? [`[Task #${task.id}] ${task.title}, continued`]
-        : [`[Task #${task.id}] ${task.title}`, `The user's request, through the interpreter:\n${task.request}`]),
-      `Your step: ${step.label}. ${step.does}`,
-      ...(before
-        ? []
-        : [
-            `Project folder: ${project.path}\nYour output folder for files you produce: ${this.chat.runs.outputDir(project, `task-${task.id}`)}`,
-          ]),
-      ...(earlier.length ? [before ? '# New from earlier steps' : '# Earlier steps', ...earlier] : []),
-      // A step handed over from a member who left continues from what they saved
-      ...(own && own.memberId !== this.memberFor(task, step).id
-        ? ['# This step so far, by the member before you', section(step.label, own.handback!)]
-        : []),
-      ...(sentBackBy.length ? ['# Fix exactly these points', ...sentBackBy] : []),
-      ...(saved.length
-        ? [
-            `# Cut off by a restart\nYour earlier run of this step was cut off after changing: ${saved.join(', ')}. Read them, keep what is right, and finish the step.`,
-          ]
-        : []),
-      step.verdict
-        ? 'Judge it and answer with verdict pass, or rework with each point to fix.'
-        : 'Do the step, then answer with your handback.',
-      'Answer with the structured handback: summary, body, and where they apply verdict, points, files, checks. Write them in the user’s language.',
-    ].join('\n\n');
-  }
-
   finish(task: Task) {
     this.move(task.id, 'DONE', '', { code: 'task.done', title: task.title });
     this.dismissTemps(task);
-    void this.chat.tell(task.sessionId, this.report(task, DONE), [], task.id);
-    this.chat.librarian.afterTask(task, this.report(task, DONE, true));
+    void this.chat.tell(task.sessionId, report(this, task, DONE), [], task.id);
+    this.chat.librarian.afterTask(task, report(this, task, DONE, true));
   }
 
   pause(task: Task) {
     if (!this.move(task.id, 'STOP', '', { code: 'task.limit', title: task.title })) return;
     this.move(task.id, 'STOPPED', '', { code: 'task.stopped', title: task.title });
-    void this.chat.tell(task.sessionId, this.report(task, LIMIT));
+    void this.chat.tell(task.sessionId, report(this, task, LIMIT));
   }
 
   // A copy of a member for one step: the same definition and permissions, gone once the task ends
@@ -669,8 +573,8 @@ export class Tasks {
   fail(task: Task, why: Say) {
     if (!this.move(task.id, 'FAIL', '', { code: 'task.fail', title: task.title, why })) return;
     this.dismissTemps(task);
-    void this.chat.tell(task.sessionId, this.report(task, why));
-    this.chat.librarian.afterTask(task, this.report(task, why, true));
+    void this.chat.tell(task.sessionId, report(this, task, why));
+    this.chat.librarian.afterTask(task, report(this, task, why, true));
   }
 
   // A copy's work is the task it came for; once that ends and nothing else needs it, it leaves
@@ -694,70 +598,6 @@ export class Tasks {
   rehire(task: Task) {
     for (const m of this.copies(task)) if (m.status !== 'hired') this.chat.members.rehire(m.id);
   }
-
-  // The interpreter words the report itself from each step's outcome; the librarian, who keeps the wiki from it, gets every body
-  report(task: Task, outcome: Say, full = false) {
-    const runs = this.chat.store.listStepRuns(task.id);
-    const plan = planStep(task.workflow);
-    // A step that changed no file, such as research or a review of the project, found something: its body is the result
-    const found = (s: Step, hb: Handback) => !s.verdict && s !== plan && hb.files.length === 0;
-    const steps = task.workflow.steps
-      .filter((s) => lastDone(runs, s.id))
-      .map((s) => {
-        const hb = lastDone(runs, s.id)!.handback!;
-        return (full || found(s, hb) ? section : outcomeOf)(`${s.label} (${this.roleOf(task, s)})`, hb);
-      });
-    const judged = lastDone(runs, JUDGE);
-    if (judged)
-      steps.push(
-        (full ? section : outcomeOf)(
-          `${this.judgeStep().label} (${this.chat.crew.defOf(this.memberFor(task, this.judgeStep())).role})`,
-          judged.handback!,
-        ),
-      );
-    const left = task.workflow.steps.filter((s) => !satisfied(task.workflow, runs, s.id)).map((s) => s.label);
-    const head =
-      outcome === DONE
-        ? `[Task #${task.id} finished] "${task.title}" passed every check.`
-        : outcome === LIMIT
-          ? `[Task #${task.id} paused] "${task.title}" stopped at the model usage limit; it can resume once the limit resets.`
-          : `[Task #${task.id} stopped] "${task.title}" could not finish: ${whyText(outcome)}.`;
-    return [
-      head,
-      ...steps,
-      ...(outcome !== DONE && left.length ? [`## Left to do\n${left.map((l) => `- ${l}`).join('\n')}`] : []),
-    ].join('\n\n');
-  }
 }
-const REPLAN = 'Re-plan: ';
-// The step id of words the user or the app added to a task
-const USER = '_user';
 // Every code task carries the scope the app sets
 const scoped = (w: Workflow, request: string) => (w.kind === 'code' ? `${request}\n\n${CODE_SCOPE}` : request);
-// New words or a stuck task waiting for the conductor's judgment, newer than its last one
-const pendingJudge = (runs: StepRun[]) => {
-  const word = runs.findLast((r) => r.stepId === USER && r.handback?.target === JUDGE);
-  const judged = runs.findLast((r) => r.stepId === JUDGE && r.status === 'done');
-  return word && (!judged || judged.id < word.id) ? word : null;
-};
-const isReplan = (r: StepRun) => r.stepId === USER && !!r.handback?.summary.startsWith(REPLAN);
-
-// A step's outcome only: what the interpreter reports to the user, who can ask the member for more
-function outcomeOf(title: string, hb: Handback) {
-  return section(title, { ...hb, body: '' });
-}
-
-function section(title: string, hb: Handback) {
-  return [
-    `## ${title}`,
-    hb.summary,
-    hb.body,
-    hb.verdict ? `Verdict: ${hb.verdict}` : '',
-    hb.points.length ? `Points:\n${hb.points.map((p) => `- ${p}`).join('\n')}` : '',
-    hb.files.length ? `Files: ${hb.files.join(', ')}` : '',
-    hb.checks.length ? `Checks:\n${hb.checks.map((c) => `- ${c}`).join('\n')}` : '',
-    hb.notes?.length ? `Notes:\n${hb.notes.map((n) => `- ${n}`).join('\n')}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-}

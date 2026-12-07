@@ -22,7 +22,7 @@ export type AgentSession = {
   id: number;
   sessionId: number;
   memberId: number;
-  claudeId: string | null;
+  sessionRef: string | null;
   model: string | null;
 };
 export type Question = {
@@ -142,7 +142,7 @@ export type FileDiff = {
 
 // How one agent run ended, and what it spent
 export type RunOutput = {
-  claudeId: string | null;
+  sessionRef: string | null;
   text: string;
   status: 'done' | 'failed' | 'stopped' | 'limit';
   usage: RunUsage;
@@ -155,5 +155,11 @@ export const NOT_HIRED = 'not hired';
 
 // The result of a run that never started
 export function skipped(status: RunOutput['status'], error?: string): RunOutput {
-  return { claudeId: null, text: '', status, usage: { turns: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 }, error };
+  return {
+    sessionRef: null,
+    text: '',
+    status,
+    usage: { turns: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+    error,
+  };
 }

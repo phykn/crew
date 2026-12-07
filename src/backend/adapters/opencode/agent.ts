@@ -48,14 +48,14 @@ const mcpStatus = z.object({
 });
 
 // The wait's own timeout says a bare TimeoutError; a run that dies there should say what never connected
-export function toolWaitError(error: unknown, signal: AbortSignal, servers: string[]): Error | undefined {
+export function toolWaitError(signal: AbortSignal, servers: string[]): Error | undefined {
   if (signal.reason?.name !== 'TimeoutError') return undefined;
   return new Error(`OpenCode did not connect to the crew tools (${servers.join(', ')}) within 60 seconds`);
 }
 
 class OpenCodeRun implements AgentRun {
   readonly model: string;
-  claudeId: string | null;
+  sessionRef: string | null;
   private readonly controller = new AbortController();
   private readonly queue: { text: string; images: Image[] }[] = [];
   private host?: Awaited<ReturnType<typeof startOpenCode>>;
@@ -68,7 +68,7 @@ class OpenCodeRun implements AgentRun {
     private input: AgentInput,
   ) {
     this.model = input.model;
-    this.claudeId = input.fork ? null : (input.resume ?? null);
+    this.sessionRef = input.fork ? null : (input.resume ?? null);
   }
 
   async run(prompt: string, images: Image[] = []): Promise<RunOutput> {
@@ -119,7 +119,7 @@ class OpenCodeRun implements AgentRun {
       this.vision = model.vision;
       await this.waitForTools(workspace, Object.keys(bridge.servers));
       await this.openSession(workspace);
-      out.claudeId = this.claudeId;
+      out.sessionRef = this.sessionRef;
       if (this.input.schema) {
         this.queue[0].text += '\n\nWhen you finish the work, call crew_project_submit_result with the final result.';
       }
@@ -162,7 +162,7 @@ class OpenCodeRun implements AgentRun {
         await delay(150, undefined, { signal });
       }
     } catch (error) {
-      throw toolWaitError(error, signal, servers) ?? error;
+      throw toolWaitError(signal, servers) ?? error;
     }
   }
 
@@ -171,18 +171,18 @@ class OpenCodeRun implements AgentRun {
     if (this.input.resume) {
       const route = `/api/session/${encodeURIComponent(this.input.resume)}`;
       const res = this.input.fork ? await request(route + '/fork', { body: {} }) : await request(route);
-      this.claudeId = session.parse(await res.json()).data.id;
+      this.sessionRef = session.parse(await res.json()).data.id;
       return;
     }
     const model = openCodeModelRef(this.model);
     const res = await request('/api/session', { body: { location: { directory: workspace }, agent: 'crew', model } });
-    this.claudeId = session.parse(await res.json()).data.id;
+    this.sessionRef = session.parse(await res.json()).data.id;
   }
 
   private async send(next: { text: string; images: Image[] }, out: RunOutput) {
     if (next.images.length && !this.vision) throw new Error(`This model does not support images: ${this.model}`);
     const { request } = this.host!;
-    const id = encodeURIComponent(this.claudeId!);
+    const id = encodeURIComponent(this.sessionRef!);
     const route = `/api/session/${id}`;
     const latest = async () =>
       messages.parse(await (await request(route + '/message?type=assistant&limit=1')).json()).data[0];
@@ -231,7 +231,7 @@ class OpenCodeRun implements AgentRun {
       for (const line of lines) {
         if (!line.startsWith('data:')) continue;
         const event = textDelta.safeParse(JSON.parse(line.slice(5)));
-        if (event.success && event.data.data.sessionID === this.claudeId) onText(event.data.data.delta);
+        if (event.success && event.data.data.sessionID === this.sessionRef) onText(event.data.data.delta);
       }
     }
   }
@@ -244,9 +244,9 @@ class OpenCodeRun implements AgentRun {
 
   async stop() {
     this.controller.abort();
-    if (this.host && this.claudeId) {
+    if (this.host && this.sessionRef) {
       await this.host
-        .request(`/api/session/${encodeURIComponent(this.claudeId)}/interrupt`, {
+        .request(`/api/session/${encodeURIComponent(this.sessionRef)}/interrupt`, {
           body: {},
           signal: AbortSignal.timeout(1000),
         })

@@ -24,8 +24,6 @@ export function smallTalk(hour) {
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 // People never stop closer than this to someone else, in tiles
 const SPACE = 1.5;
-// How far ahead, in tiles, a walker looks for someone to step around
-const AHEAD = 1.2;
 const SPEED = { stroll: 1.1, brisk: 2.6 };
 // People speed up from a standstill and slow down before they stop, in tiles per second squared
 const ACCEL = 6;
@@ -33,12 +31,6 @@ const ACCEL = 6;
 const SIDES = [Math.PI / 4, -Math.PI / 4, (-3 * Math.PI) / 4, (3 * Math.PI) / 4];
 // Someone who sits down stays a while, in ms: at least the first, up to the two together
 const SIT_FOR = [25000, 20000];
-// When a sitter's while is up, the chance they stay on for another
-const SIT_ON = 0.4;
-// How close to a rug's middle, in tiles, a stroller may stop
-const RUG_CLEAR = 1.2;
-// Gap between one arrival and the next when the crew first walks in, in ms
-const ARRIVAL_GAP = 250;
 
 // Everyone in the camp, kept by team: where they stand, where they walk, and what shows over their head
 export function createWalkers() {
@@ -60,7 +52,8 @@ export function createWalkers() {
         c = near || FIRE;
       const s = { x: c.x + d * Math.cos(a), y: c.y + d * Math.sin(a) };
       // Rugs are seats, so nobody stops to stand on one
-      if (isFree(p, s) && RUGS.every((r) => Math.hypot(r.x - s.x, r.y - s.y) > RUG_CLEAR)) return s;
+      // How close to a rug's middle, in tiles, a stroller may stop
+      if (isFree(p, s) && RUGS.every((r) => Math.hypot(r.x - s.x, r.y - s.y) > 1.2)) return s;
     }
     return null;
   }
@@ -131,7 +124,8 @@ export function createWalkers() {
   function idle(p, now) {
     p.nextIdle = now + 4000 + Math.random() * 9000;
     // A sitter does nothing for a moment's whim: they stay on, or get up and go somewhere else
-    if (p.sitting && Math.random() < SIT_ON) return void (p.nextIdle = sitWhile(now));
+    // When a sitter's while is up, the chance they stay on for another
+    if (p.sitting && Math.random() < 0.4) return void (p.nextIdle = sitWhile(now));
     const roll = p.sitting ? 0.4 + Math.random() * 0.6 : Math.random();
     if (roll < 0.2) {
       p.facing = -p.facing;
@@ -161,7 +155,8 @@ export function createWalkers() {
       const ox = o.x - p.x,
         oy = o.y - p.y,
         along = ox * ux + oy * uy;
-      return along > 0 && along < Math.min(AHEAD, d) && Math.abs(ox * uy - oy * ux) < SPACE / 2;
+      // How far ahead, in tiles, a walker looks for someone to step around
+      return along > 0 && along < Math.min(1.2, d) && Math.abs(ox * uy - oy * ux) < SPACE / 2;
     });
     if (!o) return [ux, uy];
     const away = Math.sign((o.x - p.x) * uy - (o.y - p.y) * ux) || 1;
@@ -262,7 +257,8 @@ export function createWalkers() {
       const first = before === null;
       staff.forEach((s, i) => {
         if (!people.has(s.team))
-          add(s, true, s.team, first ? SIDES[i % SIDES.length] : SIDES[0], first ? i * ARRIVAL_GAP : 0);
+          // Gap between one arrival and the next when the crew first walks in, in ms
+          add(s, true, s.team, first ? SIDES[i % SIDES.length] : SIDES[0], first ? i * 250 : 0);
       });
       for (const s of staff) {
         // People are kept by team, so a renamed employee keeps walking where they were and only their name tag changes

@@ -19,7 +19,6 @@ const SKIP = new Set([
   '.next',
   'build',
 ]);
-const MAX_BYTES = 2_000_000;
 
 const hashFile = (file: string) => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
 
@@ -32,7 +31,7 @@ export class DiskFiles implements Files {
         if (SKIP.has(entry.name)) continue;
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(full);
-        else if (entry.isFile() && fs.statSync(full).size <= MAX_BYTES) {
+        else if (entry.isFile() && fs.statSync(full).size <= 2_000_000) {
           out[path.relative(root, full).split(path.sep).join('/')] = hashFile(full);
         }
       }

@@ -8,10 +8,6 @@ export type Caster = { x: number; y: number; r: number; h: number };
 type Person = { x: number; y: number; state: string | null; path: unknown[]; sitting?: boolean };
 export type Box = { w: number; h: number; scale: number; ox: number; oy: number; dpr: number };
 
-// Light and shade are soft gradients, so half the screen resolution looks the same and costs far less
-const LIGHT_SCALE = 0.5;
-// What the night leaves lit with no fire at all
-const NIGHT = 'rgb(38, 42, 66)';
 // A pool of light lies on the ground, so it is flattened like the ground; a round one reads as a spotlight
 const SQUASH = 0.62;
 type Light = { x: number; y: number; z: number; reach: number; rgb: number; blocks: boolean };
@@ -113,7 +109,8 @@ export function createLight(renderer: Renderer, box: Box, casters: Caster[]) {
 
   // The map: the night everywhere, each light added on top; the scene is multiplied by it
   const root = new Container(),
-    night = new Graphics().rect(0, 0, box.w, box.h).fill(NIGHT),
+    // What the night leaves lit with no fire at all
+    night = new Graphics().rect(0, 0, box.w, box.h).fill('rgb(38, 42, 66)'),
     world = new Container();
   world.position.set(box.ox, box.oy);
   world.scale.set(box.scale);
@@ -140,7 +137,8 @@ export function createLight(renderer: Renderer, box: Box, casters: Caster[]) {
     world.addChild(s);
     return s;
   };
-  const map = RenderTexture.create({ width: box.w, height: box.h, resolution: box.dpr * LIGHT_SCALE });
+  // Light and shade are soft gradients, so half the screen resolution looks the same and costs far less
+  const map = RenderTexture.create({ width: box.w, height: box.h, resolution: box.dpr * 0.5 });
   const over = new Sprite(map);
   over.blendMode = 'multiply';
 

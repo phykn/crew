@@ -22,8 +22,6 @@ export type Person = {
   lift?: number;
 };
 
-// Legs move with the ground covered, not the clock, so a walker speeding up or slowing down never skates; tiles per frame
-const STEP = 0.32;
 // Casting plays its start once, then loops, and plays its end once when the work stops; ms a frame
 const CAST = 180;
 // Eyes close for a moment every few seconds, each person on their own beat
@@ -69,7 +67,8 @@ export class PersonView {
     if (casting && this.castFrom === null) [this.castFrom, this.castTo] = [now, null];
     if (!casting && this.castFrom !== null) [this.castFrom, this.castTo] = [null, now];
     if (p.sitting) return ['sit', blink];
-    if (p.moving) return ['walk', Math.floor(this.stride / STEP) % framesOf(role, 'walk')];
+    // Legs move with the ground covered, not the clock, so a walker speeding up or slowing down never skates; tiles per frame
+    if (p.moving) return ['walk', Math.floor(this.stride / 0.32) % framesOf(role, 'walk')];
     if (casting) {
       const k = Math.floor((now - this.castFrom!) / CAST),
         start = framesOf(role, 'castStart');

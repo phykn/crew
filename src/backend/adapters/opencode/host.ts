@@ -36,14 +36,13 @@ export function resetModelCatalog(data: string) {
   }
 }
 
-export function openWorkConfigFile(home = homedir()) {
-  return path.join(home, '.config', 'openwork', 'opencode-v2', 'state', 'config', 'opencode.json');
-}
-
 // OpenWork's opencode config holds the user's provider connections; crew reuses just those, written
 // beside its own config: the desktop's plugins reach for OpenWork's own servers, and one that
 // cannot answer disables the whole MCP subsystem, which once stalled runs for their whole wait
-export function sharedOpenWorkConfig(into: string, from = openWorkConfigFile()) {
+export function sharedOpenWorkConfig(
+  into: string,
+  from = path.join(homedir(), '.config', 'openwork', 'opencode-v2', 'state', 'config', 'opencode.json'),
+) {
   try {
     const shared = JSON.parse(readFileSync(from, 'utf8'));
     if (!shared.providers) return {};
@@ -56,19 +55,6 @@ export function sharedOpenWorkConfig(into: string, from = openWorkConfigFile()) 
   }
 }
 
-export function openCodeEnvironment(dir: string, data: string, config: string) {
-  return {
-    PATH: process.env.PATH,
-    HOME: dir,
-    XDG_DATA_HOME: data,
-    XDG_CONFIG_HOME: path.join(dir, 'config'),
-    XDG_CACHE_HOME: path.join(dir, 'cache'),
-    XDG_STATE_HOME: path.join(dir, 'state'),
-    OPENCODE_CONFIG: config,
-    ...sharedOpenWorkConfig(path.join(dir, 'config')),
-  };
-}
-
 export async function startOpenCode(dir: string, data: string, config: string, signal: AbortSignal) {
   signal.throwIfAborted();
   resetModelCatalog(data);
@@ -76,7 +62,17 @@ export async function startOpenCode(dir: string, data: string, config: string, s
   const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`;
   const proc = spawn(openCodeBinary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], {
     cwd: dir,
-    env: { ...openCodeEnvironment(dir, data, config), OPENCODE_SERVER_PASSWORD: password },
+    env: {
+      PATH: process.env.PATH,
+      HOME: dir,
+      XDG_DATA_HOME: data,
+      XDG_CONFIG_HOME: path.join(dir, 'config'),
+      XDG_CACHE_HOME: path.join(dir, 'cache'),
+      XDG_STATE_HOME: path.join(dir, 'state'),
+      OPENCODE_CONFIG: config,
+      ...sharedOpenWorkConfig(path.join(dir, 'config')),
+      OPENCODE_SERVER_PASSWORD: password,
+    },
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   const lines = createInterface({ input: proc.stdout });

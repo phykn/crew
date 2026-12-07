@@ -25,8 +25,6 @@ const channels = (hex) => {
 const LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 // A shade a little toward the flames' color
 const warm = ([r, g, b], f) => [r + (255 - r) * f, g + (170 - g) * f, b + (90 - b) * f];
-// The picture's own outline and its darkest shadows stay dark in any light
-const DARK = 60;
 
 // fire: the screen side the fire is on (-1 left, 1 right, 0 none); along each row, the first three pixels past the
 // outline on that side warm, less the further in, so the light fades in rather than drawing a band
@@ -35,7 +33,8 @@ function paint(colors, rows, fire) {
     img = new ImageData(W, rows.length),
     rgb = colors.map(channels);
   rows.forEach((row, y) => {
-    const lit = [...row].map((ch) => ch !== '.' && Math.max(...rgb[LETTERS.indexOf(ch)]) > DARK),
+    // The picture's own outline and its darkest shadows stay dark in any light
+    const lit = [...row].map((ch) => ch !== '.' && Math.max(...rgb[LETTERS.indexOf(ch)]) > 60),
       order = fire < 0 ? [...lit.keys()] : [...lit.keys()].reverse();
     const warmth = new Float32Array(W);
     let seen = 0;

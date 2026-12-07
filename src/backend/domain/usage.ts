@@ -14,8 +14,6 @@ export type RunSpend = Spend & {
 // A member's spend on one model in a session
 export type Usage = Spend & { memberId: number; model: string; runs: number; seconds: number };
 
-const NO_SPEND: Spend = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-
 // The SDK reports a resumed session's running totals, so a run's own spend is what grew since the session's last report
 function ownSpend(run: Spend, last: Spend | null): Spend {
   // Totals that went down mean the session started counting again, as when its transcript kept no totals
@@ -41,7 +39,15 @@ export function usage(runs: RunSpend[]): Usage[] {
     if (r.engine !== 'opencode' && !r.side && (r.costUsd || r.inputTokens || r.outputTokens))
       before.set(r.agentSessionId, r);
     const key = `${r.memberId} ${r.model}`;
-    const sum = sums.get(key) ?? { memberId: r.memberId, model: r.model, runs: 0, seconds: 0, ...NO_SPEND };
+    const sum = sums.get(key) ?? {
+      memberId: r.memberId,
+      model: r.model,
+      runs: 0,
+      seconds: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+    };
     sums.set(key, {
       ...sum,
       runs: sum.runs + 1,

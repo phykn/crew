@@ -18,9 +18,6 @@ type ButtonProps = Omit<ComponentProps<'button'>, 'aria-pressed'> & {
   wrap?: boolean;
 };
 
-const SIZED = ['secondary', 'primary', 'quiet'];
-const TEXT = ['row', 'link'];
-
 export function Button({
   variant = 'secondary',
   tone,
@@ -34,9 +31,11 @@ export function Button({
   type = 'button',
   ...rest
 }: ButtonProps) {
-  const sized = SIZED.includes(variant) ? (size ?? (variant === 'quiet' ? 'sm' : 'md')) : null;
+  const sized = ['secondary', 'primary', 'quiet'].includes(variant)
+    ? (size ?? (variant === 'quiet' ? 'sm' : 'md'))
+    : null;
   // A link takes its context's type size unless told otherwise
-  const text = TEXT.includes(variant) ? (size ?? (variant === 'row' ? 'sm' : null)) : null;
+  const text = ['row', 'link'].includes(variant) ? (size ?? (variant === 'row' ? 'sm' : null)) : null;
   const classes = [
     'ui-button',
     `ui-button--${variant}`,

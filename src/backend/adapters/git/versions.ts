@@ -69,9 +69,6 @@ async function taskRefs(dir: string, taskId: number) {
   }
 }
 
-// Past this a file's diff is cut, so one huge generated file cannot freeze the window
-const MAX_LINES = 3000;
-
 // The changes between two commits in these files, relative to the project folder
 async function diff(dir: string, from: string, to: string, files: string[]): Promise<FileDiff[]> {
   if (!files.length) return [];
@@ -106,7 +103,8 @@ async function diff(dir: string, from: string, to: string, files: string[]): Pro
     else if (line.startsWith('deleted file mode')) cur.status = 'deleted';
     else if (line.startsWith('Binary files')) cur.binary = true;
     else if (line.startsWith('+++ ') || line.startsWith('--- ') || line.startsWith('index ')) continue;
-    else if (cur.lines.length >= MAX_LINES) cur.cut = true;
+    // Past this a file's diff is cut, so one huge generated file cannot freeze the window
+    else if (cur.lines.length >= 3000) cur.cut = true;
     else if (line.startsWith('@@')) cur.lines.push({ kind: 'hunk', text: line });
     else if (line.startsWith('+')) cur.lines.push({ kind: 'add', text: line.slice(1) });
     else if (line.startsWith('-')) cur.lines.push({ kind: 'del', text: line.slice(1) });

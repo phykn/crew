@@ -6,9 +6,6 @@ import { baseKey } from '../../shared';
 // The librarian keeps these two itself; no document may take their names
 const INDEX = 'index';
 const LOG = 'log';
-// Characters no file name may hold, so a title always names one file
-const UNSAFE = /[\\/:*?"<>|\n]/g;
-const LOG_LINE = /^## \[(.+?)\] (create|edit|delete) \| (.+?) \| (.+?)(?: \| task #(\d+))?$/;
 
 // The project wiki, one file per document under .crew/wiki, and each agent's memory, one file per agent under .crew/memory
 export class Wiki {
@@ -26,7 +23,8 @@ export class Wiki {
   }
 
   title(title: string) {
-    return title.replace(UNSAFE, '-').trim();
+    // Characters no file name may hold, so a title always names one file
+    return title.replace(/[\\/:*?"<>|\n]/g, '-').trim();
   }
 
   file(projectId: number, title: string) {
@@ -104,7 +102,7 @@ export class Wiki {
       .readText(this.file(projectId, LOG))
       .split('\n')
       .flatMap((line) => {
-        const m = line.match(LOG_LINE);
+        const m = line.match(/^## \[(.+?)\] (create|edit|delete) \| (.+?) \| (.+?)(?: \| task #(\d+))?$/);
         return m
           ? [{ at: m[1], kind: m[2] as Change['kind'], title: m[3], author: m[4], taskId: m[5] ? Number(m[5]) : null }]
           : [];

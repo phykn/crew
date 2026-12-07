@@ -71,9 +71,6 @@ function content(text: string, images: Image[]) {
   ];
 }
 
-// How long a connection check waits for the service before calling it unreachable
-const CHECK_MS = 20_000;
-
 // Runs agents through the Claude Agent SDK, loaded on the first run
 export class ClaudeAgent implements Agent {
   constructor(
@@ -87,7 +84,8 @@ export class ClaudeAgent implements Agent {
 
   async check(key: string | null): Promise<Account> {
     try {
-      return await within(CHECK_MS, key ? checkKey(key) : this.checkLogin());
+      // How long a connection check waits for the service before calling it unreachable
+      return await within(20_000, key ? checkKey(key) : this.checkLogin());
     } catch (err) {
       return { ok: false, error: { code: 'account.other', text: err instanceof Error ? err.message : String(err) } };
     }
@@ -147,14 +145,14 @@ class ClaudeRun implements AgentRun {
   query: Query | null = null;
   stopped = false;
   // The Claude session this run is on, known from the start when resumed and from init otherwise
-  claudeId: string | null;
+  sessionRef: string | null;
 
   constructor(
     private sdk: () => Promise<Sdk>,
     public input: AgentInput,
     private env: Record<string, string>,
   ) {
-    this.claudeId = input.fork ? null : (input.resume ?? null);
+    this.sessionRef = input.fork ? null : (input.resume ?? null);
   }
 
   get model() {
@@ -165,14 +163,14 @@ class ClaudeRun implements AgentRun {
     const { input } = this;
     this.inbox.push(prompt, images);
     let out: RunOutput = {
-      claudeId: input.resume ?? null,
+      sessionRef: input.resume ?? null,
       text: '',
       status: 'failed',
       usage: { turns: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
     };
     try {
       const { query } = await this.sdk();
-      if (this.stopped) return { ...out, claudeId: this.claudeId, status: 'stopped' };
+      if (this.stopped) return { ...out, sessionRef: this.sessionRef, status: 'stopped' };
       this.query = query({
         prompt: this.inbox,
         options: {
@@ -212,8 +210,8 @@ class ClaudeRun implements AgentRun {
 
   read(msg: SDKMessage, out: RunOutput): RunOutput {
     if (msg.type === 'system' && msg.subtype === 'init') {
-      this.claudeId = msg.session_id;
-      return { ...out, claudeId: msg.session_id };
+      this.sessionRef = msg.session_id;
+      return { ...out, sessionRef: msg.session_id };
     }
     if (msg.type === 'stream_event') {
       const ev = msg.event;

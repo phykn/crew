@@ -30,7 +30,7 @@ const opening = (fake: () => ReturnType<typeof fakeCrew>, input: Record<string, 
 
 test('지휘 → 코드 검토 (sent back once) → 지휘 → 코드 검토 → 코드 작성 → 코드 검토·시험, each role in its own Claude session', async () => {
   const opens = opening(() => fake, { title: '검색 개선' });
-  const { store, fake, chat, s } = openChat(
+  const { store, fake, chat, s, project } = openChat(
     {
       통역: [opens, reply('검색을 고쳤고 코드 검토와 시험을 통과했습니다.', 'claude-secretary')],
       지휘: [
@@ -43,7 +43,12 @@ test('지휘 → 코드 검토 (sent back once) → 지휘 → 코드 검토 →
         handback('claude-review', { summary: '계획 통과', verdict: 'pass' }),
         handback('claude-review', { summary: '코드 통과', verdict: 'pass' }),
       ],
-      '코드 작성': [handback('claude-code', { summary: '검색 수정', files: ['search.js'] })],
+      '코드 작성': [
+        (prompt, options) => {
+          fs.writeFileSync(path.join(project, 'search.js'), 'export const search = (q) => (q ? [] : all)');
+          return handback('claude-code', { summary: '검색 수정', files: ['search.js'] })(prompt, options);
+        },
+      ],
       시험: [handback('claude-test', { summary: '시험 통과', verdict: 'pass', checks: ['npm test: 3 passed'] })],
     },
     { files: { 'search.js': 'export const search = () => []' } },
@@ -77,7 +82,7 @@ test('지휘 → 코드 검토 (sent back once) → 지휘 → 코드 검토 →
   const plans = fake.calls.filter((c) => c.role === '지휘');
   expect(plans[2].prompt).toContain('빈 검색어 경우가 없습니다');
   expect(plans.map((c) => c.options.resume)).toEqual([undefined, 'claude-plan', 'claude-plan']);
-  expect(recordedAgents(store, s.id).map((a) => [a.key, a.claudeId])).toEqual([
+  expect(recordedAgents(store, s.id).map((a) => [a.key, a.sessionRef])).toEqual([
     ['interpreter', 'claude-secretary'],
     ['conductor', 'claude-plan'],
     ['reviewer', 'claude-review'],
@@ -506,6 +511,23 @@ test("a step's files are the ones it wrote, not a file someone else changed mean
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
   expect(store.latestVersion(task.id)!.files).toEqual(['search.js']);
   expect(store.listStepRuns(task.id).find((r) => r.stepId === 'develop')!.handback!.files).toEqual(['search.js']);
+});
+
+test('a file a member who writes the project only claims is not among its files, and makes no version', async () => {
+  const pass = handback('x', { summary: '통과', verdict: 'pass', checks: ['ok'] });
+  const { store, chat, s } = openChat(
+    {
+      통역: [reply('보고')],
+      '코드 작성': [handback('c', { summary: '수정', files: ['search.js'] })],
+      '코드 검토': [pass],
+      시험: [pass],
+    },
+    { files: { 'search.js': 'v0' } },
+  );
+  const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
+  expect(store.listStepRuns(task.id).find((r) => r.stepId === 'develop')!.handback!.files).toEqual([]);
+  expect(store.latestVersion(task.id)).toBeNull();
 });
 
 test('a step that ends first leaves the write reservation of the step still at work beside it', async () => {

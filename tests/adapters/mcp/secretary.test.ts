@@ -67,7 +67,7 @@ test('a question to a member at work is answered by a copy of its session, which
   // The work is still at work in its own session, and that session is still the one the member continues
   expect(chat.runs.busy(coder.id)).toBe(true);
   expect(fake.calls.filter((c) => c.prompt.includes('지금 뭐 해?'))).toHaveLength(1);
-  expect(recordedAgents(store, s.id).find((a) => a.key === 'coder')!.claudeId).toBe('claude-dev');
+  expect(recordedAgents(store, s.id).find((a) => a.key === 'coder')!.sessionRef).toBe('claude-dev');
 });
 
 test("change_workflow for one task takes only a task of this conversation and kind, never another project's", async () => {

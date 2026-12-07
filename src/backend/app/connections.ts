@@ -28,9 +28,12 @@ export class Connections {
     return this.active() === 'opencode-local' ? 'opencode' : 'claude';
   }
 
+  // OpenCode is put in use only with a model, so it always has one
   model(engine: AgentEngine, claude: string) {
     if (engine === 'claude') return claude;
-    return this.localModel();
+    const model = this.localModel();
+    if (!model) throw new Error('OpenCode is in use without a model');
+    return model;
   }
 
   localModel() {

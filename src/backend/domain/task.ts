@@ -225,3 +225,15 @@ export function withoutPlan(w: Workflow): Workflow {
       .map((s) => ({ ...s, after: s.after.filter((a) => !dropped.has(a)) })),
   };
 }
+
+// The summary that marks the app's own words to a task, sending it back to plan again
+export const REPLAN = 'Re-plan: ';
+// The step id of words the user or the app added to a task
+export const USER = '_user';
+// New words or a stuck task waiting for the conductor's judgment, newer than its last one
+export const pendingJudge = (runs: StepRun[]) => {
+  const word = runs.findLast((r) => r.stepId === USER && r.handback?.target === JUDGE);
+  const judged = runs.findLast((r) => r.stepId === JUDGE && r.status === 'done');
+  return word && (!judged || judged.id < word.id) ? word : null;
+};
+export const isReplan = (r: StepRun) => r.stepId === USER && !!r.handback?.summary.startsWith(REPLAN);

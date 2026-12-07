@@ -215,13 +215,11 @@ function rock(ctx, d) {
   );
 }
 
-// Pines stand this much taller than they were first drawn, so they still tower over the larger people
-const PINE = 1.2;
-
 // A pine: a short brown trunk, a step darker than cut wood, under three broad skirts of needles, each smaller and higher; a skirt's hem juts out in
 // nine pointed boughs whose tips hang a little lower, turned from tier to tier, so the light falls on it in steps
 function pine(ctx, d) {
-  const s = (d.size ?? 1) * PINE,
+  // Pines stand this much taller than they were first drawn, so they still tower over the larger people
+  const s = (d.size ?? 1) * 1.2,
     c = [d.x * U, d.y * U];
   cast(ctx, d.x + 0.3, d.y + 0.3, 16 * s, 76 * s);
   const parts = [

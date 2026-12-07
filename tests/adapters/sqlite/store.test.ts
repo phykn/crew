@@ -38,9 +38,9 @@ test('OpenCode keeps its own session and per-run totals when switching engines',
   const agent = store.openAgentSession(s.id, member.id).id;
   store.writeAgentId(agent, 'claude', 'claude-session', 'sonnet');
   store.writeAgentId(agent, 'opencode', 'opencode-session', 'local');
-  expect(store.openAgentSession(s.id, member.id)).toMatchObject({ claudeId: 'claude-session', model: 'sonnet' });
+  expect(store.openAgentSession(s.id, member.id)).toMatchObject({ sessionRef: 'claude-session', model: 'sonnet' });
   expect(store.openAgentSession(s.id, member.id, 'opencode')).toMatchObject({
-    claudeId: 'opencode-session',
+    sessionRef: 'opencode-session',
     model: 'local',
   });
 

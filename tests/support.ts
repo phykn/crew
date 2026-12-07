@@ -106,10 +106,10 @@ export function recordedRuns(store: Store, sessionId: number) {
 export function recordedAgents(store: Store, sessionId: number) {
   return store.db
     .prepare(
-      `SELECT m.key, a.claude_id AS claudeId FROM agent_sessions a
+      `SELECT m.key, a.claude_id AS sessionRef FROM agent_sessions a
        JOIN members m ON m.id = a.member_id WHERE a.session_id = ? ORDER BY a.id`,
     )
-    .all(sessionId) as { key: string; claudeId: string | null }[];
+    .all(sessionId) as { key: string; sessionRef: string | null }[];
 }
 
 // A turn may hold its answer back, as a long real step does

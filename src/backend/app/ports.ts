@@ -179,7 +179,7 @@ export type AgentInput = {
 // One agent's turn, from the first prompt to its result; more can be said to it while it works
 export interface AgentRun {
   // The session this run is on, known from the start when resumed and once it begins otherwise
-  readonly claudeId: string | null;
+  readonly sessionRef: string | null;
   readonly model: string;
   run(prompt: string, images?: Image[]): Promise<RunOutput>;
   say(text: string, images?: Image[]): boolean;

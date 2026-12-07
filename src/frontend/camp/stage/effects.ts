@@ -96,10 +96,9 @@ const EMBER = [
   { w: 1, h: 2, color: C.flameDeep, alpha: 0.9, until: 0.75 },
   { w: 1, h: 1, color: C.flameDark, alpha: 0.55, until: 1 },
 ];
-const SPARKS = 8;
 
 function drawSparks(g: Graphics, x0: number, y0: number, now: number) {
-  for (let k = 0; k < SPARKS; k++) {
+  for (let k = 0; k < 8; k++) {
     const life = 1400 + hash(k, 0) * 800,
       clock = now + k * 911,
       round = Math.floor(clock / life),

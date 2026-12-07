@@ -8,7 +8,6 @@ const PeerAnswer = z.object({
   answer: z.string().describe("Your answer in the user's language, or empty when you need to ask back first"),
   ask_back: z.string().optional().describe('A question for the asker when you cannot answer without it'),
 });
-const PEER_SCHEMA = z.toJSONSchema(PeerAnswer, { target: 'draft-7', io: 'input' }) as Record<string, unknown>;
 
 // A member asking a colleague directly mid-step, as a thread on record that either side may continue
 export class Requests {
@@ -68,7 +67,7 @@ export class Requests {
       .filter(Boolean)
       .join('\n\n');
     const out = await chat.runs.run(peer, task.sessionId, task.id, prompt, {
-      schema: PEER_SCHEMA,
+      schema: z.toJSONSchema(PeerAnswer, { target: 'draft-7', io: 'input' }) as Record<string, unknown>,
       alive: () => !chat.tasks.halted(task.id),
     });
     const parsed = PeerAnswer.safeParse(out.structured);

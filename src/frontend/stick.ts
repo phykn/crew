@@ -1,10 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 
-// How near the bottom still counts as at it, so rounding and a line's slack do not unstick the list
-const NEAR_PX = 40;
-// The share of what is left each frame covers, so a long way starts fast and lands softly
-const EASE = 0.22;
-
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // A list that glides to its bottom as it grows, while the user is there, and stays put once they scroll up to read
@@ -31,7 +26,8 @@ export function useStickToBottom<T extends HTMLElement>(reset: unknown[]) {
     if (!el || !stuck.current) return;
     const left = el.scrollHeight - el.clientHeight - el.scrollTop;
     const from = el.scrollTop;
-    if (left >= 1) el.scrollTop = still() ? from + left : from + Math.max(1, left * EASE);
+    // Each frame covers a share of what is left, so a long way starts fast and lands softly
+    if (left >= 1) el.scrollTop = still() ? from + left : from + Math.max(1, left * 0.22);
     placed.current = el.scrollTop;
     measure(el);
     // Stops at the bottom, or where the list cannot move any further
@@ -79,7 +75,8 @@ export function useStickToBottom<T extends HTMLElement>(reset: unknown[]) {
     if (size.current.height !== el.clientHeight || size.current.content !== el.scrollHeight) return;
     if (placed.current !== null && Math.abs(el.scrollTop - placed.current) < 1) return;
     placed.current = null;
-    stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
+    // Near the bottom still counts as at it, so rounding and a line's slack do not unstick the list
+    stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     if (!stuck.current) stop();
   }, []);
 

@@ -140,7 +140,7 @@ test('real Claude: a question about a member at work is answered from a copy of 
     "The codeword for this job is 'blue-17'. Run the shell command `sleep 30`, then reply with just DONE.",
   );
   await expect
-    .poll(() => [...chat.runs.active].find((a) => a.memberId === coder.id)?.run.claudeId, { timeout: 60_000 })
+    .poll(() => [...chat.runs.active].find((a) => a.memberId === coder.id)?.run.sessionRef, { timeout: 60_000 })
     .toBeTruthy();
   await chat.send(s.id, '코드 작성한테 지금 뭐 하고 있는지, 이번 일의 코드워드가 뭔지 물어봐줘.');
   expect(store.listMessages(s.id).at(-1)!.text).toMatch(/blue-17/);
@@ -149,5 +149,5 @@ test('real Claude: a question about a member at work is answered from a copy of 
 
   const out = await work;
   expect([out.status, out.text.trim()]).toEqual(['done', 'DONE']);
-  expect(recordedAgents(store, s.id).find((a) => a.key === 'coder')!.claudeId).toBe(out.claudeId);
+  expect(recordedAgents(store, s.id).find((a) => a.key === 'coder')!.sessionRef).toBe(out.sessionRef);
 });

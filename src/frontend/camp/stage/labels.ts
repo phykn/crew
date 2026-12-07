@@ -9,8 +9,6 @@ import { t } from '../../lang';
 // One line per person, the name and what they say together, centred over the head
 const LINE = 16;
 const SAID_MAX = 26;
-// A label pushed up by its neighbours glides there over a few frames instead of jumping
-const EASE = 0.25;
 const hex = (c: string) => parseInt(c.slice(1), 16);
 const BAR: Record<string, number> = { work: hex(C.goldDim), rework: hex(C.blood), chat: hex(C.iron) };
 type Rect = { l: number; r: number; t: number; b: number };
@@ -99,7 +97,8 @@ export function createLabels(layer: Container, resolution: number, edge: number)
     box.b += down;
     taken.push(box);
     const lift = head - box.b;
-    p.lift = p.lift === undefined ? lift : p.lift + (lift - p.lift) * EASE;
+    // A label pushed up by its neighbours glides there over a few frames instead of jumping
+    p.lift = p.lift === undefined ? lift : p.lift + (lift - p.lift) * 0.25;
     const y = head - p.lift,
       top = (t: Text) => y - LINE / 2 - 1 - t.height / 2;
     l.plate.clear();

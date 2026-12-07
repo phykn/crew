@@ -62,7 +62,7 @@ export class Runs {
   resumes(member: Member, sessionId: number) {
     const engine = this.chat.connections.engine();
     const a = this.chat.store.openAgentSession(sessionId, member.id, engine);
-    return !!a.claudeId && a.model === this.chat.connections.model(engine, member.model);
+    return !!a.sessionRef && a.model === this.chat.connections.model(engine, member.model);
   }
 
   // Runs one member in its own Claude session for this app session, after whatever it is already doing
@@ -99,16 +99,15 @@ export class Runs {
     const settings = members.settings(member);
     const engine = this.chat.connections.engine();
     const model = this.chat.connections.model(engine, member.model);
-    if (!model) return skipped('failed', 'Choose an OpenCode model in Connect.');
     const agent = engine === 'opencode' ? this.chat.localAgent : this.chat.agent;
     const agentSession = store.openAgentSession(sessionId, member.id, engine);
-    // A Claude session started on another model is not continued; the new one is handed what came before
-    const resume = agentSession.model === model ? agentSession.claudeId : null;
+    // An agent session started on another model is not continued; the new one is handed what came before
+    const resume = agentSession.model === model ? agentSession.sessionRef : null;
     let prompt = typeof given === 'function' ? given(!!resume) : given;
     if (
       !resume &&
-      (agentSession.claudeId ||
-        store.openAgentSession(sessionId, member.id, engine === 'claude' ? 'opencode' : 'claude').claudeId)
+      (agentSession.sessionRef ||
+        store.openAgentSession(sessionId, member.id, engine === 'claude' ? 'opencode' : 'claude').sessionRef)
     )
       prompt = `${this.handoff(member, sessionId)}\n\n${prompt}`;
     // Memory and the wiki index change often, so they ride in the prompt and the system prompt stays cached
@@ -142,9 +141,9 @@ export class Runs {
     });
     // A member let go mid-run leaves once this run, its last, has ended
     if (!this.busy(member.id) && store.readMemberById(member.id).leaving) members.leave(member.id);
-    if (out.claudeId) store.writeAgentId(agentSession.id, engine, out.claudeId, model);
+    if (out.sessionRef) store.writeAgentId(agentSession.id, engine, out.sessionRef, model);
     // Only a run that answered surely read its context
-    if (out.claudeId && out.status === 'done') this.contexts.set(contextKey, context);
+    if (out.sessionRef && out.status === 'done') this.contexts.set(contextKey, context);
     store.finishRun(runId, out);
     return out;
   }
@@ -170,16 +169,15 @@ export class Runs {
     const working = [...this.active].find((a) => a.memberId === member.id && a.sessionId === sessionId);
     const engine = working?.engine ?? this.chat.connections.engine();
     const agentSession = store.openAgentSession(sessionId, member.id, engine);
-    const claudeId = working?.run.claudeId ?? agentSession.claudeId;
-    if (!claudeId) return null;
+    const sessionRef = working?.run.sessionRef ?? agentSession.sessionRef;
+    if (!sessionRef) return null;
     const model = working?.run.model ?? agentSession.model ?? this.chat.connections.model(engine, member.model);
-    if (!model) return null;
     const agent = engine === 'opencode' ? this.chat.localAgent : this.chat.agent;
     const run = agent.start({
       cwd: project.path,
       model,
       system: this.system(member, project),
-      resume: claudeId,
+      resume: sessionRef,
       fork: true,
       // Read-only tools need no permission, so they still work; anything else would change what the member is working on
       canUseTool: async (tool, input) =>
