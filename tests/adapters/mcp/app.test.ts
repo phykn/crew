@@ -118,7 +118,7 @@ test('changing the approval mode waits for the user, and a refusal leaves it as 
   const card = () => store.listMessages(s.id).at(-1)!.question!;
 
   const refused = act('bypass');
-  await vi.waitFor(() => expect(say(card().say!)).toContain('전부로'));
+  await vi.waitFor(() => expect(say(card().say!)).toContain('검사 안 함으로'));
   // Allowing is the last option, the card's main button, as on every card
   expect(card().options).toEqual(['refuse', 'allow']);
   chat.questions.answer(card().id, 'refuse');

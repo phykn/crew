@@ -218,7 +218,8 @@ export function WorkflowView({
           <Button onClick={tidy}>{t('wf.tidy')}</Button>
           <Button onClick={addStep}>{t('wf.addStep')}</Button>
           <Button
-            variant="primary"
+            // Green only once there is something to save, so a clean editor does not look like unsaved work
+            variant={dirty ? 'primary' : 'secondary'}
             dirty={dirty}
             title={dirty ? t('wf.dirty') : t('wf.version', { v: w?.version ?? 0 })}
             onClick={save}

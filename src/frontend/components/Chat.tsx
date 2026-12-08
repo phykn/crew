@@ -14,8 +14,8 @@ import { type Key, t } from '../lang';
 import { useStickToBottom } from '../stick';
 
 // The window's own commands: typed after a slash, they act here and never reach 통역
-// A label only where the name alone does not say it
-type Command = { name: string; label?: string; run: () => void };
+// The label says it in the window's language, since the names are English
+type Command = { name: string; label: string; run: () => void };
 // What each approval mode lets a member do without asking
 const MODE_HINTS: Record<Mode, Key> = {
   manual: 'mode.manual.hint',
@@ -109,6 +109,9 @@ export function Chat({
   }, [session.id]);
 
   const waiting = messages.some((m) => m.question && m.question.answer === null);
+  // The saved answer can land a moment before its stream says it is done; then it would show twice
+  const last = messages.at(-1);
+  const landed = !!streaming && last?.author === 'secretary' && last.text === streaming;
   useEffect(() => onWaiting(waiting), [waiting]);
 
   // Once 통역 is done, the oldest held message goes; its answer holds the rest until it is done too
@@ -192,7 +195,7 @@ export function Chat({
             )}
           </Bubble>
         ))}
-        {streaming !== null && <Bubble author="secretary" text={streaming} pending />}
+        {streaming !== null && !landed && <Bubble author="secretary" text={streaming} pending />}
         {queued
           .filter((q) => q.sessionId === session.id)
           .map((q) => (
@@ -253,7 +256,7 @@ export function Chat({
                   m.run();
                 }}
               >
-                <b>/{m.name}</b> {m.label && <span className="muted">{m.label}</span>}
+                <b>/{m.name}</b> <span className="muted">{m.label}</span>
               </ListOption>
             ))}
           </ListMenu>
@@ -327,6 +330,8 @@ export function Chat({
             <Choice
               label={t('chat.mode')}
               size="lg"
+              // The closed picker shows only a word, so pointing at it says what that word lets the crew do
+              title={`${t('chat.mode')}: ${t(MODE_HINTS[mode])}`}
               value={mode}
               options={Object.entries(modeLabels()).map(([value, label]) => ({
                 value,
@@ -342,6 +347,7 @@ export function Chat({
                 size="lg"
                 iconOnly
                 aria-label={t('chat.stop')}
+                title={t('chat.stop')}
                 onClick={() => call('messages.stop', { sessionId: session.id })}
               >
                 <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -355,6 +361,7 @@ export function Chat({
                 size="lg"
                 iconOnly
                 aria-label={t('chat.send')}
+                title={t('chat.send')}
                 disabled={!draft.trim() && !images.length}
               >
                 <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -436,7 +443,7 @@ function CopyAnswer({ text }: { text: string }) {
   return (
     <Button
       variant="quiet"
-      size="sm"
+      size="md"
       iconOnly
       bare
       className="copy-answer"
@@ -448,7 +455,7 @@ function CopyAnswer({ text }: { text: string }) {
       {copied ? (
         <svg viewBox="0 0 20 20" aria-hidden="true">
           <path
-            d="M4.5 10.5l3.5 3.5 7.5-8"
+            d="M3.5 10.5l4.5 4.5 8.5-9.5"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.8"
@@ -458,9 +465,10 @@ function CopyAnswer({ text }: { text: string }) {
         </svg>
       ) : (
         <svg viewBox="0 0 20 20" aria-hidden="true">
-          <rect x="7.5" y="7.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          {/* Two sheets filling the box, so the icon reads at the size of the buttons beside the chat */}
+          <rect x="7" y="7" width="10.5" height="10.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
           <path
-            d="M12.5 4.5H6A1.5 1.5 0 0 0 4.5 6v6.5"
+            d="M13 2.5H4A1.5 1.5 0 0 0 2.5 4v9"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.6"

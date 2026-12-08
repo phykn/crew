@@ -69,7 +69,8 @@ export function ProjectTree({
               <div className="tree-title">
                 <span className="tree-name">{project.name}</span>
                 <span className="tree-path" title={project.path}>
-                  {project.path}
+                  {/* The mark keeps the path reading left to right inside the right-to-left box that cuts its start */}
+                  {'\u200e' + project.path}
                 </span>
               </div>
               {project.missing && <Badge tone="bad">{t('project.missing')}</Badge>}
@@ -79,7 +80,7 @@ export function ProjectTree({
                 iconOnly
                 onClick={() => ask({ kind: 'project', id: project.id, name: project.name })}
                 aria-label={t('tree.delete', { name: project.name })}
-                title={t('action.delete')}
+                title={t('tree.delete', { name: project.name })}
               >
                 <TrashIcon />
               </Button>
@@ -96,7 +97,7 @@ export function ProjectTree({
                         iconOnly
                         onClick={() => ask({ kind: 'session', id: session.id, name: sessionLabel(session) })}
                         aria-label={t('tree.delete', { name: sessionLabel(session) })}
-                        title={t('action.delete')}
+                        title={t('tree.delete', { name: sessionLabel(session) })}
                       >
                         <TrashIcon />
                       </Button>

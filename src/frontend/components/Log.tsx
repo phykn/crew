@@ -79,7 +79,8 @@ export function Log({
             >
               <span>{t('log.runs', { n: runs })}</span>
               <span>{duration(seconds)}</span>
-              <span>${cost.toFixed(3)}</span>
+              {/* A run that reported no cost, such as one on OpenCode, would only show a row of zeros */}
+              {cost > 0 && <span>${cost.toFixed(3)}</span>}
             </Button>
           </ToolbarEnd>
         )}

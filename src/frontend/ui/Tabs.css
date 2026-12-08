@@ -23,12 +23,15 @@
   justify-content: center;
   gap: var(--sp-1);
   width: var(--w-tab);
-  height: var(--h-lg);
+  /* Icon over name needs a step more than a control, and room under the name so its descenders clear the frame line */
+  height: calc(var(--h-lg) + var(--sp-1));
+  padding: 0 0 var(--sp-1);
   background: var(--surface-control);
   border: var(--bw-frame) solid var(--border-control);
   border-bottom: none;
   border-radius: var(--r) var(--r) 0 0;
-  color: var(--text-muted);
+  /* A closed tab still has to read at a glance, so it is dimmed only a step */
+  color: var(--text-emphasis);
   font: inherit;
   cursor: pointer;
 }

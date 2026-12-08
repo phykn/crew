@@ -15,17 +15,20 @@ export function ChoiceTrigger({
   size = 'md',
   wide,
   className,
+  title,
   children,
 }: {
   label: string;
   size?: Size;
   wide?: boolean;
   className?: string;
+  // The whole value, for when the trigger is too narrow to show it
+  title?: string;
   children: ReactNode;
 }) {
   const classes = ['ui-choice', `ui-choice--${size}`, wide && 'ui-choice--wide', className];
   return (
-    <Select.Trigger className={classes.filter(Boolean).join(' ')} aria-label={label}>
+    <Select.Trigger className={classes.filter(Boolean).join(' ')} aria-label={label} title={title}>
       {children}
       <Chevron />
     </Select.Trigger>
@@ -45,6 +48,7 @@ export function Choice({
   placeholder,
   size,
   wide,
+  title,
 }: {
   value: string;
   options: Option[];
@@ -53,10 +57,11 @@ export function Choice({
   placeholder?: string;
   size?: Size;
   wide?: boolean;
+  title?: string;
 }) {
   return (
     <Select.Root value={value} onValueChange={onChange}>
-      <ChoiceTrigger label={label} size={size} wide={wide}>
+      <ChoiceTrigger label={label} size={size} wide={wide} title={title}>
         <ChoiceValue>
           <Select.Value placeholder={placeholder} />
         </ChoiceValue>

@@ -16,6 +16,7 @@ import { Connections } from './components/Connections';
 import { Tab, TabList, TabPanel, Tabs } from './ui/Tabs';
 import { Confirm } from './ui/Confirm';
 import { Empty } from './ui/Empty';
+import { Button } from './ui/Button';
 import { t, useLang } from './lang';
 
 const TABS = [
@@ -127,16 +128,22 @@ export function App() {
                   onWaiting={setWaiting}
                   commands={[
                     { name: 'clear', label: t('chat.newSession'), run: ws.newSession },
-                    { name: 'log', run: () => setTab('log') },
-                    { name: 'memory', run: () => setTab('memory') },
-                    { name: 'workflow', run: () => setTab('workflow') },
-                    { name: 'connect', run: () => setTab('connect') },
+                    { name: 'log', label: t('tab.log'), run: () => setTab('log') },
+                    { name: 'memory', label: t('tab.memory'), run: () => setTab('memory') },
+                    { name: 'workflow', label: t('tab.workflow'), run: () => setTab('workflow') },
+                    { name: 'connect', label: t('tab.connect'), run: () => setTab('connect') },
                   ]}
                   onLog={openLog}
                   onChanges={setChanges}
                 />
               ) : (
-                <Empty>{t('app.noProject')}</Empty>
+                // With nothing open the one thing to do is open a folder, so it is a button here and not only a line
+                <div className="no-project">
+                  <Empty>{t('app.noProject')}</Empty>
+                  <Button variant="primary" size="lg" onClick={() => guard(ws.openFolder)}>
+                    {t('project.open')}
+                  </Button>
+                </div>
               )}
             </TabPanel>
             <TabPanel value="log" className="tab-body">

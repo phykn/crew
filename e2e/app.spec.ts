@@ -35,12 +35,12 @@ test('a mode 통역 changes, once the user allows it on the card, shows by the i
     통역: [{ call: { name: 'app_act', input: { action: 'mode.set', args: { mode: 'auto' } } }, text: '{{result}}' }],
   });
   const page = await openProject(app, scratch.project);
-  await expect(page.getByLabel('승인 모드')).toHaveText('묻기');
+  await expect(page.getByLabel('승인 모드')).toHaveText('매번 묻기');
   await page.getByLabel('메시지').fill('승인 모드 자동으로 바꿔줘');
   await page.getByLabel('메시지').press('Enter');
   await page.getByRole('button', { name: '허용' }).click();
   await expect(page.locator('.messages')).toContainText('The approval mode is now auto.');
-  await expect(page.getByLabel('승인 모드')).toHaveText('자동');
+  await expect(page.getByLabel('승인 모드')).toHaveText('자동 허용');
   await app.close();
 });
 

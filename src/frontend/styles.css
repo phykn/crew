@@ -183,9 +183,11 @@ code {
   min-height: 0;
   background: var(--emphasis);
 }
+/* The camp gives way first, so the panel keeps its minimum in a window too narrow for both shares */
 .camp {
   position: relative;
-  flex: 0 0 var(--camp-share);
+  flex: 0 1 var(--camp-share);
+  min-width: 0;
   overflow: hidden;
   background: var(--surface-camp);
   border-right: var(--bw-wood) solid var(--frame-rim);
@@ -581,8 +583,9 @@ code {
 .hired-dot {
   width: var(--mark);
   height: var(--mark);
-  background: var(--action-primary-bg);
-  border: var(--bw-thin) solid var(--action-primary-edge);
+  /* A member's own tag color, set on the row; one with none keeps the hired green */
+  background: var(--tag, var(--action-primary-bg));
+  border: var(--bw-thin) solid var(--frame-rim);
 }
 .legend-row[data-unhired] .hired-dot {
   background: transparent;
@@ -1096,8 +1099,11 @@ code {
 .tree-project[data-missing] .tree-name {
   color: var(--text-muted);
 }
+/* A long path is cut at its start, since the folders nearest the project tell projects apart */
 .tree-path {
   overflow: hidden;
+  direction: rtl;
+  text-align: left;
   color: var(--text-muted);
   font-size: var(--fs-xs);
   text-overflow: ellipsis;
@@ -1233,8 +1239,8 @@ code {
   height: var(--h-lg);
 }
 
-/* Narrow windows stack like a phone: the camp on top, the panel under it (media queries cannot read tokens) */
-@media (max-width: 1000px) {
+/* Narrow windows stack like a phone: the camp on top, the panel under it (media queries cannot read tokens); down to a small laptop the two still sit side by side, since a stacked camp is too short to read */
+@media (max-width: 800px) {
   .body {
     flex-direction: column;
   }
@@ -1253,4 +1259,12 @@ code {
     top: var(--sp-2);
     left: var(--sp-2);
   }
+}
+
+/* Nothing open yet: the line and its button sit together in the middle of the panel */
+.no-project {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
 }

@@ -43,7 +43,7 @@ export function ProjectBar(props: Props) {
           v === OPEN ? props.onOpenFolder() : props.onProject(projects.find((p) => String(p.id) === v)!)
         }
       >
-        <ChoiceTrigger label={t('project.label')} size="lg" className="project-picker">
+        <ChoiceTrigger label={t('project.label')} size="lg" className="project-picker" title={project?.path}>
           <FolderIcon />
           {/* The value is the title of what is open */}
           <ChoiceValue>
@@ -77,7 +77,12 @@ export function ProjectBar(props: Props) {
           v === NEW ? props.onNewSession() : props.onSession(sessions.find((s) => String(s.id) === v)!)
         }
       >
-        <ChoiceTrigger label={t('session.label')} size="lg" className="session-picker">
+        <ChoiceTrigger
+          label={t('session.label')}
+          size="lg"
+          className="session-picker"
+          title={session ? sessionLabel(session) : undefined}
+        >
           <ChoiceValue>
             <b>{session ? sessionLabel(session) : t('session.label')}</b>
           </ChoiceValue>

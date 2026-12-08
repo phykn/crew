@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import type { CrewMember } from '../../backend/domain/crew';
 import { MODELS } from '../../shared';
 import { type Args, call, follow } from '../api';
@@ -14,6 +14,7 @@ import { Switch } from '../ui/Switch';
 import { Permissions } from './Permissions';
 import { t } from '../lang';
 import { modelLabel } from '../locale';
+import { COLORS } from '../crew';
 
 // The stacked layout of a narrow window in styles.css, where an open legend would cover the camp
 const STACKED = '(max-width: 1000px)';
@@ -74,7 +75,12 @@ export function Legend({ members, onMemory }: { members: CrewMember[]; onMemory:
                 aria-label={t('legend.settings', { role: m.role })}
                 onClick={async () => setShown({ ...(await call('members.definition', { id: m.id })), id: m.id })}
               >
-                <span className="hired-dot" aria-hidden="true" />
+                {/* The dot wears the person's name tag color, so a row and a tag in the camp read as one person */}
+                <span
+                  className="hired-dot"
+                  aria-hidden="true"
+                  style={COLORS[m.base] ? ({ '--tag': COLORS[m.base] } as CSSProperties) : undefined}
+                />
                 <span className="role">{m.role}</span>
                 <span className="nick">{m.nickname}</span>
                 <span className="model-tag">
@@ -91,16 +97,21 @@ export function Legend({ members, onMemory }: { members: CrewMember[]; onMemory:
         </DialogHead>
         {current && (
           <div className="member-basics">
-            <Nickname member={current} onSave={(nickname) => update(current, { nickname })} />
+            {/* Each control says what it is, as the rows below do; the box alone could be any name */}
+            <Label inline text={t('legend.name')}>
+              <Nickname member={current} onSave={(nickname) => update(current, { nickname })} />
+            </Label>
             {localModel ? (
               <Label text={t('legend.model', { role: current.role })}>{modelLabel(localModel)}</Label>
             ) : (
-              <Choice
-                label={t('legend.model', { role: current.role })}
-                value={current.model}
-                options={MODEL_OPTIONS}
-                onChange={(model) => update(current, { model: model as Args<'members.update'>['model'] })}
-              />
+              <Label inline text={t('legend.modelField')}>
+                <Choice
+                  label={t('legend.model', { role: current.role })}
+                  value={current.model}
+                  options={MODEL_OPTIONS}
+                  onChange={(model) => update(current, { model: model as Args<'members.update'>['model'] })}
+                />
+              </Label>
             )}
             {!current.kept && (
               <Label inline text={t('legend.hire')} className="hire">

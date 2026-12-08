@@ -25,6 +25,10 @@
   border-color: var(--action-primary-edge);
   color: var(--text);
 }
+/* On is told by a mark as well as by colour */
+.ui-chip--toggle:has(> input:checked)::before {
+  content: '✓';
+}
 .ui-chip--toggle:has(> input:focus-visible),
 .ui-chip--more:focus-visible {
   outline: var(--bw) solid var(--focus-ring);

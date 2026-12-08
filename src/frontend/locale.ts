@@ -76,6 +76,9 @@ const reason = (r: unknown) => (typeof r === 'object' && r ? say(r as Say) : Str
 export function say(s: Say): string {
   const a = s as unknown as Record<string, never>;
   const v = { ...(a as Record<string, string | number>) };
+  // A starting nickname was recorded in the language of its day; one the user never changed follows the window's language
+  const nick = `nick.${baseKey(String(a.role))}`;
+  if (a.nickname && nick in KO && [KO[nick as Key], EN[nick as Key]].includes(a.nickname)) v.nickname = t(nick as Key);
   const step = String(a.step ?? '');
   const role = roleName(a.role);
   const line = (key: Key, more: Record<string, string | number> = {}) => t(key, { ...v, role, step, ...more });
@@ -95,8 +98,15 @@ export function say(s: Say): string {
     case 'guard.approved':
     case 'guard.refused':
       return line(`say.${s.code}`, { reason: reason(a.reason) });
-    case 'card.approval':
-      return line('say.card.approval', { reason: reason(a.reason), what: a.what ? `\n${a.what}` : '' });
+    case 'card.approval': {
+      // A tool the user would know by what it does is asked about as that act, with the tool's name only after
+      const r = a.reason as { code?: string; tool?: string } | null;
+      const what = a.what ? `\n${a.what}` : '';
+      const act = r?.code === 'reason.tool' ? `say.act.${r.tool}` : '';
+      return act in KO
+        ? line('say.card.act', { act: t(act as Key), tool: String(r!.tool), what })
+        : line('say.card.approval', { reason: reason(a.reason), what });
+    }
     case 'confirm.deleteSession':
       return line('say.confirm.deleteSession', { session: `#${a.session}` });
     case 'confirm.hire':

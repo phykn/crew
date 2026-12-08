@@ -114,7 +114,7 @@ export function createScene(renderer: Renderer, box: Box) {
 
   const light = createLight(renderer, box, [...probe.casters, ...TORCH_CASTERS]);
   const flames = createFlames(items);
-  const labels = createLabels(top, res, view.y);
+  const labels = createLabels(top, res, view.y, box.scale);
   world.addChild(ground, light.shade, items);
   top.addChild(light.haze);
   root.addChild(world, light.over, top);
@@ -123,7 +123,7 @@ export function createScene(renderer: Renderer, box: Box) {
   return {
     root,
     shade: light.shade,
-    draw(people: Map<string, Person>, now: number) {
+    draw(people: Map<string, Person>, now: number, keepOut: { l: number; r: number; t: number; b: number }[] = []) {
       if (!workers.size)
         for (const until = performance.now() + 8; pending.length && performance.now() < until; )
           bakePiece(...pending.shift()!);
@@ -139,7 +139,7 @@ export function createScene(renderer: Renderer, box: Box) {
         }
       flames(now);
       light.draw(now, here);
-      labels.draw(here, now);
+      labels.draw(here, now, keepOut);
     },
     destroy() {
       alive = false;

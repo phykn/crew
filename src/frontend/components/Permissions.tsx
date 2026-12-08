@@ -25,7 +25,7 @@ const WRITE: { value: string; label: Key }[] = [
   { value: 'none', label: 'perm.none' },
 ];
 const ACCESS: { value: string; label: Key }[] = [
-  { value: 'none', label: 'perm.none' },
+  { value: 'none', label: 'perm.off' },
   { value: 'read', label: 'perm.read' },
   { value: 'all', label: 'perm.all' },
 ];
@@ -92,7 +92,7 @@ export function Permissions({ memberId }: { memberId: number }) {
         ))}
         <ChipButton onClick={() => setAllSkills(!allSkills)}>{allSkills ? t('perm.less') : t('perm.more')}</ChipButton>
       </div>
-      <span className="perm-label">MCP</span>
+      <span className="perm-label">{t('perm.mcp')}</span>
       <div className="perm-items">
         {kit.mcp.map((server) => {
           const item = KIT[server];

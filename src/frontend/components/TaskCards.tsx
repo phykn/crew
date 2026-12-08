@@ -31,8 +31,9 @@ function KindIcon({ kind }: { kind: string }) {
   );
 }
 
+// Small framed buttons in the card's warm tones rather than links, so a stop and a log do not read alike
 function TaskLink(props: Parameters<typeof Button>[0]) {
-  return <Button variant="link" size="sm" className="task-link" {...props} />;
+  return <Button variant="secondary" size="sm" className="task-link" {...props} />;
 }
 
 // One pinned row per task still open; a finished task's row goes and its report stays in the chat
@@ -69,14 +70,21 @@ export function TaskCards({
             <span className="task-pill" data-tone={p.tone}>
               {p.text}
             </span>
-            {asking && <TaskLink onClick={() => onAnswer(asking.id)}>{t('task.answer')}</TaskLink>}
+            {asking && (
+              <TaskLink variant="primary" onClick={() => onAnswer(asking.id)}>
+                {t('task.answer')}
+              </TaskLink>
+            )}
             {stoppable && stopping !== task.id && (
-              <TaskLink onClick={() => setStopping(task.id)}>{t('task.stop')}</TaskLink>
+              <TaskLink onClick={() => setStopping(task.id)}>
+                {t('task.stop')}
+              </TaskLink>
             )}
             {stoppable && stopping === task.id && (
               <span className="task-confirm" role="group" aria-label={t('task.stopConfirm')}>
                 {t('task.stopAsk')}
                 <TaskLink
+                  variant="primary"
                   tone="danger"
                   onClick={() => {
                     setStopping(null);
@@ -85,7 +93,9 @@ export function TaskCards({
                 >
                   {t('task.stop')}
                 </TaskLink>
-                <TaskLink onClick={() => setStopping(null)}>{t('action.cancel')}</TaskLink>
+                <TaskLink variant="quiet" onClick={() => setStopping(null)}>
+                  {t('action.cancel')}
+                </TaskLink>
               </span>
             )}
             {['stopped', 'failed'].includes(task.status) && (
