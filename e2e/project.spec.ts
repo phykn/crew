@@ -15,6 +15,10 @@ test('an opened folder and its named sessions survive a restart', async () => {
 
   await page.getByLabel('세션').click();
   await page.getByRole('option', { name: '새 세션' }).click();
+  // Both sessions are named "새 대화" until asked something, so the new one is open once the first is listed as another
+  await page.getByLabel('세션').click();
+  await expect(page.getByRole('option', { name: /^새 대화/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByLabel('메시지').fill('로그인 화면 만들어줘');
   await page.getByLabel('메시지').press('Enter');
   // A session takes its name from the first thing asked in it
