@@ -16,7 +16,14 @@ test('a permission change is recorded by name, never with the server settings it
   fs.writeFileSync(file, JSON.stringify(mcp));
   const { store, chat, p } = openChat({}, { crew: loadCrew(dir) });
   const tester = store.readMember(p.id, 'tester');
-  chat.members.setPermissions(tester.id, { mcp: [{ server: 'browser', access: 'read' }], skills: ['verify'] });
+  // A user's skill or server gone since it was given drops out rather than blocking the save
+  chat.members.setPermissions(tester.id, {
+    mcp: [
+      { server: 'browser', access: 'read' },
+      { server: 'gone', access: 'all' },
+    ],
+    skills: ['verify', 'gone'],
+  });
 
   const [change] = store.listPermissionChanges(tester.id);
   expect(say(change.say!)).toBe('스킬 -verdict, MCP +browser(읽기만), MCP -browser(전체)');

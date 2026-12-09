@@ -22,7 +22,7 @@ export function wire(o: {
   const chat: Chat = new Chat({
     records: o.records,
     agent: new ClaudeAgent(o.sdk, () => chat.connections.key()),
-    localAgent: new OpenCodeAgent(state),
+    localAgent: new OpenCodeAgent(state, () => chat.connections.openCodePath()),
     secrets: o.secrets,
     files: new DiskFiles(),
     versions: new GitVersions(),

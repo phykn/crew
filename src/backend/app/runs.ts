@@ -169,7 +169,8 @@ export class Runs {
     const working = [...this.active].find((a) => a.memberId === member.id && a.sessionId === sessionId);
     const engine = working?.engine ?? this.chat.connections.engine();
     const agentSession = store.openAgentSession(sessionId, member.id, engine);
-    const sessionRef = working?.run.sessionRef ?? agentSession.sessionRef;
+    // A session with no model was left by an engine that cannot be resumed, so there is nothing to copy
+    const sessionRef = working?.run.sessionRef ?? (agentSession.model ? agentSession.sessionRef : null);
     if (!sessionRef) return null;
     const model = working?.run.model ?? agentSession.model ?? this.chat.connections.model(engine, member.model);
     const agent = engine === 'opencode' ? this.chat.localAgent : this.chat.agent;

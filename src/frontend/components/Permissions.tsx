@@ -50,9 +50,15 @@ export function Permissions({ memberId }: { memberId: number }) {
   // The change comes back through the members feed, which follow reads
   const save = (config: Config) => call('members.setPermissions', { id: memberId, config });
   const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
+  // The user's own skills and servers have no words in the window, so their names and descriptions show as they are
+  const item = (name: string, icon: string) => {
+    const shipped = KIT[name];
+    if (shipped) return { icon: shipped.icon, label: t(shipped.label), use: t(shipped.use) };
+    return { icon, label: name, use: kit.user[name] || name };
+  };
   const skills = kit.skills
     .filter((name) => allSkills || settings.skills.includes(name))
-    .map((name) => [name, KIT[name]] as const);
+    .map((name) => [name, item(name, 'sparkle')] as const);
 
   return (
     <section className="permissions" aria-label={t('perm.label')}>
@@ -82,12 +88,12 @@ export function Permissions({ memberId }: { memberId: number }) {
         {skills.map(([name, item]) => (
           <ToggleChip
             key={name}
-            title={t(item.use)}
+            title={item.use}
             checked={settings.skills.includes(name)}
             onChange={() => save({ skills: toggle(settings.skills, name) })}
           >
-            <KitIcon icon={item.icon} label={t(item.label)} />
-            {t(item.label)}
+            <KitIcon icon={item.icon} label={item.label} />
+            {item.label}
           </ToggleChip>
         ))}
         <ChipButton onClick={() => setAllSkills(!allSkills)}>{allSkills ? t('perm.less') : t('perm.more')}</ChipButton>
@@ -95,14 +101,14 @@ export function Permissions({ memberId }: { memberId: number }) {
       <span className="perm-label">{t('perm.mcp')}</span>
       <div className="perm-items">
         {kit.mcp.map((server) => {
-          const item = KIT[server];
+          const about = item(server, 'puzzle');
           const held = settings.mcp.find((m) => m.server === server);
           return (
-            <Chip key={server} title={t(item.use)}>
-              <KitIcon icon={item.icon} label={t(item.label)} />
-              {t(item.label)}
+            <Chip key={server} title={about.use}>
+              <KitIcon icon={about.icon} label={about.label} />
+              {about.label}
               <Choice
-                label={t('perm.access', { label: t(item.label) })}
+                label={t('perm.access', { label: about.label })}
                 size="sm"
                 value={held?.access ?? 'none'}
                 options={ACCESS.map((o) => ({ ...o, label: t(o.label) }))}

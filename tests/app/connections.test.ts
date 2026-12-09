@@ -35,7 +35,7 @@ test('selects an explicit OpenCode model and keeps the current one when another 
   const unavailable = { ok: false, error: { code: 'connect.opencodeUnavailable', model: 'ollama/missing' } } as const;
   const models = vi
     .spyOn(chat.localAgent, 'models')
-    .mockResolvedValueOnce({ ok: true, models: [model] })
+    .mockResolvedValueOnce({ ok: true, models: [model], binary: '/bin/opencode' })
     .mockResolvedValueOnce(unavailable);
   await expect(chat.connections.useOpenCode(model.id)).resolves.toEqual({ ok: true });
   expect(chat.connections.engine()).toBe('opencode');
@@ -43,4 +43,8 @@ test('selects an explicit OpenCode model and keeps the current one when another 
   await expect(chat.connections.useOpenCode('ollama/missing')).resolves.toEqual(unavailable);
   expect(chat.connections.localModel()).toBe(model.id);
   expect(models.mock.calls).toEqual([[model.id], ['ollama/missing']]);
+  chat.connections.saveOpenCodePath('/opt/opencode');
+  expect(chat.connections.list().find((c) => c.id === 'opencode-local')?.path).toBe('/opt/opencode');
+  chat.connections.saveOpenCodePath(null);
+  expect(chat.connections.openCodePath()).toBeNull();
 });

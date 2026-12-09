@@ -76,9 +76,7 @@ export function TaskCards({
               </TaskLink>
             )}
             {stoppable && stopping !== task.id && (
-              <TaskLink onClick={() => setStopping(task.id)}>
-                {t('task.stop')}
-              </TaskLink>
+              <TaskLink onClick={() => setStopping(task.id)}>{t('task.stop')}</TaskLink>
             )}
             {stoppable && stopping === task.id && (
               <span className="task-confirm" role="group" aria-label={t('task.stopConfirm')}>

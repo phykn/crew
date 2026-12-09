@@ -20,7 +20,7 @@
 - **Your rules**: change each member's nickname, model, tools, skills, and MCP access, and edit the workflow
 - **Memory**: what the crew learns goes into a project wiki, and every step leaves a log
 - **The camp**: members walk, sit by the fire, and cast spells while they work; click one to open its log
-- **Model connections**: use a [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) login, an encrypted Anthropic API key, or a model from OpenCode 2
+- **Model connections**: use a [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) login, an encrypted Anthropic API key, or a model from OpenCode
 
 ## Install
 
@@ -39,7 +39,7 @@ The hooks bump the version on each commit.
 npm start
 ```
 
-On macOS, install OpenWork in Applications. In **Connect → OpenCode**, select a tool-capable model and choose **Use this**. The list shows the provider and image support. Local models appear first while Ollama is running. Selecting a hosted model sends its prompts and attachments to its provider.
+Install OpenWork or [OpenCode](https://opencode.ai) 1.x; crew finds its program on its own, or takes the path you enter in **Connect → OpenCode**. It uses the providers and logins you set up in OpenCode or OpenWork. There, select a tool-capable model and choose **Use this**. The list shows the provider and image support. Local models appear first. Selecting a hosted model sends its prompts and attachments to its provider. Skills and MCP servers you set up in OpenCode or OpenWork show in each member's permissions, off until you turn them on; crew reads them when it starts. The first time, OpenCode takes a few minutes to get ready.
 
 ## Build
 

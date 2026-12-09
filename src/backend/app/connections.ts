@@ -3,6 +3,7 @@ import type { Chat } from './chat';
 
 const IN_USE = 'connection';
 const LOCAL_MODEL = 'opencode-local.model';
+const LOCAL_PATH = 'opencode-local.path';
 const find = (id: ProviderId) => PROVIDERS.find((p) => p.id === id)!;
 
 // The connections the window's connections tab shows, for the whole app: each its own service, and one of them the crew runs on
@@ -16,6 +17,7 @@ export class Connections {
       saved: 'key' in p ? !!this.chat.secrets.read(keyOf(p.id)) : false,
       active: p.id === active,
       model: p.id === 'opencode-local' ? this.localModel() : null,
+      path: p.id === 'opencode-local' ? this.openCodePath() : null,
     }));
   }
 
@@ -38,6 +40,17 @@ export class Connections {
 
   localModel() {
     return this.chat.store.readSetting(LOCAL_MODEL);
+  }
+
+  // The OpenCode program the user named, or null to look in the usual places
+  openCodePath() {
+    return this.chat.store.readSetting(LOCAL_PATH);
+  }
+
+  saveOpenCodePath(file: string | null) {
+    if (file) this.chat.store.writeSetting(LOCAL_PATH, file);
+    else this.chat.store.deleteSetting(LOCAL_PATH);
+    this.chat.emit('changed', { topic: 'connections' });
   }
 
   openCodeModels() {

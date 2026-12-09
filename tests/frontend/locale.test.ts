@@ -8,7 +8,13 @@ import { say } from '../../src/frontend/locale';
 afterEach(() => setLang('ko'));
 
 const card = (nickname: string) =>
-  ({ code: 'card.approval', role: 'coder', nickname, reason: { code: 'reason.tool', tool: 'WebFetch' }, what: '' }) as Say;
+  ({
+    code: 'card.approval',
+    role: 'coder',
+    nickname,
+    reason: { code: 'reason.tool', tool: 'WebFetch' },
+    what: '',
+  }) as Say;
 
 test('an approval card asked in Korean names the starting nickname in English once the window switches', () => {
   setLang('en');

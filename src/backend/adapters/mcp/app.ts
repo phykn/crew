@@ -64,6 +64,7 @@ export const OFF_CATALOG: Record<string, string> = {
   'connections.removeKey': 'keys and logins are the user’s to manage in the Connect tab',
   'connections.check': 'keys and logins are the user’s to manage in the Connect tab',
   'connections.openCodeModels': 'the user browses models from the Connect tab',
+  'connections.saveOpenCodePath': 'the user names the OpenCode program in the Connect tab',
   'connections.useOpenCode': 'the user picks the OpenCode model from the Connect tab',
   'connections.checkOpenCode': 'the user checks the OpenCode model from the Connect tab',
   'crew.names': 'the window hands over the names it shows when it starts; there is nothing to change by talk',

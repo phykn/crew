@@ -6,6 +6,9 @@ import { MEMBERS, type Names, baseKey } from '../../shared';
 // The crew cannot run without these: the interpreter takes every request and the conductor plans every task
 export const KEPT = ['interpreter', 'conductor'];
 
+// Server names the app gives its own in-process tools
+const RESERVED = ['crew', 'crew_project', 'app'];
+
 // Each kind of tool a definition can ask for, and the Claude Code tools it opens
 const TOOL_KINDS = {
   read: ['Read'],
@@ -51,6 +54,12 @@ export type Definition = z.infer<typeof Agent> & { key: string; role: string; in
 // base: the shipped member a copy came from
 export type CrewMember = Member & { role: string; base: string; kept: boolean };
 
+// The skills and MCP servers the user set up outside the app, offered to members beside the crew's own
+export type UserKit = {
+  skills: Record<string, { text: string; about: string }>;
+  servers: Record<string, { config: Record<string, unknown>; about: string }>;
+};
+
 // What the crew folder holds, as the files say it; the Crew checks and reads it
 type CrewData = {
   agents: unknown;
@@ -70,11 +79,13 @@ export class Crew {
   // The app's own server runs inside the app, so it has no command in mcp.json
   serverNames: string[];
   skillTexts: Record<string, string>;
+  // What the user's own skills and servers are for, since the window has no words of its own for them
+  userAbout: Record<string, string> = {};
   shipped: Workflow[];
   // Until the window hands over its names, members and steps go by their keys
   names: Names = { roles: {}, nicknames: {}, workflows: {}, modes: {} };
 
-  constructor(data: CrewData) {
+  constructor(data: CrewData, user: UserKit = { skills: {}, servers: {} }) {
     this.defs = Object.entries(z.record(z.string(), Agent).parse(data.agents)).map(([key, agent]) => {
       if (!data.instructions[key]) throw new Error(`agents/${key}.md is missing`);
       if (!MEMBERS[key]) throw new Error(`${key} has no starting model`);
@@ -89,6 +100,20 @@ export class Crew {
     this.serverNames = [...Object.keys(this.servers), 'app'];
     this.skillTexts = Object.fromEntries(Object.entries(data.skills).map(([name, text]) => [name, text.trim()]));
     this.shipped = data.workflows.map((w) => Workflow.parse(w));
+    // The crew's own name wins, so a user's skill or server of the same name stays out
+    for (const [name, { text, about }] of Object.entries(user.skills)) {
+      if (this.skillTexts[name]) continue;
+      this.skillTexts[name] = text.trim();
+      this.userAbout[name] = about;
+    }
+    for (const [name, { config, about }] of Object.entries(user.servers)) {
+      // The app's own servers keep their names, and a tool name must map back to the one server it came from
+      if (this.serverNames.includes(name) || RESERVED.includes(name) || !/^[A-Za-z0-9-]+(_[A-Za-z0-9-]+)*$/.test(name))
+        continue;
+      this.servers[name] = config;
+      this.serverNames.push(name);
+      this.userAbout[name] = about;
+    }
     const missing = Object.keys(MEMBERS).filter((key) => !this.defs.some((d) => d.key === key));
     if (missing.length) throw new Error(`the crew folder has no agent for: ${missing.join(', ')}`);
     for (const d of this.defs) {
@@ -144,7 +169,10 @@ export class Crew {
   }
 
   system(def: Definition, settings: Settings) {
-    const skills = settings.skills.map((name) => `## Skill: ${name}\n\n${this.skillTexts[name]}`);
+    // A user's skill removed since it was given is skipped rather than left empty
+    const skills = settings.skills
+      .filter((name) => this.skillTexts[name])
+      .map((name) => `## Skill: ${name}\n\n${this.skillTexts[name]}`);
     return [this.rules, def.instructions, ...skills].join('\n\n');
   }
 
@@ -154,14 +182,6 @@ export class Crew {
     return Object.fromEntries(
       settings.mcp.filter(({ server }) => this.servers[server]).map(({ server }) => [server, this.servers[server]]),
     ) as Record<string, never>;
-  }
-
-  checkConfig(config: Config) {
-    const unknown = [
-      ...(config.skills ?? []).filter((s) => !this.skillTexts[s]),
-      ...(config.mcp ?? []).filter((m) => !this.serverNames.includes(m.server)).map((m) => m.server),
-    ];
-    if (unknown.length) throw new Error(`not in the crew: ${unknown.join(', ')}`);
   }
 
   describe(members: Member[]): CrewMember[] {

@@ -38,7 +38,12 @@ export class Members {
   setPermissions(memberId: number, config: Config) {
     const { store, crew } = this.chat;
     const member = store.readMemberById(memberId);
-    crew.checkConfig(config);
+    // The window sends the whole list, which may still name a user's skill or server gone since; those drop out
+    config = {
+      ...config,
+      skills: config.skills?.filter((name) => Object.hasOwn(crew.skillTexts, name)),
+      mcp: config.mcp?.filter(({ server }) => crew.serverNames.includes(server)),
+    };
     const merged = { ...member.config, ...config };
     // Only names of what changed are recorded: server settings may hold credentials
     store.writeConfig(

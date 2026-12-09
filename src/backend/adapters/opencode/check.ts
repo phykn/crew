@@ -1,108 +1,128 @@
-import { constants } from 'node:fs';
-import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import { OLLAMA_URL } from '../../../shared';
-import type { OpenCodeModel } from '../../domain/providers';
-import { openCodeBinary, OpenCodeRequestError, startOpenCode } from './host';
+import type { OpenCodeCatalog, OpenCodeModel } from '../../domain/providers';
+import {
+  findOpenCode,
+  type OpenCodeHost,
+  OpenCodeRequestError,
+  openCodeVersion,
+  prepareOpenCode,
+  sharedProviders,
+  startOpenCode,
+} from './host';
 
 const catalog = z.object({
-  data: z.array(
+  providers: z.array(
     z.object({
       id: z.string().min(1),
-      providerID: z.string().min(1),
-      name: z.string(),
-      enabled: z.boolean(),
-      capabilities: z.object({ tools: z.boolean(), input: z.array(z.string()) }),
+      models: z.record(
+        z.string(),
+        z.object({
+          id: z.string().min(1),
+          name: z.string(),
+          status: z.string().optional(),
+          capabilities: z.object({
+            toolcall: z.boolean(),
+            input: z.object({ text: z.boolean(), image: z.boolean() }),
+          }),
+        }),
+      ),
     }),
   ),
 });
 
-export async function discoverModels(
-  request: Awaited<ReturnType<typeof startOpenCode>>['request'],
-  signal: AbortSignal,
-  ready: (models: OpenCodeModel[]) => boolean,
-) {
-  const discovery = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-  let models: OpenCodeModel[] = [];
-  try {
-    while (!discovery.aborted) {
-      const { data } = catalog.parse(await (await request('/api/model', { signal: discovery })).json());
-      models = data
-        .filter(({ enabled, capabilities }) => enabled && capabilities.tools && capabilities.input.includes('text'))
-        .map(({ id, providerID, name, capabilities }) => ({
-          id: `${providerID}/${id}`,
-          provider: providerID,
+export const reply = z.object({
+  info: z.object({
+    error: z.object({ name: z.string(), data: z.looseObject({ statusCode: z.number().optional() }) }).optional(),
+    tokens: z.object({ input: z.number(), output: z.number() }).optional(),
+  }),
+  parts: z.array(z.looseObject({ type: z.string(), text: z.string().optional(), synthetic: z.boolean().optional() })),
+});
+
+export async function listModels(request: OpenCodeHost['request'], query = '') {
+  const { providers } = catalog.parse(await (await request('/config/providers' + query)).json());
+  return providers
+    .flatMap(({ id: provider, models }) =>
+      Object.values(models)
+        .filter(
+          ({ status, capabilities }) => status !== 'deprecated' && capabilities.toolcall && capabilities.input.text,
+        )
+        .map(({ id, name, capabilities }) => ({
+          id: `${provider}/${id}`,
+          provider,
           name,
-          vision: capabilities.input.includes('image'),
-        }))
-        .sort((a, b) => Number(b.provider === 'ollama') - Number(a.provider === 'ollama'));
-      if (ready(models)) break;
-      await delay(150, undefined, { signal: discovery });
-    }
-  } catch (error) {
-    signal.throwIfAborted();
-    if (!discovery.aborted) throw error;
-  }
-  return models;
+          vision: capabilities.input.image,
+        })),
+    )
+    .sort((a, b) => Number(b.provider === 'ollama') - Number(a.provider === 'ollama')) satisfies OpenCodeModel[];
 }
 
-export async function openCodeCatalog(state: string, selected?: string, probe = false) {
-  try {
-    await access(openCodeBinary, constants.X_OK);
-  } catch {
-    return { ok: false, error: { code: 'connect.opencodeMissing' } } as const;
-  }
+export async function openCodeCatalog(
+  state: string,
+  configured: string | null,
+  selected?: string,
+  probe = false,
+): Promise<OpenCodeCatalog> {
+  const binary = findOpenCode(configured);
+  if (!binary) return { ok: false, error: { code: 'connect.opencodeMissing' } };
+  const version = await openCodeVersion(binary);
+  if (!/^1\./.test(version)) return { ok: false, error: { code: 'connect.opencodeVersion', version: version || '?' } };
 
   const dir = await mkdtemp(path.join(tmpdir(), 'crew-opencode-'));
-  let host: Awaited<ReturnType<typeof startOpenCode>> | undefined;
+  let host: OpenCodeHost | undefined;
   try {
     const config = path.join(dir, 'opencode.json');
-    await writeFile(config, JSON.stringify({ permissions: [{ action: '*', resource: '*', effect: 'deny' }] }));
-    const signal = AbortSignal.timeout(probe ? 180_000 : 15_000);
-    host = await startOpenCode(dir, path.join(state, 'data'), config, signal);
-    // OpenCode registers installed Ollama models in the background.
-    const waitForOllama =
-      !selected &&
-      (await fetch(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(1000) })
-        .then(
-          async (res) => res.ok && z.object({ models: z.array(z.unknown()) }).parse(await res.json()).models.length > 0,
-        )
-        .catch(() => false));
-    const models = await discoverModels(host.request, signal, (models) =>
-      selected
-        ? models.some((model) => model.id === selected)
-        : models.length > 0 && (!waitForOllama || models.some((model) => model.provider === 'ollama')),
-    );
+    const deny = { tools: { '*': false }, permission: { '*': 'deny' } };
+    await writeFile(config, JSON.stringify({ autoupdate: false, share: 'disabled', ...sharedProviders(), ...deny }));
+    await prepareOpenCode(binary, state, AbortSignal.timeout(20 * 60_000));
+    // The model list and the probe get their own time, counted once the host is up rather than through a cold start
+    const budget = new AbortController();
+    host = await startOpenCode(binary, dir, state, config, budget.signal);
+    setTimeout(
+      () => budget.abort(new DOMException('OpenCode took too long', 'TimeoutError')),
+      probe ? 180_000 : 15_000,
+    ).unref();
+    const models = await listModels(host.request);
     const model = models.find(({ id }) => id === selected);
-    if (selected && !model)
-      return { ok: false, error: { code: 'connect.opencodeUnavailable', model: selected } } as const;
-    if (!models.length) return { ok: false, error: { code: 'connect.opencodeNoModel' } } as const;
+    if (selected && !model) return { ok: false, error: { code: 'connect.opencodeUnavailable', model: selected } };
+    if (!models.length) return { ok: false, error: { code: 'connect.opencodeNoModel' } };
     if (probe && model) {
-      const response = await host.request('/api/experimental/generate/text', {
-        body: { prompt: 'Reply with just the word PONG.', model: openCodeModelRef(model.id) },
-      });
-      const { data } = z.object({ data: z.object({ text: z.string() }) }).parse(await response.json());
-      if (!data.text.trim()) return { ok: false, error: { code: 'connect.opencodeFailed' } } as const;
+      const { id } = z.object({ id: z.string() }).parse(await (await host.request('/session', { body: {} })).json());
+      const { info, parts } = reply.parse(
+        await (
+          await host.request(`/session/${encodeURIComponent(id)}/message`, {
+            body: {
+              model: openCodeModelRef(model.id),
+              parts: [{ type: 'text', text: 'Reply with just the word PONG.' }],
+            },
+          })
+        ).json(),
+      );
+      if (info.error?.data.statusCode === 429) return { ok: false, error: { code: 'connect.opencodeRateLimit' } };
+      if (info.error || !textOf(parts).trim()) return { ok: false, error: { code: 'connect.opencodeFailed' } };
     }
-    return { ok: true, models } as const;
+    return { ok: true, models, binary };
   } catch (error) {
-    if (probe && error instanceof OpenCodeRequestError) {
-      const detail = await new Response(error.detail).json().catch(() => null);
-      if (error.status === 429 || detail?.reason === 'rate_limit')
-        return { ok: false, error: { code: 'connect.opencodeRateLimit' } } as const;
-    }
-    return { ok: false, error: { code: 'connect.opencodeFailed' } } as const;
+    if (probe && error instanceof OpenCodeRequestError && error.status === 429)
+      return { ok: false, error: { code: 'connect.opencodeRateLimit' } };
+    return { ok: false, error: { code: 'connect.opencodeFailed' } };
   } finally {
     await host?.close();
     await rm(dir, { recursive: true, force: true });
   }
 }
 
+export function textOf(parts: z.infer<typeof reply>['parts']) {
+  return parts
+    .filter((part) => part.type === 'text' && !part.synthetic)
+    .map((part) => part.text ?? '')
+    .join('');
+}
+
 export function openCodeModelRef(model: string) {
   const slash = model.indexOf('/');
   if (slash < 1 || slash === model.length - 1) throw new Error(`Invalid OpenCode model: ${model}`);
-  return { providerID: model.slice(0, slash), id: model.slice(slash + 1) };
+  return { providerID: model.slice(0, slash), modelID: model.slice(slash + 1) };
 }

@@ -14,7 +14,7 @@ export const COLORS: Record<string, string> = {
   librarian: '#8fd16a',
 };
 
-// Each skill and MCP server of the crew folder as the permissions window shows it
+// Each skill and MCP server of the crew folder as the permissions window shows it; the user's own show by name
 export const KIT: Record<string, { icon: string; label: Key; use: Key }> = {
   brief: { icon: 'list', label: 'kit.brief', use: 'kit.brief.use' },
   plan: { icon: 'sparkle', label: 'kit.plan', use: 'kit.plan.use' },

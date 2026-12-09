@@ -171,7 +171,10 @@ function Stage({ box, walkers, wrap }: { box: Box; walkers: Walkers; wrap: RefOb
     // The legend floats over the camp's corner, so tags keep out from under it; it folds and grows, so it is read each frame
     const legend = wrap.current?.parentElement?.querySelector('.legend')?.getBoundingClientRect(),
       r = wrap.current?.getBoundingClientRect(),
-      camp = (x: number, y: number) => ({ x: (x - r!.left - box.ox) / box.scale, y: (y - r!.top - box.oy) / box.scale });
+      camp = (x: number, y: number) => ({
+        x: (x - r!.left - box.ox) / box.scale,
+        y: (y - r!.top - box.oy) / box.scale,
+      });
     const keepOut = [];
     if (legend && r) {
       const a = camp(legend.left, legend.top),

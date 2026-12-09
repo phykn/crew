@@ -68,4 +68,6 @@ export const MIGRATIONS = [
    ALTER TABLE agent_sessions ADD COLUMN opencode_model TEXT;
    ALTER TABLE runs ADD COLUMN engine TEXT NOT NULL DEFAULT 'claude';`,
   `ALTER TABLE tasks ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;`,
+  // OpenCode 1 keeps its sessions apart from OpenCode 2's, so each member starts anew there and is handed what came before
+  `UPDATE agent_sessions SET opencode_model = NULL;`,
 ];

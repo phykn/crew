@@ -1,36 +1,35 @@
 import { expect, test, vi } from 'vitest';
-import { discoverModels, openCodeModelRef } from '../../../src/backend/adapters/opencode/check';
+import { listModels, openCodeModelRef } from '../../../src/backend/adapters/opencode/check';
 
-test('lists enabled tool-capable models across providers and waits for the requested list', async () => {
-  const model = (id: string, providerID: string, input: string[], tools = true, enabled = true) => ({
+test('lists tool-capable text models across providers, local ones first', async () => {
+  const model = (id: string, toolcall = true, text = true, image = false, status = 'active') => ({
     id,
-    providerID,
     name: id,
-    enabled,
-    capabilities: { tools, input },
+    status,
+    capabilities: { toolcall, input: { text, image, audio: false, video: false, pdf: false } },
   });
-  const cloud = model('team/vision', 'opencode', ['text', 'image']);
-  const local = model('qwen', 'ollama', ['text']);
-  const request = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json({ data: [cloud] }))
-    .mockResolvedValueOnce(
-      Response.json({
-        data: [
-          cloud,
-          local,
-          model('disabled', 'opencode', ['text'], true, false),
-          model('no-tools', 'ollama', ['text'], false),
-          model('voice', 'other', ['audio']),
-        ],
-      }),
-    );
+  const request = vi.fn().mockResolvedValue(
+    Response.json({
+      providers: [
+        {
+          id: 'opencode',
+          models: {
+            'team/vision': model('team/vision', true, true, true),
+            'no-tools': model('no-tools', false),
+            voice: model('voice', true, false),
+            old: model('old', true, true, false, 'deprecated'),
+          },
+        },
+        { id: 'ollama', models: { qwen: model('qwen') } },
+      ],
+      default: {},
+    }),
+  );
 
-  await expect(
-    discoverModels(request, new AbortController().signal, (models) => models.some((m) => m.provider === 'ollama')),
-  ).resolves.toEqual([
+  await expect(listModels(request, '?directory=w')).resolves.toEqual([
     { id: 'ollama/qwen', provider: 'ollama', name: 'qwen', vision: false },
     { id: 'opencode/team/vision', provider: 'opencode', name: 'team/vision', vision: true },
   ]);
-  expect(openCodeModelRef('opencode/team/vision')).toEqual({ providerID: 'opencode', id: 'team/vision' });
+  expect(request).toHaveBeenCalledWith('/config/providers?directory=w');
+  expect(openCodeModelRef('opencode/team/vision')).toEqual({ providerID: 'opencode', modelID: 'team/vision' });
 });

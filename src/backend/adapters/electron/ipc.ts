@@ -1,4 +1,5 @@
 import { BrowserWindow, Notification, clipboard, dialog, ipcMain } from 'electron';
+import path from 'node:path';
 import { z } from 'zod';
 import { campState } from './camp';
 import type { Chat } from '../../app/chat';
@@ -158,6 +159,16 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'connections.use': handle(z.object({ id: provider }), (a) => chat.connections.use(a.id)),
     'connections.check': handle(z.object({ id: provider }), (a) => chat.connections.check(a.id)),
     'connections.openCodeModels': handle(z.undefined(), () => chat.connections.openCodeModels()),
+    'connections.saveOpenCodePath': handle(
+      z.object({
+        path: z
+          .string()
+          .trim()
+          .max(1000)
+          .refine((file) => !file || path.isAbsolute(file)),
+      }),
+      (a) => chat.connections.saveOpenCodePath(a.path || null),
+    ),
     'connections.useOpenCode': handle(z.object({ model: z.string().min(1) }), ({ model }) =>
       chat.connections.useOpenCode(model),
     ),
@@ -167,7 +178,7 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'members.reset': handle(z.object({ id }), (a) => members.reset(a.id)),
     'members.permissions': handle(z.object({ id }), (a) => {
       const member = store.readMemberById(a.id);
-      const kit = { skills: Object.keys(crew.skillTexts), mcp: crew.serverNames };
+      const kit = { skills: Object.keys(crew.skillTexts), mcp: crew.serverNames, user: crew.userAbout };
       return { settings: members.settings(member), kit, changes: store.listPermissionChanges(a.id) };
     }),
     'members.setPermissions': handle(z.object({ id, config: Config }), (a) => members.setPermissions(a.id, a.config)),

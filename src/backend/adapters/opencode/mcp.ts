@@ -29,6 +29,11 @@ export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: 
       res.writeHead(404).end();
       return;
     }
+    // OpenCode drops a tool call silent for five minutes, so answers stream and ping while the guard waits
+    const ping = setInterval(() => {
+      if (res.headersSent && !res.writableEnded) res.write(': ping\n\n');
+    }, 20_000);
+    res.once('close', () => clearInterval(ping));
     const handle = async () => {
       const sessionId = req.headers['mcp-session-id'];
       if (sessionId !== undefined) {
@@ -46,7 +51,6 @@ export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: 
       }
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: randomUUID,
-        enableJsonResponse: true,
         onsessioninitialized: (id) => {
           route.sessions.set(id, transport);
         },
@@ -83,7 +87,10 @@ export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: 
       });
     });
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const servers: Record<string, { type: 'remote'; url: string; oauth: false; codemode: false; headers: object }> = {};
+    const servers: Record<
+      string,
+      { type: 'remote'; url: string; enabled: true; oauth: false; timeout: number; headers: object }
+    > = {};
     const add = (name: string, create: () => { connect(transport: StreamableHTTPServerTransport): Promise<void> }) => {
       const token = randomUUID();
       const route = `/${encodeURIComponent(name)}`;
@@ -91,8 +98,10 @@ export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: 
       servers[name] = {
         type: 'remote',
         url: origin + route,
+        enabled: true,
         oauth: false,
-        codemode: false,
+        // OpenCode gives a tool a minute by default, and a call may wait hours on the user's card
+        timeout: 24 * 60 * 60 * 1000,
         headers: { Authorization: `Bearer ${token}` },
       };
     };
@@ -102,22 +111,31 @@ export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: 
       signal.throwIfAborted();
       const client = new Client({ name: 'crew', version: '1' });
       clients.push(client);
-      const connect = { timeout: 5000, signal };
+      // A server started through npx may first download itself
+      const connect = { timeout: 30_000, signal };
       const config = value as McpServerConfig;
       if (config.type === 'sdk') {
         const [local, remote] = InMemoryTransport.createLinkedPair();
         await config.instance.connect(remote);
         await client.connect(local, connect);
-      } else if (config.type === 'http' || config.type === 'sse') {
-        const url = new URL(config.url);
-        const options = { requestInit: { headers: config.headers } };
-        const transport =
-          config.type === 'http'
-            ? new StreamableHTTPClientTransport(url, options)
-            : new SSEClientTransport(url, options);
-        await client.connect(transport, connect);
       } else {
-        await client.connect(new StdioClientTransport({ ...config, cwd: input.cwd }), connect);
+        try {
+          if (config.type === 'http' || config.type === 'sse') {
+            const url = new URL(config.url);
+            const options = { requestInit: { headers: config.headers } };
+            const transport =
+              config.type === 'http'
+                ? new StreamableHTTPClientTransport(url, options)
+                : new SSEClientTransport(url, options);
+            await client.connect(transport, connect);
+          } else {
+            await client.connect(new StdioClientTransport({ ...config, cwd: input.cwd }), connect);
+          }
+        } catch {
+          signal.throwIfAborted();
+          // As on Claude, a server that will not start leaves the run without its tools rather than failing it
+          continue;
+        }
       }
       add(name, () => guardMcp(name, client, input.canUseTool, signal, config.timeout));
     }

@@ -28,6 +28,8 @@ test("a crew server reaches OpenCode only through the run's guard, and only with
   );
   try {
     const { url, headers } = bridge.servers.notes;
+    // A call waiting on the user's card outlasts OpenCode's one-minute default
+    expect(bridge.servers.notes.timeout).toBeGreaterThan(60 * 60 * 1000);
     expect((await fetch(url, { method: 'POST' })).status).toBe(404);
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(

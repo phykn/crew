@@ -2,7 +2,7 @@ import { app } from 'electron';
 import path from 'node:path';
 import { Store } from './adapters/sqlite/store';
 import { wire } from './wire';
-import { loadCrew } from './adapters/files/crew';
+import { loadCrew, loadUserKit } from './adapters/files/crew';
 import { loadSdk } from './adapters/claude/agent';
 import { scriptSdk } from './adapters/claude/script';
 import { createHandlers, registerHandlers } from './adapters/electron/ipc';
@@ -17,7 +17,7 @@ export function start(dbFile: string, crewDir: string, script: string | undefine
     if (process.platform === 'win32') app.setAppUserModelId(process.execPath);
     const store = new Store(dbFile);
     serveImages(store);
-    const crew = loadCrew(crewDir);
+    const crew = loadCrew(crewDir, loadUserKit());
     const paths = {
       output: path.join(path.dirname(dbFile), 'output'),
       protected: [dbFile, `${dbFile}-wal`, `${dbFile}-shm`, crewDir],

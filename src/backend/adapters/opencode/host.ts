@@ -1,12 +1,22 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { DatabaseSync } from 'node:sqlite';
-
-export const openCodeBinary = '/Applications/OpenWork.app/Contents/Resources/sidecars/opencode2';
+import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export class OpenCodeRequestError extends Error {
   constructor(
@@ -18,65 +28,188 @@ export class OpenCodeRequestError extends Error {
   }
 }
 
-// OpenCode caches the model catalog between starts, so the Connect list can go stale while the
-// gateway's free models rotate; dropping the cache makes every start fetch the fresh list
-export function resetModelCatalog(data: string) {
-  try {
-    const file = path.join(data, 'opencode', 'opencode.db');
-    if (!existsSync(file)) return;
-    const db = new DatabaseSync(file);
+// Where OpenCode 1 is found when the user names no file: OpenWork's copy, the installers' folders, then PATH
+export function openCodeCandidates(platform = process.platform, env = process.env, home = homedir()) {
+  const win = platform === 'win32';
+  const name = win ? 'opencode.exe' : 'opencode';
+  const local = env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local');
+  const openWork = win
+    ? [path.join(local, 'Programs', 'OpenWork', 'resources', 'sidecars', name), path.join(local, 'OpenWork', name)]
+    : platform === 'darwin'
+      ? ['/Applications', path.join(home, 'Applications')].map((dir) =>
+          path.join(dir, 'OpenWork.app', 'Contents', 'Resources', 'sidecars', name),
+        )
+      : [];
+  // An app opened from the Finder gets a bare PATH, so Homebrew's folders are named here
+  const brew = platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'] : [];
+  const search = (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean);
+  return [...openWork, ...[path.join(home, '.opencode', 'bin'), ...brew, ...search].map((dir) => path.join(dir, name))];
+}
+
+export function findOpenCode(configured: string | null, candidates = openCodeCandidates()) {
+  return (configured ? [configured] : candidates).find((file) => {
     try {
-      // A short wait, since a busy record only means a stale catalog for one start
-      db.exec("PRAGMA busy_timeout = 500; DELETE FROM kv WHERE key LIKE 'models-dev:v2:catalog%'");
-    } finally {
-      db.close();
+      accessSync(file, constants.X_OK);
+      return statSync(file).isFile();
+    } catch {
+      return false;
     }
-  } catch {
-    // No database yet or busy with a closing instance: the cached list stays and still works
-  }
+  });
 }
 
-// OpenWork's opencode config holds the user's provider connections; crew reuses just those, written
-// beside its own config: the desktop's plugins reach for OpenWork's own servers, and one that
-// cannot answer disables the whole MCP subsystem, which once stalled runs for their whole wait
-export function sharedOpenWorkConfig(
-  into: string,
-  from = path.join(homedir(), '.config', 'openwork', 'opencode-v2', 'state', 'config', 'opencode.json'),
-) {
+// Only the providers of the user's OpenCode and OpenWork configs: their plugins and MCP servers could stall a run
+export function sharedProviders(home = homedir(), env = process.env) {
+  const read = (file: string) => {
+    try {
+      const { provider } = JSON.parse(readFileSync(file, 'utf8'));
+      return provider && typeof provider === 'object' ? provider : {};
+    } catch {
+      // No such config, or one that cannot be read: it adds no providers
+      return {};
+    }
+  };
+  const provider = {
+    ...read(path.join(env.XDG_CONFIG_HOME ?? path.join(home, '.config'), 'opencode', 'opencode.json')),
+    ...read(path.join(home, '.config', 'openwork', 'runtime-opencode-config.json')),
+  };
+  return Object.keys(provider).length ? { provider } : {};
+}
+
+// OpenCode keeps the keys the user logged in with apart from its config, so each start copies them into the run's data
+export function shareLogin(data: string, home = homedir(), env = process.env) {
+  const from = path.join(env.XDG_DATA_HOME ?? path.join(home, '.local', 'share'), 'opencode', 'auth.json');
+  const into = path.join(data, 'opencode', 'auth.json');
   try {
-    const shared = JSON.parse(readFileSync(from, 'utf8'));
-    if (!shared.providers) return {};
-    mkdirSync(into, { recursive: true });
-    writeFileSync(path.join(into, 'opencode.json'), JSON.stringify({ providers: shared.providers }), { mode: 0o600 });
-    return { OPENCODE_CONFIG_DIR: into };
-  } catch {
-    // No OpenWork config, or one that cannot be read: the app runs on its own connections alone
-    return {};
+    const auth = readFileSync(from);
+    mkdirSync(path.dirname(into), { recursive: true });
+    // Runs start side by side, so each writes its own file and swaps it in whole
+    const part = `${into}.${process.pid}.${randomBytes(4).toString('hex')}`;
+    writeFileSync(part, auth, { mode: 0o600 });
+    renameSync(part, into);
+  } catch (error) {
+    // A user logged out of OpenCode leaves no login behind in crew either; any other failure keeps the last copy
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') rmSync(into, { force: true });
   }
 }
 
-export async function startOpenCode(dir: string, data: string, config: string, signal: AbortSignal) {
+const preparing = new Map<string, Promise<void>>();
+// A state whose install failed this app start, as offline, is not made to wait for it again until the next
+const unprepared = new Set<string>();
+const hosts = new Set<ChildProcess>();
+// A host would outlive the app that quits without stopping its runs
+process.once('exit', () => hosts.forEach((proc) => proc.kill()));
+
+// OpenCode's first start installs a package, mute for minutes and begun again if cut short, so it runs once, alone, to its end
+export async function prepareOpenCode(binary: string, state: string, signal: AbortSignal) {
+  const ready = path.join(state, 'config-1', '.crew-ready');
+  // Each OpenCode version pins its own package, so another version installs again
+  const version = await openCodeVersion(binary);
+  if (!/^1\./.test(version)) throw new Error(`crew runs on OpenCode 1, not ${version || 'an unknown version'}`);
+  if (unprepared.has(state) || (existsSync(ready) && readFileSync(ready, 'utf8') === version)) return;
+  let job = preparing.get(state);
+  if (!job) {
+    job = warmUp(binary, state, ready, version)
+      .then((done) => void (done || unprepared.add(state)))
+      .finally(() => preparing.delete(state));
+    preparing.set(state, job);
+  }
   signal.throwIfAborted();
-  resetModelCatalog(data);
+  await new Promise<void>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    job.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+const versions = new Map<string, Promise<string>>();
+
+// The version a program reports, or '' for one that cannot say; OpenCode 2 refuses the flags crew starts OpenCode 1 with
+export function openCodeVersion(binary: string) {
+  let version = versions.get(binary);
+  if (!version) {
+    version = promisify(execFile)(binary, ['--version'], { timeout: 30_000, windowsHide: true }).then(
+      ({ stdout }) => stdout.trim(),
+      () => '',
+    );
+    versions.set(binary, version);
+  }
+  return version;
+}
+
+async function warmUp(binary: string, state: string, ready: string, version: string) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'crew-opencode-'));
+  const signal = AbortSignal.timeout(20 * 60_000);
+  let host: OpenCodeHost | undefined;
+  try {
+    const config = path.join(dir, 'opencode.json');
+    await writeFile(config, JSON.stringify({ autoupdate: false, share: 'disabled', tools: { '*': false } }));
+    host = await startOpenCode(binary, dir, state, config, signal);
+    const plugin = path.join(state, 'config-1', 'opencode', 'node_modules', '@opencode-ai', 'plugin', 'package.json');
+    // Ready once the package is there; a failed install, as offline, leaves the server answering without it
+    let installed = 0;
+    for (let answered = 0; installed < 8 && answered < 30; ) {
+      await delay(2000, undefined, { signal });
+      const ok = await host.request('/path', { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }).then(
+        () => true,
+        () => false,
+      );
+      answered = ok ? answered + 1 : 0;
+      installed = ok && existsSync(plugin) ? installed + 1 : 0;
+    }
+    if (installed === 8) writeFileSync(ready, version);
+    return installed === 8;
+  } catch (error) {
+    if ((error as Error).name === 'TimeoutError')
+      throw new Error('OpenCode did not finish preparing within 20 minutes');
+    throw error;
+  } finally {
+    await host?.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+export async function startOpenCode(binary: string, dir: string, state: string, config: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  // OpenCode 2 left its own database in data/, which OpenCode 1 refuses to open
+  const data = path.join(state, 'data-1');
+  shareLogin(data);
   const password = randomBytes(32).toString('base64url');
   const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`;
-  const proc = spawn(openCodeBinary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], {
+  // --pure keeps OpenCode's own plugins out, so no tool reaches the model past the guard
+  const proc = spawn(binary, ['serve', '--pure', '--hostname', '127.0.0.1', '--port', '0'], {
     cwd: dir,
     env: {
+      ...windowsEnv(),
+      ...networkEnv(),
       PATH: process.env.PATH,
-      HOME: dir,
+      // OpenCode blocks for minutes installing a package into its config folder and npm's cache, so both outlive the run
+      HOME: path.join(state, 'home-1'),
+      USERPROFILE: path.join(state, 'home-1'),
       XDG_DATA_HOME: data,
-      XDG_CONFIG_HOME: path.join(dir, 'config'),
+      XDG_CONFIG_HOME: path.join(state, 'config-1'),
       XDG_CACHE_HOME: path.join(dir, 'cache'),
-      XDG_STATE_HOME: path.join(dir, 'state'),
+      // OpenCode's install lock lives here, so hosts started side by side take turns
+      XDG_STATE_HOME: path.join(state, 'state-1'),
       OPENCODE_CONFIG: config,
-      ...sharedOpenWorkConfig(path.join(dir, 'config')),
+      // Configs in folders above the workspace would merge over the run's own, guard included
+      OPENCODE_DISABLE_PROJECT_CONFIG: '1',
       OPENCODE_SERVER_PASSWORD: password,
     },
-    stdio: ['ignore', 'pipe', 'ignore'],
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let said = '';
+  proc.stderr.on('data', (chunk) => {
+    said = (said + chunk).slice(-2000);
   });
   const lines = createInterface({ input: proc.stdout });
-  const exited = new Promise<void>((resolve) => proc.once('close', () => resolve()));
+  hosts.add(proc);
+  const exited = new Promise<void>((resolve) =>
+    proc.once('close', () => {
+      hosts.delete(proc);
+      resolve();
+    }),
+  );
   const close = async () => {
     proc.kill();
     const deadline = setTimeout(() => proc.kill('SIGKILL'), 1500);
@@ -89,13 +222,16 @@ export async function startOpenCode(dir: string, data: string, config: string, s
   };
   try {
     const origin = await new Promise<string>((resolve, reject) => {
-      const startup = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+      // A cold start on Windows waits on the virus scanner
+      const startup = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
       const abort = () => reject(startup.reason);
       startup.addEventListener('abort', abort, { once: true });
       proc.once('error', reject);
-      proc.once('exit', (code) => reject(new Error(`OpenCode exited during startup (${code})`)));
+      proc.once('close', (code) =>
+        reject(new Error(`OpenCode exited during startup (${code})${said.trim() ? `: ${said.trim()}` : ''}`)),
+      );
       lines.on('line', (line) => {
-        const address = /^server listening on (http:\/\/127\.0\.0\.1:\d+)$/.exec(line)?.[1];
+        const address = listeningOn(line);
         if (address) resolve(address);
       });
     });
@@ -119,4 +255,32 @@ export async function startOpenCode(dir: string, data: string, config: string, s
     await close();
     throw error;
   }
+}
+
+export type OpenCodeHost = Awaited<ReturnType<typeof startOpenCode>>;
+
+// OpenCode 1 says "opencode server listening on <url>"; a Windows console may end the line with a carriage return
+export function listeningOn(line: string) {
+  return /server listening on (http:\/\/(?:127\.0\.0\.1|localhost):\d+)\/?\s*$/.exec(line)?.[1];
+}
+
+// A Windows program cannot start without these, and the env above replaces the whole environment
+// Behind a company proxy neither the install nor a hosted provider is reached without these
+function networkEnv() {
+  const keep = [
+    'HTTP_PROXY',
+    'HTTPS_PROXY',
+    'NO_PROXY',
+    'http_proxy',
+    'https_proxy',
+    'no_proxy',
+    'NODE_EXTRA_CA_CERTS',
+  ];
+  return Object.fromEntries(keep.flatMap((key) => (process.env[key] ? [[key, process.env[key]]] : [])));
+}
+
+function windowsEnv() {
+  if (process.platform !== 'win32') return {};
+  const keep = ['SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'APPDATA', 'LOCALAPPDATA'];
+  return Object.fromEntries(keep.flatMap((key) => (process.env[key] ? [[key, process.env[key]]] : [])));
 }

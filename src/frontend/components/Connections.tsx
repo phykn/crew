@@ -27,7 +27,7 @@ export function Connections() {
     <div className="connections">
       {providers.map((p) =>
         p.id === 'opencode-local' ? (
-          <OpenCodeConnection key={p.id} active={p.active} model={p.model} />
+          <OpenCodeConnection key={p.id} active={p.active} model={p.model} path={p.path} />
         ) : (
           <Connection key={p.id} provider={p} />
         ),
@@ -36,7 +36,8 @@ export function Connections() {
   );
 }
 
-function OpenCodeConnection({ active, model }: { active: boolean; model: string | null }) {
+function OpenCodeConnection({ active, model, path }: { active: boolean; model: string | null; path: string | null }) {
+  const [file, setFile] = useState(path ?? '');
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof call<'connections.openCodeModels'>>> | null>(null);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,6 +76,22 @@ function OpenCodeConnection({ active, model }: { active: boolean; model: string 
     }
   };
 
+  const reload = () => {
+    setCatalog(null);
+    setResult(null);
+    setRefresh((n) => n + 1);
+  };
+  // An empty field goes back to looking in the usual places
+  const savePath = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await call('connections.saveOpenCodePath', { path: file.trim() });
+      reload();
+    } catch {
+      setResult({ ok: false, error: { code: 'connect.opencodePathBad' } });
+    }
+  };
+
   return (
     <section className="connection" aria-label={label} data-active={active || undefined}>
       <header className="connection-head">
@@ -83,14 +100,7 @@ function OpenCodeConnection({ active, model }: { active: boolean; model: string 
         {(!catalog || busy) && <Badge tone="wait">{t('connect.checking')}</Badge>}
         {result && <Badge tone={result.ok ? 'ok' : 'bad'}>{t(result.ok ? 'connect.ok' : 'connect.notOk')}</Badge>}
         <span className="connection-actions">
-          <Button
-            disabled={!catalog || busy}
-            onClick={() => {
-              setCatalog(null);
-              setResult(null);
-              setRefresh((n) => n + 1);
-            }}
-          >
+          <Button disabled={!catalog || busy} onClick={reload}>
             {t('connect.opencodeRefresh')}
           </Button>
           <Button disabled={!choice || busy} onClick={() => void act(false)}>
@@ -103,12 +113,28 @@ function OpenCodeConnection({ active, model }: { active: boolean; model: string 
           ? result.ok
             ? t('connect.opencodeOk', { name: modelLabel(result.who) })
             : say(result.error)
-          : catalog && !catalog.ok
-            ? say(catalog.error)
-            : active && model
-              ? t('connect.opencodeActive', { name: model })
-              : t('connect.opencodeHow')}
+          : !catalog
+            ? t('connect.opencodePreparing')
+            : !catalog.ok
+              ? say(catalog.error)
+              : active && model
+                ? t('connect.opencodeActive', { name: model })
+                : t('connect.opencodeHow')}
       </p>
+      <form className="connection-key" onSubmit={savePath}>
+        <Input
+          size="md"
+          className="connection-input"
+          aria-label={t('connect.opencodePath')}
+          placeholder={catalog?.ok ? catalog.binary : t('connect.opencodePathAuto')}
+          value={file}
+          spellCheck={false}
+          onChange={(e) => setFile(e.target.value)}
+        />
+        <Button type="submit" disabled={busy || file.trim() === (path ?? '')}>
+          {t('action.save')}
+        </Button>
+      </form>
       {models.length > 0 && (
         <div className="connection-key">
           <Choice
