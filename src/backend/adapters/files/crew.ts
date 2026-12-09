@@ -78,7 +78,7 @@ export function loadUserKit(home = os.homedir(), env = process.env): UserKit {
     const mcp = parse(file).mcp ?? {};
     // OpenCode 1 keeps servers under mcp, OpenCode 2 under mcp.servers
     for (const [name, entry] of Object.entries<Record<string, unknown>>(mcp.servers ?? mcp)) {
-      const server = toServer(entry);
+      const server = toServer(fillEnv(entry, env));
       if (server) servers[name] ??= { config: server, about: typeof entry.url === 'string' ? entry.url : '' };
     }
   }
@@ -97,17 +97,37 @@ function readDir(dir: string) {
 // A SKILL.md starts with a name and a description between --- lines, which the crew shows rather than prompts
 function readSkill(text: string) {
   const head = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-  const field = (key: string) =>
-    head &&
-    new RegExp(`^${key}:\\s*(.+)$`, 'm')
-      .exec(head[1])?.[1]
-      .trim()
-      .replace(/^(['"])(.*)\1$/, '$2');
+  const lines = head ? head[1].split(/\r?\n/) : [];
+  const field = (key: string) => {
+    const at = lines.findIndex((line) => line.startsWith(`${key}:`));
+    if (at < 0) return undefined;
+    const value = lines[at].slice(key.length + 1).trim();
+    // A YAML block (> folds lines into one, | keeps them) continues on the indented lines below
+    if (/^[>|][+-]?$/.test(value)) {
+      const block = [];
+      for (const line of lines.slice(at + 1)) {
+        if (line.trim() && !/^\s/.test(line)) break;
+        block.push(line.trim());
+      }
+      return block.join(value.startsWith('>') ? ' ' : '\n').trim();
+    }
+    return value.replace(/^(['"])(.*)\1$/, '$2');
+  };
   return {
     name: field('name') ?? '',
     about: field('description') ?? '',
     body: head ? text.slice(head[0].length) : text,
   };
+}
+
+// OpenCode fills {env:NAME} from its own environment, which crew does not hand its runs, so crew fills it first
+export function fillEnv<T>(value: T, env: NodeJS.ProcessEnv = process.env): T {
+  if (typeof value === 'string')
+    return value.replace(/\{env:([^}]+)\}/g, (_, name: string) => env[name.trim()] ?? '') as T;
+  if (Array.isArray(value)) return value.map((item) => fillEnv(item, env)) as T;
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fillEnv(item, env)])) as T;
+  return value;
 }
 
 // OpenCode's server entry in the form the crew starts servers from, or nothing for one turned off or unknown

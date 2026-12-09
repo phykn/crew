@@ -18,8 +18,18 @@ const IDENTITY = {
 
 const run = promisify(execFile);
 
+// A folder outside any repository is told by its own .git, since starting git just to hear so takes a second on Windows
+function inRepository(dir: string) {
+  if (process.env.GIT_DIR) return true;
+  for (let at = path.resolve(dir); ; at = path.dirname(at)) {
+    if (fs.existsSync(path.join(at, '.git'))) return true;
+    if (path.dirname(at) === at) return false;
+  }
+}
+
 // Never blocks the main process: each call is a process, which takes a noticeable moment on Windows
 async function git(dir: string, args: string[], env: Record<string, string> = {}) {
+  if (!inRepository(dir)) throw new Error(`${dir} is not in a git repository`);
   const { stdout } = await run('git', args, {
     cwd: dir,
     env: { ...process.env, ...env },

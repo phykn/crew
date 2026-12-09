@@ -23,12 +23,22 @@ test("reads the user's OpenCode and OpenWork skills and servers, and the crew's 
   );
   write(path.join(home, '.agents', 'skills', 'code', 'SKILL.md'), 'Not the crew code skill.');
   write(path.join(home, '.agents', 'skills', 'empty', 'README.md'), 'no skill here');
+  // Written on Windows, with a folded description
+  write(
+    path.join(home, '.agents', 'skills', 'fold', 'SKILL.md'),
+    '---\r\nname: fold\r\ndescription: >-\r\n  Folds long\r\n  descriptions\r\nlicense: MIT\r\n---\r\nBody\r\n',
+  );
   write(
     path.join(home, '.config', 'opencode', 'opencode.json'),
     JSON.stringify({
       mcp: {
         servers: {
-          models: { type: 'remote', url: 'http://localhost:9/mcp', oauth: false },
+          models: {
+            type: 'remote',
+            url: 'http://localhost:9/mcp',
+            oauth: false,
+            headers: { Authorization: 'Bearer {env:MODELS_KEY}' },
+          },
           off: { type: 'remote', url: 'http://x', enabled: false },
         },
       },
@@ -46,14 +56,18 @@ test("reads the user's OpenCode and OpenWork skills and servers, and the crew's 
     }),
   );
 
-  const kit = loadUserKit(home, {});
+  const kit = loadUserKit(home, { MODELS_KEY: 'k1' });
   expect(kit.skills['tidy-notes']).toEqual({
     text: `# Tidy\n\nSort them.\n\n\nThis skill's own files are in ${skill}.`,
     about: 'Keeps notes tidy',
   });
-  expect(Object.keys(kit.skills).sort()).toEqual(['code', 'tidy-notes']);
+  expect(kit.skills.fold.about).toBe('Folds long descriptions');
+  expect(Object.keys(kit.skills).sort()).toEqual(['code', 'fold', 'tidy-notes']);
   expect(kit.servers).toMatchObject({
-    models: { config: { type: 'http', url: 'http://localhost:9/mcp', headers: {} }, about: 'http://localhost:9/mcp' },
+    models: {
+      config: { type: 'http', url: 'http://localhost:9/mcp', headers: { Authorization: 'Bearer k1' } },
+      about: 'http://localhost:9/mcp',
+    },
     files: { config: { command: 'npx', args: ['files-mcp', '--root', '.'], env: { A: '1' } }, about: '' },
     browser: { config: { command: 'other', args: [], env: {} }, about: '' },
   });
@@ -65,7 +79,12 @@ test("reads the user's OpenCode and OpenWork skills and servers, and the crew's 
   expect(crew.serverNames).not.toEqual(expect.arrayContaining(['crew_project']));
   expect(crew.serverNames).not.toContain('my.server');
   expect(crew.servers.browser).not.toEqual({ command: 'other', args: [], env: {} });
-  expect(crew.userAbout).toEqual({ 'tidy-notes': 'Keeps notes tidy', models: 'http://localhost:9/mcp', files: '' });
+  expect(crew.userAbout).toEqual({
+    'tidy-notes': 'Keeps notes tidy',
+    fold: 'Folds long descriptions',
+    models: 'http://localhost:9/mcp',
+    files: '',
+  });
 });
 
 test('a user with nothing set up adds nothing', () => {

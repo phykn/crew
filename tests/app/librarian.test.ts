@@ -27,11 +27,12 @@ test('the librarian only marks where a new project stands, then folds in the com
   expect(fake.calls).toEqual([]);
   const second = commit('b.txt');
   await chat.librarian.catchUp(p.id);
-  await vi.waitFor(() => expect(fake.calls.map((c) => c.role)).toEqual(['기록']));
+  // It waits on git, which is slow to start on Windows
+  await vi.waitFor(() => expect(fake.calls.map((c) => c.role)).toEqual(['기록']), { timeout: 15_000 });
   expect(fake.calls[0].prompt).toContain(`git log --stat ${first}..${second}`);
 
   chat.members.fire(store.readMember(p.id, 'librarian').id);
   commit('c.txt');
   await chat.librarian.catchUp(p.id);
   expect(fake.calls).toHaveLength(1);
-});
+}, 30_000);

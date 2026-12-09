@@ -43,7 +43,7 @@ test('OpenCode project tools wait for the crew lock and honor the approval card'
     expect(readFileSync(output, 'utf8')).toBe('orchid');
     expect(locks.wrote(second.id, 'output.txt')).toBe(true);
 
-    const shell = () => client.callTool({ name: 'shell', arguments: { command: 'printf approved' } });
+    const shell = () => client.callTool({ name: 'shell', arguments: { command: 'echo approved' } });
     const answer = async (value: string) => {
       const [id] = await vi.waitFor(() => {
         const ids = store.openQuestionIds(s.id, second.id);
@@ -57,7 +57,10 @@ test('OpenCode project tools wait for the crew lock and honor the approval card'
     expect((await refused).isError).toBe(true);
     const allowed = shell();
     await answer('allow');
-    expect(await allowed).toMatchObject({ isError: false, content: [{ type: 'text', text: 'approved' }] });
+    expect(await allowed).toMatchObject({
+      isError: false,
+      content: [{ type: 'text', text: expect.stringMatching(/^approved\s*$/) }],
+    });
   } finally {
     locks.forget(first.id);
     locks.forget(second.id);

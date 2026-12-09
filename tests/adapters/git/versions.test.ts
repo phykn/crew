@@ -34,7 +34,8 @@ const crew = (project: () => string) => {
 
 test(
   "in a git repository each version's diff shows the task's own files, and the user's branch, index, and folder are left alone",
-  { timeout: 20_000 },
+  // Each git call starts a process, which takes a second on Windows
+  { timeout: 60_000 },
   async () => {
     let folder = '';
     const { store, chat, s, project } = openChat(
@@ -60,7 +61,7 @@ test(
     const before = state();
 
     const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
-    await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 10_000 });
+    await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
 
     const versions = await chat.tasks.versions(task.id);
     expect(versions.map((v) => [v.label, v.files])).toEqual([['v1', ['search.js']]]);
@@ -80,7 +81,7 @@ test(
 
     // Deleting the session lets go of the commits kept for its tasks
     chat.deleteSession(s.id);
-    await vi.waitFor(() => expect(git(project, 'for-each-ref', 'refs/crew/')).toBe(''), { timeout: 5000 });
+    await vi.waitFor(() => expect(git(project, 'for-each-ref', 'refs/crew/')).toBe(''), { timeout: 15_000 });
   },
 );
 
@@ -92,7 +93,7 @@ test('outside a git repository the task runs as before and offers no diff', asyn
   );
   folder = project;
   const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
-  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 10_000 });
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
   expect(store.latestVersion(task.id)!.files).toEqual(['search.js']);
   expect(await chat.tasks.versions(task.id)).toEqual([]);
   const made = store.listEvents(s.id).find((e) => words(e).startsWith('코드 작성: 코드 작성 완료'))!;

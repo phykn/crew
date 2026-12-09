@@ -16,6 +16,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
+import { fillEnv } from '../files/crew';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export class OpenCodeRequestError extends Error {
@@ -31,19 +32,24 @@ export class OpenCodeRequestError extends Error {
 // Where OpenCode 1 is found when the user names no file: OpenWork's copy, the installers' folders, then PATH
 export function openCodeCandidates(platform = process.platform, env = process.env, home = homedir()) {
   const win = platform === 'win32';
+  // Paths are built for the platform asked about, which tests name apart from the one they run on
+  const { join, delimiter } = win ? path.win32 : path.posix;
   const name = win ? 'opencode.exe' : 'opencode';
-  const local = env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local');
+  const local = env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
   const openWork = win
-    ? [path.join(local, 'Programs', 'OpenWork', 'resources', 'sidecars', name), path.join(local, 'OpenWork', name)]
+    ? ['@openworkdesktop', 'OpenWork'].flatMap((app) => [
+        join(local, 'Programs', app, 'resources', 'sidecars', name),
+        join(local, 'Programs', app, name),
+      ])
     : platform === 'darwin'
-      ? ['/Applications', path.join(home, 'Applications')].map((dir) =>
-          path.join(dir, 'OpenWork.app', 'Contents', 'Resources', 'sidecars', name),
+      ? ['/Applications', join(home, 'Applications')].map((dir) =>
+          join(dir, 'OpenWork.app', 'Contents', 'Resources', 'sidecars', name),
         )
       : [];
   // An app opened from the Finder gets a bare PATH, so Homebrew's folders are named here
   const brew = platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'] : [];
-  const search = (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean);
-  return [...openWork, ...[path.join(home, '.opencode', 'bin'), ...brew, ...search].map((dir) => path.join(dir, name))];
+  const search = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  return [...openWork, ...[join(home, '.opencode', 'bin'), ...brew, ...search].map((dir) => join(dir, name))];
 }
 
 export function findOpenCode(configured: string | null, candidates = openCodeCandidates()) {
@@ -72,7 +78,7 @@ export function sharedProviders(home = homedir(), env = process.env) {
     ...read(path.join(env.XDG_CONFIG_HOME ?? path.join(home, '.config'), 'opencode', 'opencode.json')),
     ...read(path.join(home, '.config', 'openwork', 'runtime-opencode-config.json')),
   };
-  return Object.keys(provider).length ? { provider } : {};
+  return Object.keys(provider).length ? { provider: fillEnv(provider, env) } : {};
 }
 
 // OpenCode keeps the keys the user logged in with apart from its config, so each start copies them into the run's data

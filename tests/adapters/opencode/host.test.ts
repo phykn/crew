@@ -25,11 +25,11 @@ test("reads OpenCode 1's start line, a Windows carriage return included", () => 
 });
 
 test("looks for the platform's own program in OpenWork, the installer's folder, and PATH", () => {
-  const win = openCodeCandidates('win32', { LOCALAPPDATA: 'L', PATH: 'P' }, 'H');
-  expect(win.every((file) => file.endsWith('opencode.exe'))).toBe(true);
-  expect(win).toContain(path.join('L', 'Programs', 'OpenWork', 'resources', 'sidecars', 'opencode.exe'));
-  expect(win).toContain(path.join('H', '.opencode', 'bin', 'opencode.exe'));
-  expect(win.at(-1)).toBe(path.join('P', 'opencode.exe'));
+  const win = openCodeCandidates('win32', { LOCALAPPDATA: 'C:\\L', PATH: 'C:\\P;D:\\Q' }, 'C:\\H');
+  expect(win.every((file) => file.endsWith('\\opencode.exe'))).toBe(true);
+  expect(win).toContain('C:\\L\\Programs\\@openworkdesktop\\resources\\sidecars\\opencode.exe');
+  expect(win).toContain('C:\\H\\.opencode\\bin\\opencode.exe');
+  expect(win.slice(-2)).toEqual(['C:\\P\\opencode.exe', 'D:\\Q\\opencode.exe']);
   const mac = openCodeCandidates('darwin', { PATH: '' }, 'H');
   expect(mac[0]).toBe('/Applications/OpenWork.app/Contents/Resources/sidecars/opencode');
   expect(mac.some((file) => file.includes('opencode2'))).toBe(false);
