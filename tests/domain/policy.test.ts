@@ -24,11 +24,10 @@ test('a shell call made only of looking reserves nothing; anything that may writ
   };
   const writes = (command: string) => projectWrites(policy, 'Bash', { command });
   expect(writes('ls src && git status && grep -rn foo src | head -5 2>/dev/null')).toEqual([]);
-  // Paths come back resolved, which on Windows puts a drive in front
-  const project = path.resolve('/p');
-  expect(writes('npm test')).toEqual([project]);
-  expect(writes('ls $(touch x)')).toEqual([project]);
-  expect(writes('git diff --output=patch.txt')).toEqual([project]);
-  expect(writes('git checkout main')).toEqual([project]);
-  expect(writes('cat a > b.txt')).toEqual([path.join(project, 'b.txt')]);
+  expect(writes('npm test')).toEqual(['/p']);
+  expect(writes('ls $(touch x)')).toEqual(['/p']);
+  expect(writes('git diff --output=patch.txt')).toEqual(['/p']);
+  expect(writes('git checkout main')).toEqual(['/p']);
+  // A file named in the command comes back resolved, which on Windows puts a drive in front
+  expect(writes('cat a > b.txt')).toEqual([path.resolve('/p', 'b.txt')]);
 });
