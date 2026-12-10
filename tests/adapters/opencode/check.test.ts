@@ -66,7 +66,12 @@ test('lists the same models on OpenCode 2, leaving out disabled ones', async () 
   );
   await expect(openCodeApi('2.2.6', request, 'w')!.models()).resolves.toEqual(wanted);
   expect(request).toHaveBeenCalledWith('/api/model?location[directory]=w', undefined);
+  // A 2 past the checked one may bring tools that never ask
+  expect(openCodeApi('2.3.0', request, 'w')).toBeNull();
   expect(openCodeApi('3.0.0', request, 'w')).toBeNull();
+  expect(openCodeApi('1.17.9', request, 'w')).toBeNull();
+  expect(openCodeApi('1.20.0', request, 'w')).toBeNull();
+  expect(openCodeApi('1.19.6', request, 'w')).not.toBeNull();
 });
 
 test("names the user's plugins as they would know them, from either version's config", async () => {
@@ -86,4 +91,76 @@ test("names the user's plugins as they would know them, from either version's co
     ]),
   );
   await expect(openCodeApi('2.2.6', v2, 'w')!.plugins()).resolves.toEqual(names);
+});
+
+test('a run asks about every tool and refuses the ones that would act past the crew; a catalog read offers none', () => {
+  const v1 = openCodeApi('1.18.33', vi.fn(), 'w')!;
+  const servers = {
+    app: { type: 'remote' as const, url: 'http://a' },
+    notes: { type: 'local' as const, command: ['n'] },
+  };
+  const run = v1.config('P', servers, { guarded: ['app'], plugin: '/t/crew-gate.js' }) as Record<string, any>;
+  expect(run.agent.crew.permission).toEqual({
+    '*': 'ask',
+    question: 'deny',
+    plan_enter: 'deny',
+    plan_exit: 'deny',
+    task: 'deny',
+    execute: 'deny',
+    skill: 'deny',
+    read: { '*': 'ask', 'mcp:*': 'deny' },
+    bash: 'allow',
+  });
+  expect(run.plugin).toEqual(['file:///t/crew-gate.js']);
+  expect(run.experimental).toEqual({ continue_loop_on_deny: true });
+  expect(run.mcp.app.timeout).toBeGreaterThan(60 * 60 * 1000);
+  expect(run.mcp.notes.timeout).toBeUndefined();
+  expect((v1.config('P', {}) as Record<string, any>).agent.crew.permission).toEqual({ '*': 'deny' });
+  const v2 = openCodeApi('2.2.6', vi.fn(), 'w')!;
+  expect((v2.config('P', {}, { guarded: [] }) as Record<string, any>).agents.crew.permissions).toEqual([
+    { action: '*', resource: '*', effect: 'deny' },
+    ...['read', 'glob', 'grep', 'edit', 'webfetch', 'websearch'].map((action) => ({
+      action,
+      resource: '*',
+      effect: 'ask',
+    })),
+  ]);
+});
+
+test("names the answers the user saved in OpenCode 2, which would come before the guard's", async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json({ data: [{ id: 'p', projectID: 'x', action: 'shell', resource: 'echo *', time: {} }] }),
+    );
+  await expect(openCodeApi('2.2.6', request, 'w')!.saved!()).resolves.toEqual(['shell echo *']);
+  expect(request).toHaveBeenCalledWith('/api/permission/saved?location[directory]=w', undefined);
+});
+
+test('counts every reply of a long turn, reading further back until the message before it', async () => {
+  // 120 replies after the message the turn started from, newest last for 1 and first for 2
+  const ids = Array.from({ length: 130 }, (_, n) => `m${String(n).padStart(3, '0')}`);
+  const before = ids[9];
+  const limitOf = (route: string) => Number(/limit=(\d+)/.exec(route)![1]);
+  const v1 = vi.fn(async (route: string) => {
+    if (route.startsWith('/session/status')) return Response.json({});
+    const info = (id: string) => ({
+      info: { id, role: 'assistant', time: { completed: 1 }, tokens: { input: 1, output: 2 } },
+      parts: [],
+    });
+    return Response.json(ids.slice(-limitOf(route)).map(info));
+  });
+  expect((await openCodeApi('1.18.33', v1, 'w')!.turn('s', before, new AbortController().signal))?.tokens).toEqual({
+    input: 120,
+    output: 240,
+  });
+  const v2 = vi.fn(async (route: string) => {
+    if (route.startsWith('/api/session/active')) return Response.json({ data: {} });
+    const reply = (id: string) => ({ id, time: { completed: 1 }, tokens: { input: 1, output: 2 } });
+    return Response.json({ data: [...ids].reverse().slice(0, limitOf(route)).map(reply) });
+  });
+  expect((await openCodeApi('2.2.6', v2, 'w')!.turn('s', before, new AbortController().signal))?.tokens).toEqual({
+    input: 120,
+    output: 240,
+  });
 });

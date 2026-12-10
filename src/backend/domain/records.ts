@@ -148,6 +148,8 @@ export type RunOutput = {
   usage: RunUsage;
   structured?: unknown;
   error?: string;
+  // The session it was to continue is gone from the engine, so the next run starts a fresh one
+  lost?: boolean;
 };
 
 // The error of a run refused because its member was let go while it waited

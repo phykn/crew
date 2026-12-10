@@ -23,18 +23,21 @@ test("a crew server reaches OpenCode only through the run's guard, and only with
       },
       canUseTool: async (tool, input) => {
         asked.push(tool);
-        return input.text === 'secret'
+        return input.text === 'secret' || String(input.command).includes('secret')
           ? { behavior: 'deny', message: 'not that' }
           : { behavior: 'allow', updatedInput: input };
       },
     },
     new AbortController().signal,
+    () => {},
+    async () => ({}),
+    true,
   );
   try {
     const notesServer = bridge.servers.notes;
     if (notesServer.type !== 'remote') throw new Error('expected a served route');
     const { url, headers } = notesServer;
-    expect(bridge.guarded).toEqual(['notes']);
+    expect(bridge.guarded).toEqual(['crew_shell', 'notes']);
     expect((await fetch(url, { method: 'POST' })).status).toBe(404);
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(
@@ -57,6 +60,25 @@ test("a crew server reaches OpenCode only through the run's guard, and only with
       environment: { A: '1' },
     });
     await client.close();
+    // The shell judges each command as Bash before it runs
+    const shellServer = bridge.servers.crew_shell;
+    if (shellServer.type !== 'remote') throw new Error('expected a served route');
+    const shell = new Client({ name: 'test', version: '1' });
+    await shell.connect(
+      new StreamableHTTPClientTransport(new URL(shellServer.url), {
+        requestInit: { headers: shellServer.headers as HeadersInit },
+      }),
+    );
+    expect(await shell.callTool({ name: 'run', arguments: { command: 'echo hi' } })).toMatchObject({
+      isError: false,
+      content: [{ type: 'text', text: 'hi\n' }],
+    });
+    expect(await shell.callTool({ name: 'run', arguments: { command: 'echo secret > x' } })).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'not that' }],
+    });
+    expect(asked.slice(2)).toEqual(['Bash', 'Bash']);
+    await shell.close();
   } finally {
     await bridge.close();
   }

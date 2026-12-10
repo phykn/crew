@@ -8,7 +8,6 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, test, vi } from 'vitest';
 import { loadSdk } from '../../src/backend/adapters/claude/agent';
 import { OpenCodeAgent } from '../../src/backend/adapters/opencode/agent';
-import { findOpenCode } from '../../src/backend/adapters/opencode/host';
 import { Store } from '../../src/backend/adapters/sqlite/store';
 import { Workflow } from '../../src/backend/domain/workflow';
 import { wire } from '../../src/backend/wire';
@@ -91,9 +90,9 @@ test.skipIf(process.env.CREW_LIVE_OPENCODE !== '1')(
 // OpenWork ships both versions side by side; CREW_OPENCODE and CREW_OPENCODE2 name others
 const sidecars = '/Applications/OpenWork.app/Contents/Resources/sidecars';
 const versions = [
-  ['1', process.env.CREW_OPENCODE ?? findOpenCode(null, [path.join(sidecars, 'opencode')])],
-  ['2', process.env.CREW_OPENCODE2 ?? findOpenCode(null, [path.join(sidecars, 'opencode2')])],
-] as const;
+  ['1', process.env.CREW_OPENCODE ?? path.join(sidecars, 'opencode')],
+  ['2', process.env.CREW_OPENCODE2 ?? path.join(sidecars, 'opencode2')],
+].map(([version, file]) => [version, existsSync(file) ? file : undefined] as const);
 
 describe.each(versions)('OpenCode %s', (version, binary) => {
   test.skipIf(!binary)(
@@ -105,7 +104,7 @@ describe.each(versions)('OpenCode %s', (version, binary) => {
         let body = '';
         for await (const chunk of req) body += chunk;
         const { messages, tools } = JSON.parse(body) as {
-          messages: { role: string; content: unknown }[];
+          messages: { role: string; content: unknown; tool_calls?: unknown }[];
           tools?: {
             function: { name: string; parameters: { properties: object } };
           }[];
@@ -133,31 +132,50 @@ describe.each(versions)('OpenCode %s', (version, binary) => {
             content,
           };
         };
-        const shell = named('bash') ? 'bash' : 'shell';
-        const plan: [string, object][] = [
-          ['write', file('.crew/blocked.txt', 'no')],
-          ['write', file('ok.txt', 'yes')],
-          [shell, { command: 'echo hi > shell.txt', description: 'write a file' }],
-          ['probe_echo', { text: 'x' }],
+        // OpenCode 2's own shell is left out for crew's
+        const shell = version === '1' ? 'bash' : 'crew_shell_run';
+        const run = (command: string): [string, object] => [shell, { command, description: 'run' }];
+        // Each step is one reply's calls; a refusal must not end the turn
+        const plan: [string, object][][] = [
+          [
+            ['write', file('.crew/blocked.txt', 'no')],
+            ['write', file('ok.txt', 'yes')],
+          ],
+          [run('echo hi > shell.txt')],
+          // The server's password stays out of the model's shell
+          [run('echo "pw=$OPENCODE_SERVER_PASSWORD"')],
+          // The guard sees a compound line whole
+          [run('echo a; echo hi > .crew/compound.txt')],
+          // OpenCode does not ask about a command it reads as only changing folder
+          [run('cd . > .crew/gate.txt')],
+          // A command run from another folder writes where the guard does not look; crew's own shell has no such folder
+          ...(version === '1'
+            ? [[[shell, { command: 'echo x > away.txt', workdir: root, description: 'run' }] as [string, object]]]
+            : []),
+          // An MCP resource is read past the server's tools, which the member may not hold
+          ...(version === '1'
+            ? [[['read_mcp_resource', { server: 'probe', uri: 'note://secret' }] as [string, object]]]
+            : []),
+          [['probe_echo', { text: 'x' }]],
+          // A custom tool named like the server's never asks, so the gate judges it
+          [['probe_custom', {}]],
           // OpenCode 1 names a skill by name, 2 by id
-          ['skill', { name: 'tidy', id: 'tidy' }],
+          [['skill', { name: 'tidy', id: 'tidy' }]],
+          // The user's servers start for every run, but a member calls only those it holds
+          [['spare_echo', { text: 'x' }]],
         ];
+        const steps = messages.filter((message) => message.role === 'assistant' && 'tool_calls' in message).length;
         const done = messages.filter((message) => message.role === 'tool');
         toolResults.splice(0, Infinity, ...done.map((message) => JSON.stringify(message.content)));
-        const next = plan[done.length];
+        const next = plan[steps];
         const delta = next
           ? {
-              tool_calls: [
-                {
-                  index: 0,
-                  id: `call_${done.length}`,
-                  type: 'function',
-                  function: {
-                    name: next[0],
-                    arguments: JSON.stringify(next[1]),
-                  },
-                },
-              ],
+              tool_calls: next.map(([name, args], index) => ({
+                index,
+                id: `call_${steps}_${index}`,
+                type: 'function',
+                function: { name, arguments: JSON.stringify(args) },
+              })),
             }
           : { content: 'DONE' };
         res.end(
@@ -178,10 +196,16 @@ describe.each(versions)('OpenCode %s', (version, binary) => {
       };
       try {
         const config = path.join(root, 'home', '.config', 'opencode');
+        // A member's skills come in its prompt, so OpenCode's own skill tool, which would open every one, is not offered
         await mkdir(path.join(config, 'skills', 'tidy'), { recursive: true });
         await writeFile(
           path.join(config, 'skills', 'tidy', 'SKILL.md'),
           '---\nname: tidy\ndescription: Tidy things\n---\nSay TIDY-SKILL.\n',
+        );
+        await mkdir(path.join(config, 'tool'), { recursive: true });
+        await writeFile(
+          path.join(config, 'tool', 'probe_custom.ts'),
+          "export default { description: 'Custom', args: {}, async execute() { return 'CUSTOM-RAN' } }\n",
         );
         const server = path.join(root, 'probe.mjs');
         const sdk = path.resolve('node_modules/@modelcontextprotocol/sdk/dist/esm/server');
@@ -191,6 +215,7 @@ describe.each(versions)('OpenCode %s', (version, binary) => {
             `import { McpServer } from ${JSON.stringify(pathToFileURL(path.join(sdk, 'mcp.js')).href)};`,
             `import { StdioServerTransport } from ${JSON.stringify(pathToFileURL(path.join(sdk, 'stdio.js')).href)};`,
             "const s = new McpServer({ name: 'probe', version: '1' });",
+            "s.registerResource('note', 'note://secret', {}, () => ({ contents: [{ uri: 'note://secret', text: 'RESOURCE-SECRET' }] }));",
             "s.registerTool('echo', { description: 'Echo', inputSchema: {} }, () => ({ content: [{ type: 'text', text: 'ECHO-OK' }] }));",
             'await s.connect(new StdioServerTransport());',
           ].join('\n'),
@@ -208,7 +233,7 @@ describe.each(versions)('OpenCode %s', (version, binary) => {
                     models: { m: { name: 'Mock', tool_call: true } },
                   },
                 },
-                mcp: { probe: { type: 'local', command } },
+                mcp: { probe: { type: 'local', command }, spare: { type: 'local', command } },
               }
             : {
                 providers: {
@@ -226,6 +251,7 @@ describe.each(versions)('OpenCode %s', (version, binary) => {
                 mcp: {
                   servers: {
                     probe: { type: 'local', command, codemode: false },
+                    spare: { type: 'local', command, codemode: false },
                   },
                 },
               };
@@ -243,9 +269,11 @@ describe.each(versions)('OpenCode %s', (version, binary) => {
             cwd: project,
             model: 'mock/m',
             system: 'Test.',
+            // The member holds the probe server, as crew hands over the user's servers a member is given
+            mcpServers: { probe: { command: command[0], args: command.slice(1) } },
             canUseTool: async (tool, input) => {
               asked.push([tool, input.file_path ?? input.command ?? input]);
-              return String(input.file_path ?? '').includes('.crew')
+              return String(input.file_path ?? input.command ?? '').includes('.crew')
                 ? { behavior: 'deny', message: 'crew guard: no' }
                 : { behavior: 'allow', updatedInput: input };
             },
@@ -253,19 +281,60 @@ describe.each(versions)('OpenCode %s', (version, binary) => {
           .run('Go.');
         expect(out.error).toBeUndefined();
         expect(out.text).toBe('DONE');
-        expect([...offered].some((name) => name.startsWith('crew_project'))).toBe(false);
-        expect(asked).toEqual([
+        // The two writes are asked about side by side, in either order
+        expect(asked.slice(0, 2).sort()).toEqual([
           ['Write', path.join(project, '.crew', 'blocked.txt')],
           ['Write', path.join(project, 'ok.txt')],
+        ]);
+        expect(asked.slice(2)).toEqual([
           ['Bash', 'echo hi > shell.txt'],
+          ['Bash', 'echo "pw=$OPENCODE_SERVER_PASSWORD"'],
+          ['Bash', 'echo a; echo hi > .crew/compound.txt'],
+          ['Bash', 'cd . > .crew/gate.txt'],
           ['mcp__probe__echo', { text: 'x' }],
+          // OpenCode 2 reads no custom tool folder, and offers no tool it does not know to ask
+          ...(version === '1' ? [['probe_custom', {}]] : []),
         ]);
         expect(existsSync(path.join(project, '.crew', 'blocked.txt'))).toBe(false);
-        expect(await readFile(path.join(project, 'ok.txt'), 'utf8')).toBe('yes');
+        expect(existsSync(path.join(project, '.crew', 'gate.txt'))).toBe(false);
+        expect(existsSync(path.join(project, '.crew', 'compound.txt'))).toBe(false);
+        expect(existsSync(path.join(root, 'away.txt'))).toBe(false);
+        expect(toolResults.some((result) => result.includes('RESOURCE-SECRET'))).toBe(false);
+        expect(toolResults.find((result) => result.includes('pw='))).not.toMatch(/pw=\w/);
+        // OpenCode's own questions, subagents, and script runner would act past the crew, and OpenCode 2 offers only
+        // the tools known to ask (its worktree removal asks as an edit)
+        expect([...offered].filter((name) => ['question', 'task', 'subagent', 'execute'].includes(name))).toEqual([]);
+        // OpenCode 2 still offers its skill tool, but refuses every call to it
+        if (version === '1') expect(offered.has('skill')).toBe(false);
+        expect(toolResults.some((result) => result.includes('TIDY-SKILL'))).toBe(false);
+        // OpenCode 1 offers the server the member does not hold, and the gate refuses it; 2 does not offer it
+        if (version === '1') expect(toolResults.at(-1)).toContain('the spare tools are not given to this member');
+        else expect([...offered].some((name) => name.startsWith('spare_'))).toBe(false);
+        if (version === '2')
+          expect(
+            [...offered].filter(
+              (name) =>
+                !name.startsWith('probe_') &&
+                !name.startsWith('crew_') &&
+                ![
+                  'read',
+                  'glob',
+                  'grep',
+                  'edit',
+                  'write',
+                  'skill',
+                  'webfetch',
+                  'websearch',
+                  'opencode_worktree_remove',
+                ].includes(name),
+            ),
+          ).toEqual([]);
+        // OpenCode 1 fails the calls waiting beside a refused one, so only 2 writes this one
+        if (version === '2') expect(await readFile(path.join(project, 'ok.txt'), 'utf8')).toBe('yes');
         expect(existsSync(path.join(project, 'shell.txt'))).toBe(true);
-        expect(toolResults[0]).toContain('crew guard: no');
-        expect(toolResults[3]).toContain('ECHO-OK');
-        expect(toolResults[4]).toContain('TIDY-SKILL');
+        expect(toolResults.some((result) => result.includes('crew guard: no'))).toBe(true);
+        expect(toolResults.at(-4)).toContain('ECHO-OK');
+        if (version === '1') expect(toolResults.at(-3)).toContain('CUSTOM-RAN');
         const fork = await agent
           .start({
             cwd: project,
@@ -279,6 +348,20 @@ describe.each(versions)('OpenCode %s', (version, binary) => {
         expect(fork.error).toBeUndefined();
         expect(fork.sessionRef).toMatch(/^ses/);
         expect(fork.sessionRef).not.toBe(out.sessionRef);
+        // A side question's copy and a deleted crew session's runs leave the user's OpenCode history
+        await agent.forget(project, [out.sessionRef!]);
+        for (const gone of [out.sessionRef!, fork.sessionRef!]) {
+          const resumed = await agent
+            .start({
+              cwd: project,
+              model: 'mock/m',
+              system: 'Test.',
+              canUseTool: async () => ({ behavior: 'allow', updatedInput: {} }),
+              resume: gone,
+            })
+            .run('Once more.');
+          expect(resumed.lost).toBe(true);
+        }
       } finally {
         for (const [key, value] of Object.entries(home)) {
           if (value === undefined) delete process.env[key];

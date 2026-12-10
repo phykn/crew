@@ -33,14 +33,24 @@ test("looks for the user's own program first, then OpenWork's", () => {
   expect(mac.some((file) => file.includes('opencode2'))).toBe(false);
 });
 
-test("takes the user's file over the usual places, and only a program that is there", async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'crew-host-'));
-  const found = path.join(dir, 'opencode');
-  await writeFile(found, '');
-  await chmod(found, 0o755);
-  const missing = path.join(dir, 'absent');
-  expect(findOpenCode(null, [missing, found])).toBe(found);
-  expect(findOpenCode(missing, [found])).toBeUndefined();
-  expect(findOpenCode(found, [])).toBe(found);
-  expect(findOpenCode(null, [dir])).toBeUndefined();
-});
+test.skipIf(process.platform === 'win32')(
+  "takes the user's file over the usual places, a program that is there, and one crew supports before one it does not",
+  async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'crew-host-'));
+    const program = async (name: string, version: string) => {
+      const file = path.join(dir, name);
+      await writeFile(file, `#!/bin/sh\necho ${version}\n`);
+      await chmod(file, 0o755);
+      return file;
+    };
+    const newer = await program('newer', 'opencode v2.3.0');
+    const found = await program('opencode', '1.18.33');
+    const missing = path.join(dir, 'absent');
+    expect(await findOpenCode(null, [missing, newer, found])).toEqual({ binary: found, version: '1.18.33' });
+    expect(await findOpenCode(missing, [found])).toBeUndefined();
+    // A file the user named is the only one looked at, so its version is what the refusal names
+    expect(await findOpenCode(newer, [found])).toEqual({ binary: newer, version: '2.3.0' });
+    expect(await findOpenCode(null, [newer])).toEqual({ binary: newer, version: '2.3.0' });
+    expect(await findOpenCode(null, [dir])).toBeUndefined();
+  },
+);

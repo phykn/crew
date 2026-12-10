@@ -43,6 +43,14 @@ test('OpenCode keeps its own session and per-run totals when switching engines',
     sessionRef: 'opencode-session',
     model: 'local',
   });
+  expect(store.listAgentRefs(s.id, 'opencode')).toEqual(['opencode-session']);
+  // A lost session is kept for the handoff but not continued
+  store.loseAgentSession(agent, 'opencode');
+  expect(store.openAgentSession(s.id, member.id, 'opencode')).toMatchObject({
+    sessionRef: 'opencode-session',
+    model: null,
+  });
+  store.writeAgentId(agent, 'opencode', 'opencode-session', 'local');
 
   const spend = (model: string, inputTokens: number, engine: 'opencode' | 'claude') =>
     store.finishRun(store.startRun(agent, model, null, false, engine), {

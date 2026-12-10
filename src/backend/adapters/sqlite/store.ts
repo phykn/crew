@@ -287,6 +287,20 @@ export class Store implements Records {
       .run(session, model, agentSessionId);
   }
 
+  listAgentRefs(sessionId: number, engine: AgentEngine) {
+    const id = engine === 'claude' ? 'claude_id' : 'opencode_id';
+    return (
+      this.db
+        .prepare(`SELECT ${id} AS ref FROM agent_sessions WHERE session_id = ? AND ${id} IS NOT NULL`)
+        .all(sessionId) as { ref: string }[]
+    ).map((row) => row.ref);
+  }
+
+  loseAgentSession(agentSessionId: number, engine: AgentEngine) {
+    const column = engine === 'claude' ? 'model' : 'opencode_model';
+    this.db.prepare(`UPDATE agent_sessions SET ${column} = NULL WHERE id = ?`).run(agentSessionId);
+  }
+
   addMessage(
     sessionId: number,
     author: Message['author'],

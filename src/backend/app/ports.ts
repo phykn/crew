@@ -92,6 +92,9 @@ export interface ConversationRecords {
 interface RunRecords {
   openAgentSession(sessionId: number, memberId: number, engine?: AgentEngine): AgentSession;
   writeAgentId(agentSessionId: number, engine: AgentEngine, id: string, model: string): void;
+  // The session is kept for the handoff, but is not continued
+  loseAgentSession(agentSessionId: number, engine: AgentEngine): void;
+  listAgentRefs(sessionId: number, engine: AgentEngine): string[];
   startRun(agentSessionId: number, model: string, taskId?: number | null, side?: boolean, engine?: AgentEngine): number;
   finishRun(id: number, out: RunResult): void;
   listRunSpend(sessionId: number): RunSpend[];
@@ -195,6 +198,8 @@ export interface Agent {
 export interface LocalAgent extends Pick<Agent, 'start'> {
   models(selected?: string): Promise<OpenCodeCatalog>;
   check(model: string): Promise<Account>;
+  // Takes the sessions of a deleted crew session out of the engine's own history
+  forget(cwd: string, sessions: string[]): Promise<void>;
 }
 
 // Saved credentials, unreadable to anyone who copies the record file

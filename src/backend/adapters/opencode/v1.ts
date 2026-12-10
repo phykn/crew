@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import type { Image } from '../../../shared';
 import type { Ask, OpenCodeApi, Turn } from './api';
@@ -114,29 +115,68 @@ export function v1(request: OpenCodeHost['request'], directory: string): OpenCod
     health: '/path',
     events: '/event' + at,
 
-    config(prompt, servers, guarded) {
-      // The last matching rule wins, so the run's own servers, which guard their own calls, come after the ask
-      const permission = {
-        '*': 'ask',
-        ...Object.fromEntries(guarded.map((name) => [`${name.replace(/[^a-zA-Z0-9_-]/g, '_')}_*`, 'allow'])),
-      };
+    config(prompt, servers, run) {
+      // The last matching rule wins; the denied tools would act past the crew (a member's skills are in its prompt),
+      // and the shell is left to the gate plugin
+      const permission = run
+        ? {
+            '*': 'ask',
+            ...Object.fromEntries(
+              ['question', 'plan_enter', 'plan_exit', 'task', 'execute', 'skill'].map((tool) => [tool, 'deny']),
+            ),
+            // An MCP resource is read past the server's own tools, which the member may not hold
+            read: { '*': 'ask', 'mcp:*': 'deny' },
+            bash: 'allow',
+          }
+        : { '*': 'deny' };
       return {
         agent: { crew: { mode: 'primary', prompt, permission } },
+        // A refusal would otherwise end the whole turn, every other call waiting beside it included
+        ...(run ? { experimental: { continue_loop_on_deny: true } } : {}),
+        ...(run?.plugin ? { plugin: [pathToFileURL(run.plugin).href] } : {}),
         mcp: Object.fromEntries(
           Object.entries(servers).map(([name, server]) => [
             name,
-            server.type === 'remote'
-              ? // OpenCode gives a tool a minute by default, and a call may wait hours on the user's card
-                {
-                  ...server,
-                  enabled: true,
-                  oauth: false,
-                  timeout: 24 * 60 * 60 * 1000,
-                }
+            run?.guarded.includes(name)
+              ? // OpenCode gives a tool a minute by default, and the app's own tools may wait hours on the user's card
+                { ...server, enabled: true, oauth: false, timeout: 24 * 60 * 60 * 1000 }
               : { ...server, enabled: true },
           ]),
         ),
       };
+    },
+
+    plugin(url, token) {
+      // Bun's fetch would give up on a call the user takes long to answer, so it waits without limit and asks again if cut
+      return `const ask = async (body) => {
+  for (;;) {
+    try {
+      const res = await fetch(${JSON.stringify(url)}, {
+        method: 'POST',
+        headers: { authorization: ${JSON.stringify(`Bearer ${token}`)}, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        timeout: false,
+      });
+      if (res.ok) return await res.json();
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+};
+export const CrewGate = async () => {
+  await ask({ ready: true });
+  return {
+    'tool.execute.before': async (input, output) => {
+      const { refused } = await ask({ tool: input.tool, call: input.callID, args: output.args ?? {} });
+      if (refused) throw new Error(refused);
+    },
+    // A command could answer its own asks with the server's password, so the shell is not given it
+    'shell.env': async (input, output) => {
+      output.env.OPENCODE_SERVER_PASSWORD = '';
+      output.env.OPENCODE_CONFIG = '';
+    },
+  };
+};
+`;
     },
 
     async models() {
@@ -155,6 +195,10 @@ export function v1(request: OpenCodeHost['request'], directory: string): OpenCod
             })),
         ),
       );
+    },
+
+    async tools() {
+      return z.array(z.string()).parse(await json('/experimental/tool/ids'));
     },
 
     async plugins() {
@@ -217,8 +261,12 @@ export function v1(request: OpenCodeHost['request'], directory: string): OpenCod
         throw new Error(`OpenCode gave up on the model: ${current.message ?? 'retrying'}`);
       }
       if (current && current.type !== 'idle') return undefined;
-      // Message ids rise with time, so the turn's replies are the assistant ones after the last message before it
-      const replies = (await read(id, 50, signal)).filter(({ info }) => info.role === 'assistant' && info.id > before);
+      // Message ids rise with time, so the turn's replies are the assistant ones after the last message before it, and
+      // a long turn is read further back until that message is reached
+      let messages = await read(id, 50, signal);
+      for (let limit = 200; messages.length >= limit / 4 && messages[0].info.id > before; limit *= 4)
+        messages = await read(id, limit, signal);
+      const replies = messages.filter(({ info }) => info.role === 'assistant' && info.id > before);
       const last = replies.at(-1);
       const tokens = { input: 0, output: 0 };
       for (const { info } of replies) {
@@ -293,31 +341,43 @@ export function v1(request: OpenCodeHost['request'], directory: string): OpenCod
       });
     },
 
+    async remove(id) {
+      await request(session(id) + at, { method: 'DELETE' });
+    },
+
     async probe(model) {
       const id = z.object({ id: z.string() }).parse(await json('/session', { body: {} })).id;
-      const ref = openCodeModelRef(model);
-      const reply = z
-        .object({
-          info: z.object({
-            error: z
-              .object({
-                data: z.looseObject({ statusCode: z.number().optional() }),
-              })
-              .optional(),
-          }),
-          parts,
-        })
-        .parse(
-          await json(`${session(id)}/message`, {
-            body: {
-              agent: 'crew',
-              model: { providerID: ref.provider, modelID: ref.model },
-              parts: [{ type: 'text', text: 'Reply with just the word PONG.' }],
-            },
-          }),
-        );
-      if (reply.info.error?.data.statusCode === 429) return 'rate';
-      return reply.info.error || !textOf(reply.parts).trim() ? 'failed' : 'ok';
+      try {
+        return await pong(id, model);
+      } finally {
+        await this.remove(id).catch(() => undefined);
+      }
     },
   };
+
+  async function pong(id: string, model: string) {
+    const ref = openCodeModelRef(model);
+    const reply = z
+      .object({
+        info: z.object({
+          error: z
+            .object({
+              data: z.looseObject({ statusCode: z.number().optional() }),
+            })
+            .optional(),
+        }),
+        parts,
+      })
+      .parse(
+        await json(`${session(id)}/message`, {
+          body: {
+            agent: 'crew',
+            model: { providerID: ref.provider, modelID: ref.model },
+            parts: [{ type: 'text', text: 'Reply with just the word PONG.' }],
+          },
+        }),
+      );
+    if (reply.info.error?.data.statusCode === 429) return 'rate';
+    return reply.info.error || !textOf(reply.parts).trim() ? 'failed' : 'ok';
+  }
 }

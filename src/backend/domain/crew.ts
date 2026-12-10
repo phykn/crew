@@ -7,7 +7,7 @@ import { MEMBERS, type Names, baseKey } from '../../shared';
 export const KEPT = ['interpreter', 'conductor'];
 
 // Server names the app gives its own in-process tools
-const RESERVED = ['crew', 'crew_result', 'app'];
+const RESERVED = ['crew', 'crew_result', 'crew_shell', 'app'];
 
 // Each kind of tool a definition can ask for, and the Claude Code tools it opens
 const TOOL_KINDS = {

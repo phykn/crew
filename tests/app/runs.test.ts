@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { NOT_HIRED } from '../../src/backend/domain/records';
+import { expect, test, vi } from 'vitest';
+import { NOT_HIRED, skipped } from '../../src/backend/domain/records';
 import { openChat, reply } from '../support';
 
 test('a model change starts a fresh Claude session that is handed the conversation', async () => {
@@ -33,4 +33,36 @@ test('the busy feed says when the first run starts and the last one ends, so the
   );
   await chat.send(s.id, '안녕');
   expect(busy).toEqual([true, false]);
+});
+
+test('an OpenCode session gone from OpenCode is started afresh at once, handed what came before', async () => {
+  const { store, chat, p, s } = openChat();
+  vi.spyOn(chat.localAgent, 'models').mockResolvedValue({
+    ok: true,
+    models: [{ id: 'mock/m', provider: 'mock', name: 'M', vision: false }],
+    binary: '/bin/opencode',
+    plugins: [],
+  });
+  await chat.connections.useOpenCode('mock/m');
+  const member = store.readMember(p.id, 'researcher');
+  const agentSession = store.openAgentSession(s.id, member.id, 'opencode');
+  store.writeAgentId(agentSession.id, 'opencode', 'ses_gone', 'mock/m');
+  const starts: { resume?: string | null; prompt: string }[] = [];
+  vi.spyOn(chat.localAgent, 'start').mockImplementation((input) => ({
+    sessionRef: null,
+    model: input.model,
+    say: () => false,
+    stop: async () => {},
+    run: async (prompt) => {
+      starts.push({ resume: input.resume, prompt });
+      return input.resume
+        ? { ...skipped('failed', 'gone'), lost: true }
+        : { ...skipped('done'), sessionRef: 'ses_new', text: 'ok' };
+    },
+  }));
+  const out = await chat.runs.run(member, s.id, null, 'Go.');
+  expect(out.text).toBe('ok');
+  expect(starts.map((start) => start.resume ?? null)).toEqual(['ses_gone', null]);
+  expect(starts[1].prompt).toContain('[Handoff]');
+  expect(store.openAgentSession(s.id, member.id, 'opencode')).toMatchObject({ sessionRef: 'ses_new', model: 'mock/m' });
 });

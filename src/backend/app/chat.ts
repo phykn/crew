@@ -136,6 +136,7 @@ export class Chat {
       tasks.map((t) => t.id),
     );
     this.runs.live(sessionId)?.stop();
+    void this.localAgent.forget(this.store.projectOf(sessionId).path, this.store.listAgentRefs(sessionId, 'opencode'));
     this.store.deleteSession(sessionId);
     this.emit('changed', { topic: 'sessions' });
   }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Ask, OpenCodeApi, Turn } from './api';
-import { openCodeModelRef, pluginName, sortModels } from './api';
+import { openCodeModelRef, toolPrefix, pluginName, sortModels } from './api';
 import type { OpenCodeHost } from './host';
 
 const list = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item) });
@@ -30,7 +30,7 @@ const asked = z.object({
   source: z
     .looseObject({
       messageID: z.string().optional(),
-      callID: z.string().optional(),
+      id: z.string().optional(),
     })
     .optional(),
 });
@@ -43,7 +43,7 @@ const toAsk = (p: z.infer<typeof asked>): Ask => ({
   action: p.action,
   resources: p.resources,
   metadata: p.metadata,
-  call: p.source?.messageID && p.source.callID ? { message: p.source.messageID, id: p.source.callID } : undefined,
+  call: p.source?.messageID && p.source.id ? { message: p.source.messageID, id: p.source.id } : undefined,
 });
 const textOf = (parts: z.infer<typeof content>) =>
   parts
@@ -52,9 +52,13 @@ const textOf = (parts: z.infer<typeof content>) =>
     .join('');
 
 // OpenCode 2's /api routes, which need the folder named on each call and the server's password
+// OpenCode 2's own tools that ask before they run (write and its worktree removal ask as edit); its shell is left out
+// for crew's own, since it runs a command it reads as only changing folder unasked, and a member's skills are in its prompt
+const ASKING = ['read', 'glob', 'grep', 'edit', 'webfetch', 'websearch'];
+
 export function v2(request: OpenCodeHost['request'], directory: string): OpenCodeApi {
   const at = 'location[directory]=' + encodeURIComponent(directory);
-  const json = async (route: string, options?: { body?: object; signal?: AbortSignal }) => {
+  const json = async (route: string, options?: { body?: object; signal?: AbortSignal; method?: 'PATCH' }) => {
     const res = await request(route + (route.includes('?') ? '&' : '?') + at, options);
     return res.status === 204 ? undefined : res.json();
   };
@@ -65,15 +69,12 @@ export function v2(request: OpenCodeHost['request'], directory: string): OpenCod
     health: '/api/session/active',
     events: '/api/event',
 
-    config(prompt, servers, guarded) {
-      // The last matching rule wins, so the run's own servers, which guard their own calls, come after the ask
+    config(prompt, servers, run) {
+      // A tool OpenCode 2 adds may never ask, so only the tools known to ask are offered, and each session adds its
+      // servers' tools; a denied tool is not offered at all
       const permissions = [
-        { action: '*', resource: '*', effect: 'ask' },
-        ...guarded.map((name) => ({
-          action: `${name.replace(/[^a-zA-Z0-9_-]/g, '_')}_*`,
-          resource: '*',
-          effect: 'allow',
-        })),
+        { action: '*', resource: '*', effect: 'deny' },
+        ...(run ? ASKING.map((action) => ({ action, resource: '*', effect: 'ask' })) : []),
       ];
       return {
         agents: { crew: { mode: 'primary', system: prompt, permissions } },
@@ -134,20 +135,24 @@ export function v2(request: OpenCodeHost['request'], directory: string): OpenCod
       }
     },
 
-    async openSession(chosen, resume, fork) {
+    async openSession(chosen, resume, fork, servers = []) {
       const id = z.object({ data: z.object({ id: z.string() }) });
-      if (resume && fork) return id.parse(await json(`${session(resume)}/fork`, { body: {} })).data.id;
-      if (resume) return id.parse(await json(session(resume))).data.id;
-      const ref = openCodeModelRef(chosen);
-      return id.parse(
-        await json('/api/session', {
-          body: {
-            location: { directory },
-            agent: 'crew',
-            model: { providerID: ref.provider, id: ref.model },
-          },
-        }),
-      ).data.id;
+      const permissions = servers.map((server) => ({
+        action: toolPrefix(server) + '*',
+        resource: '*',
+        effect: 'ask',
+      }));
+      if (!resume) {
+        const ref = openCodeModelRef(chosen);
+        const body = { location: { directory }, agent: 'crew', model: { providerID: ref.provider, id: ref.model } };
+        return id.parse(await json('/api/session', { body: { ...body, permissions } })).data.id;
+      }
+      const opened = fork
+        ? id.parse(await json(`${session(resume)}/fork`, { body: {} })).data.id
+        : id.parse(await json(session(resume))).data.id;
+      // The servers may have changed since the session was made
+      await json(session(opened), { body: { permissions }, method: 'PATCH' });
+      return opened;
     },
 
     async lastMessage(id) {
@@ -170,16 +175,25 @@ export function v2(request: OpenCodeHost['request'], directory: string): OpenCod
         .object({ data: z.record(z.string(), z.unknown()) })
         .parse(await json('/api/session/active', { signal }));
       if (id in active.data) return undefined;
-      const reply = await last(id, signal);
-      const fresh = reply && reply.id > before ? reply : undefined;
+      // Newest first, so the turn's replies are the ones after the last message before it, and a long turn is read
+      // further back until that message is reached
+      const page = async (limit: number) =>
+        list(message).parse(await json(`${session(id)}/message?type=assistant&limit=${limit}`, { signal })).data;
+      let messages = await page(50);
+      for (let limit = 200; messages.length >= limit / 4 && messages.at(-1)!.id > before; limit *= 4)
+        messages = await page(limit);
+      const replies = messages.filter((reply) => reply.id > before);
+      const fresh = replies[0];
+      const tokens = { input: 0, output: 0 };
+      for (const reply of replies) {
+        tokens.input += reply.tokens?.input ?? 0;
+        tokens.output += reply.tokens?.output ?? 0;
+      }
       return {
         done: !!fresh?.time.completed,
         text: fresh ? textOf(fresh.content) : '',
         error: fresh?.error ? JSON.stringify(fresh.error).slice(0, 500) : undefined,
-        tokens: {
-          input: fresh?.tokens?.input ?? 0,
-          output: fresh?.tokens?.output ?? 0,
-        },
+        tokens,
       };
     },
 
@@ -218,9 +232,31 @@ export function v2(request: OpenCodeHost['request'], directory: string): OpenCod
       await json(`${session(ask.session)}/permission/${encodeURIComponent(ask.id)}/reply`, { body });
     },
 
+    // An ask names only what the call reaches, such as an edit's files; the call holds what it does
     async input(ask) {
-      const input = ask.metadata.input;
-      return input && typeof input === 'object' ? (input as Record<string, unknown>) : ask.metadata;
+      if (!ask.call) return {};
+      const call = z.object({
+        data: z.object({
+          content: z.array(
+            z.looseObject({ type: z.string(), id: z.string().optional(), state: z.looseObject({}).optional() }),
+          ),
+        }),
+      });
+      const { content } = call.parse(
+        await json(`${session(ask.session)}/message/${encodeURIComponent(ask.call.message)}`),
+      ).data;
+      const input = (
+        content.find((part) => part.type === 'tool' && part.id === ask.call!.id)?.state as { input?: unknown }
+      )?.input;
+      return input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+    },
+
+    // An "always" the user gave in their own OpenCode is kept for the project and outranks the crew agent's asks
+    async saved() {
+      const rows = list(z.looseObject({ action: z.string(), resource: z.string() })).parse(
+        await json('/api/permission/saved'),
+      );
+      return rows.data.map(({ action, resource }) => `${action} ${resource}`);
     },
 
     async abort(id) {
@@ -230,24 +266,32 @@ export function v2(request: OpenCodeHost['request'], directory: string): OpenCod
       });
     },
 
+    async remove(id) {
+      await request(`${session(id)}?${at}`, { method: 'DELETE' });
+    },
+
     async probe(chosen) {
       const id = await this.openSession(chosen);
-      const before = await this.lastMessage(id);
-      await this.prompt(id, chosen, 'Reply with just the word PONG.', []);
-      const signal = AbortSignal.timeout(170_000);
-      for (let idle = 0; idle < 20; ) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        signal.throwIfAborted();
-        const turn = await this.turn(id, before, signal);
-        if (!turn) continue;
-        if (!turn.done) {
-          idle++;
-          continue;
+      try {
+        const before = await this.lastMessage(id);
+        await this.prompt(id, chosen, 'Reply with just the word PONG.', []);
+        const signal = AbortSignal.timeout(170_000);
+        for (let idle = 0; idle < 20; ) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          signal.throwIfAborted();
+          const turn = await this.turn(id, before, signal);
+          if (!turn) continue;
+          if (!turn.done) {
+            idle++;
+            continue;
+          }
+          if (turn.error?.includes('429')) return 'rate';
+          return turn.error || !turn.text.trim() ? 'failed' : 'ok';
         }
-        if (turn.error?.includes('429')) return 'rate';
-        return turn.error || !turn.text.trim() ? 'failed' : 'ok';
+        return 'failed';
+      } finally {
+        await this.remove(id).catch(() => undefined);
       }
-      return 'failed';
     },
   };
 }

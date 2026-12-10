@@ -150,7 +150,7 @@ export const KO = {
   'connect.opencodePathAuto': '비워 두면 자동으로 찾습니다',
   'connect.opencodePathBad': 'OpenCode 실행 파일의 전체 경로를 입력하세요.',
   'connect.opencodePreparing': '모델 목록을 읽는 중입니다. 처음 한 번은 OpenCode 준비에 몇 분 걸립니다.',
-  'connect.opencodeVersion': '이 OpenCode는 {version} 버전입니다. crew는 OpenCode 1이나 2에서 동작합니다.',
+  'connect.opencodeVersion': '이 OpenCode는 {version} 버전입니다. crew는 OpenCode 1.18, 1.19, 2.2에서 동작합니다.',
   'connect.opencodeExe':
     'opencode.exe 파일을 직접 고르세요. npm이 만든 .cmd 파일은 실행할 수 없고, .exe는 npm의 node_modules 안 opencode-windows-x64 패키지에 있습니다.',
   'connect.opencodeNoModel': 'OpenCode에서 도구 호출을 지원하는 모델을 찾지 못했습니다.',

@@ -90,7 +90,7 @@ export class Runs {
     taskId: number | null,
     given: string | ((resumes: boolean) => string),
     opts: RunOptions,
-  ) {
+  ): Promise<RunOutput> {
     const { store, crew, members } = this.chat;
     // The member may have changed while it waited in its lane
     member = store.readMemberById(member.id);
@@ -141,6 +141,11 @@ export class Runs {
     });
     // A member let go mid-run leaves once this run, its last, has ended
     if (!this.busy(member.id) && store.readMemberById(member.id).leaving) members.leave(member.id);
+    if (out.lost && resume) {
+      store.finishRun(runId, out);
+      store.loseAgentSession(agentSession.id, engine);
+      return this.execute(member, sessionId, taskId, given, opts);
+    }
     if (out.sessionRef) store.writeAgentId(agentSession.id, engine, out.sessionRef, model);
     // Only a run that answered surely read its context
     if (out.sessionRef && out.status === 'done') this.contexts.set(contextKey, context);

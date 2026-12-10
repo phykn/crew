@@ -153,7 +153,7 @@ export const EN: Record<Key, string> = {
   'connect.opencodePathAuto': 'Found automatically when left empty',
   'connect.opencodePathBad': 'Enter the full path to the OpenCode program.',
   'connect.opencodePreparing': 'Reading the models. The first time, OpenCode takes a few minutes to get ready.',
-  'connect.opencodeVersion': 'This OpenCode is version {version}. crew works with OpenCode 1 or 2.',
+  'connect.opencodeVersion': 'This OpenCode is version {version}. crew works with OpenCode 1.18, 1.19, or 2.2.',
   'connect.opencodeExe':
     "Choose opencode.exe itself. A .cmd file from npm cannot be started; the .exe is in the opencode-windows-x64 package under npm's node_modules.",
   'connect.opencodeNoModel': 'OpenCode could not find a model with tool support.',

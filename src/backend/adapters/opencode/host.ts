@@ -52,8 +52,14 @@ export function openCodeCandidates(platform = process.platform, env = process.en
   ];
 }
 
-export function findOpenCode(configured: string | null, candidates = openCodeCandidates()) {
-  return (configured ? [configured] : candidates).find((file) => {
+// Only the versions checked against the guard are taken: an older 1 kept permissions in a fixed set of keys, and a
+// later one may change what asks
+export const supportedOpenCode = (version: string) => /^1\.1[89]\.|^2\.2\./.test(version);
+
+// The first program crew supports, else the first there is, whose version the refusal names; a file the user named is
+// the only one looked at
+export async function findOpenCode(configured: string | null, candidates = openCodeCandidates()) {
+  const found = (configured ? [configured] : candidates).filter((file) => {
     try {
       accessSync(file, constants.X_OK);
       return statSync(file).isFile();
@@ -61,22 +67,33 @@ export function findOpenCode(configured: string | null, candidates = openCodeCan
       return false;
     }
   });
+  for (const binary of found) {
+    const version = await openCodeVersion(binary);
+    if (supportedOpenCode(version)) return { binary, version };
+  }
+  return found[0] ? { binary: found[0], version: await openCodeVersion(found[0]) } : undefined;
 }
 
 const versions = new Map<string, Promise<string>>();
 
-// The version a program reports, such as 1.18.33, or '' for one that cannot say
+// The version a program reports, such as 1.18.33, or '' for one that cannot say; an update in place is read again
 export function openCodeVersion(binary: string) {
-  let version = versions.get(binary);
+  const { mtimeMs, size } = statSync(binary);
+  const key = `${binary}\0${mtimeMs}\0${size}`;
+  let version = versions.get(key);
   if (!version) {
     version = promisify(execFile)(binary, ['--version'], {
       timeout: 30_000,
       windowsHide: true,
     }).then(
       ({ stdout }) => stdout.trim().replace(/^opencode\s+v?/i, ''),
-      () => '',
+      () => {
+        // A program that failed to answer once may answer the next time
+        versions.delete(key);
+        return '';
+      },
     );
-    versions.set(binary, version);
+    versions.set(key, version);
   }
   return version;
 }
@@ -96,8 +113,7 @@ const hosts = new Set<ChildProcess>();
 process.once('exit', () => hosts.forEach((proc) => proc.kill()));
 const preparing = new Map<string, Promise<void>>();
 
-// A first start installs a package and stops answering for minutes, begun again if cut short, so it runs once,
-// alone, to its end; `health` is a route that answers once the server is free
+// A first start installs a package and stops answering for minutes, begun again if cut short, so it runs alone to its end
 export async function prepareOpenCode(binary: string, health: string, state: string, signal: AbortSignal) {
   const ready = path.join(state, 'opencode-ready');
   const mark = `${binary}\n${await openCodeVersion(binary)}`;
@@ -159,6 +175,9 @@ export async function startOpenCode(binary: string, dir: string, config: string,
       OPENCODE_CONFIG: config,
       // A project's own config would merge over the crew agent's, guard included, and a cloned repository may carry one
       OPENCODE_DISABLE_PROJECT_CONFIG: '1',
+      // OpenCode 2 reads this name first
+      OPENCODE_CONFIG_PROJECT_DISABLE: '1',
+      OPENCODE_SERVER_USERNAME: 'opencode',
       OPENCODE_SERVER_PASSWORD: password,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -177,7 +196,13 @@ export async function startOpenCode(binary: string, dir: string, config: string,
     }),
   );
   const close = async () => {
-    proc.kill();
+    // Windows ends only the one process, leaving the commands OpenCode started running
+    if (process.platform === 'win32' && proc.pid)
+      spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on(
+        'error',
+        () => {},
+      );
+    else proc.kill();
     const deadline = setTimeout(() => proc.kill('SIGKILL'), 1500);
     deadline.unref();
     try {
@@ -203,9 +228,12 @@ export async function startOpenCode(binary: string, dir: string, config: string,
     });
     lines.close();
     proc.stdout.resume();
-    const request = async (route: string, options?: { body?: object; signal?: AbortSignal }) => {
+    const request = async (
+      route: string,
+      options?: { body?: object; signal?: AbortSignal; method?: 'DELETE' | 'PATCH' },
+    ) => {
       const res = await fetch(origin + route, {
-        method: options?.body ? 'POST' : 'GET',
+        method: options?.method ?? (options?.body ? 'POST' : 'GET'),
         body: options?.body && JSON.stringify(options.body),
         headers: { authorization, 'content-type': 'application/json' },
         signal: options?.signal ?? signal,

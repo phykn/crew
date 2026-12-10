@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Store } from './adapters/sqlite/store';
 import { wire } from './wire';
 import { loadCrew, loadUserKit } from './adapters/files/crew';
+import { loginEnv, withLoginEnv } from './adapters/files/env';
 import { loadSdk } from './adapters/claude/agent';
 import { scriptSdk } from './adapters/claude/script';
 import { createHandlers, registerHandlers } from './adapters/electron/ipc';
@@ -20,6 +21,8 @@ export function start(dbFile: string, crewDir: string, script: string | undefine
     if (win?.isMinimized()) win.restore();
     win?.focus();
   });
+  if (app.isPackaged && process.platform !== 'win32')
+    withLoginEnv(process.env, loginEnv(process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh')));
   registerImageScheme();
   app.whenReady().then(() => {
     if (process.platform === 'win32') showNotifications();

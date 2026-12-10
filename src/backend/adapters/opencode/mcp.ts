@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -14,10 +15,18 @@ import type { Server as OpenCodeServer } from './api';
 
 // Where a run hands in its structured answer; the crew folder may not name a server this
 export const RESULT_TOOLS = 'crew_result';
+// The shell for a version without the gate plugin, whose own shell runs a command it reads as only changing folder unasked
+export const SHELL_TOOLS = 'crew_shell';
 
-// The app's in-process servers are served to OpenCode here, each call through the guard; a command or URL server
-// goes to OpenCode as it is, whose own ask brings each call to the guard
-export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: (value: unknown) => void) {
+// Only the app's in-process servers are served here, since OpenCode's own ask brings a command or URL server's calls to the guard
+export async function serveMcp(
+  input: AgentInput,
+  signal: AbortSignal,
+  submit: (value: unknown) => void,
+  gate: (body: unknown) => Promise<object>,
+  shell: boolean,
+) {
+  const gateToken = randomUUID();
   const routes = new Map<
     string,
     {
@@ -28,6 +37,17 @@ export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: 
   >();
   const clients: Client[] = [];
   const server = createServer((req, res) => {
+    if (req.url === '/gate' && req.method === 'POST' && req.headers.authorization === `Bearer ${gateToken}`) {
+      void (async () => {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await gate(JSON.parse(body))));
+      })().catch(() => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+      return;
+    }
     const route = routes.get(req.url ?? '');
     if (!route || req.headers.authorization !== `Bearer ${route.token}`) {
       res.writeHead(404).end();
@@ -113,9 +133,10 @@ export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: 
       };
       guarded.push(name);
     };
-    if (input.schema && submit) add(RESULT_TOOLS, () => resultTools(input.schema!, signal, submit));
+    if (input.schema) add(RESULT_TOOLS, () => resultTools(input.schema!, signal, submit));
+    if (shell) add(SHELL_TOOLS, () => shellTools(input, signal));
     for (const [name, value] of Object.entries(input.mcpServers ?? {})) {
-      if (name === RESULT_TOOLS) throw new Error(`Reserved MCP server name: ${name}`);
+      if (name === RESULT_TOOLS || name === SHELL_TOOLS) throw new Error(`Reserved MCP server name: ${name}`);
       const config = value as McpServerConfig;
       if (config.type === 'sdk') {
         const client = new Client({ name: 'crew', version: '1' });
@@ -138,7 +159,7 @@ export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: 
         };
       }
     }
-    return { servers, guarded, close };
+    return { servers, guarded, gate: { url: `${origin}/gate`, token: gateToken }, close };
   } catch (error) {
     await close();
     throw error;
@@ -189,4 +210,65 @@ function resultTools(schema: Record<string, unknown>, signal: AbortSignal, submi
     },
   );
   return server;
+}
+
+function shellTools(input: AgentInput, signal: AbortSignal) {
+  const server = new McpServer({ name: SHELL_TOOLS, version: '1' });
+  server.registerTool(
+    'run',
+    {
+      description:
+        'Run a shell command in the project folder and return its output. Each command starts in the project folder, so name paths rather than changing folder.',
+      inputSchema: {
+        command: z.string(),
+        timeout: z.number().optional().describe('Milliseconds to wait, at most 600000; 120000 if not given'),
+      },
+    },
+    async ({ command, timeout }) => {
+      signal.throwIfAborted();
+      const decision = await input.canUseTool('Bash', { command });
+      signal.throwIfAborted();
+      if (decision.behavior === 'deny')
+        return { isError: true, content: [{ type: 'text' as const, text: decision.message }] };
+      const out = await runShell(
+        String(decision.updatedInput.command ?? command),
+        input.cwd,
+        Math.min(timeout ?? 120_000, 600_000),
+        signal,
+      );
+      return { isError: out.code !== 0, content: [{ type: 'text' as const, text: out.text }] };
+    },
+  );
+  return server;
+}
+
+// The output's end is kept, where a failure says what went wrong
+async function runShell(command: string, cwd: string, timeout: number, signal: AbortSignal) {
+  const proc = spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let text = '';
+  const keep = (chunk: Buffer) => {
+    text = (text + chunk.toString()).slice(-30_000);
+  };
+  proc.stdout.on('data', keep);
+  proc.stderr.on('data', keep);
+  // The whole group goes, so a command's own children do not outlive it
+  const kill = () => {
+    try {
+      process.kill(-proc.pid!, 'SIGKILL');
+    } catch {
+      // Already gone
+    }
+  };
+  const timer = setTimeout(kill, timeout);
+  signal.addEventListener('abort', kill, { once: true });
+  const code = await new Promise<number>((resolve) => {
+    proc.once('error', (error) => {
+      keep(Buffer.from(String(error)));
+      resolve(1);
+    });
+    proc.once('close', (status) => resolve(status ?? 1));
+  });
+  clearTimeout(timer);
+  signal.removeEventListener('abort', kill);
+  return { code, text: text || `(no output, exit code ${code})` };
 }

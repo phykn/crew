@@ -1,6 +1,6 @@
 import type { Image } from '../../../shared';
 import type { OpenCodeModel } from '../../domain/providers';
-import type { OpenCodeHost } from './host';
+import { type OpenCodeHost, supportedOpenCode } from './host';
 import { v1 } from './v1';
 import { v2 } from './v2';
 
@@ -22,6 +22,9 @@ export type Ask = {
 
 export type Event = { kind: 'text'; session: string; delta: string } | { kind: 'idle'; session: string } | Ask;
 
+// What a run adds to the config: the app's own servers, which guard their calls themselves, and the gate plugin's file
+export type Run = { guarded: string[]; plugin?: string };
+
 export type Turn = {
   done: boolean;
   text: string;
@@ -34,14 +37,19 @@ export interface OpenCodeApi {
   // A route that answers once the server is free
   health: string;
   events: string;
-  // The run's own config: crew's agent, asked about every tool but the in-process servers it already guards
-  config(prompt: string, servers: Record<string, Server>, guarded: string[]): object;
+  // The crew agent's config: for a run every tool asks, and for a catalog read none is offered
+  config(prompt: string, servers: Record<string, Server>, run?: Run): object;
+  // The source of a plugin that posts each call to the gate just before it runs, for a version that loads one
+  plugin?(url: string, token: string): string;
   models(): Promise<OpenCodeModel[]>;
   // The plugins the user's config loads, which run inside OpenCode where the guard cannot see
   plugins(): Promise<string[]>;
+  // OpenCode's own tools, its custom ones among them but no server's, for a version with the gate plugin
+  tools?(): Promise<string[]>;
   // Waits for the named servers, and says every server the folder has
   connectTools(names: string[], signal: AbortSignal): Promise<string[]>;
-  openSession(model: string, resume?: string | null, fork?: boolean): Promise<string>;
+  // `servers` are those whose tools the session may ask about
+  openSession(model: string, resume?: string | null, fork?: boolean, servers?: string[]): Promise<string>;
   lastMessage(session: string): Promise<string>;
   prompt(session: string, model: string, text: string, images: Image[]): Promise<void>;
   // undefined while the turn runs; a retry past its limit throws
@@ -49,18 +57,24 @@ export interface OpenCodeApi {
   // Reads one event of the feed; it keeps what it needs between events
   reader(): (data: unknown) => Event | undefined;
   pending(): Promise<Ask[]>;
+  // Permissions the user saved for the folder in their own OpenCode, which would answer before the guard is asked
+  saved?(): Promise<string[]>;
   answer(ask: Ask, allow: boolean, message?: string): Promise<void>;
   input(ask: Ask): Promise<Record<string, unknown>>;
   abort(session: string): Promise<void>;
+  // Takes a session crew is done with out of the user's own OpenCode history
+  remove(session: string): Promise<void>;
   probe(model: string): Promise<'ok' | 'rate' | 'failed'>;
 }
 
 // v2 has no Windows build, and both name their versions from 1 and 2
 export function openCodeApi(version: string, request: OpenCodeHost['request'], directory: string) {
-  if (version.startsWith('1.')) return v1(request, directory);
-  if (version.startsWith('2.')) return v2(request, directory);
+  if (supportedOpenCode(version)) return version.startsWith('1.') ? v1(request, directory) : v2(request, directory);
   return null;
 }
+
+// OpenCode names an MCP tool after its server and the tool, with anything else in the server's name an underscore
+export const toolPrefix = (server: string) => server.replace(/[^a-zA-Z0-9_-]/g, '_') + '_';
 
 export function openCodeModelRef(model: string) {
   const slash = model.indexOf('/');
