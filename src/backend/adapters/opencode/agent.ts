@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { Image } from '../../../shared';
 import type { AgentInput, AgentRun, LocalAgent, ToolGate } from '../../app/ports';
 import { skipped, type RunOutput } from '../../domain/records';
-import { type Ask, type Event, type OpenCodeApi, openCodeApi, toolPrefix } from './api';
+import { type Ask, type Event, type OpenCodeApi, openCodeShape, toolPrefix } from './api';
 import { loadUserKit } from '../files/crew';
 import { openCodeCatalog, removeSessions } from './check';
 import {
@@ -174,6 +174,8 @@ class OpenCodeRun implements AgentRun {
   private readonly queue: { text: string; images: Image[] }[] = [];
   private api?: OpenCodeApi;
   private host?: OpenCodeHost;
+  private bridge?: Awaited<ReturnType<typeof serveMcp>>;
+  private dir?: string;
   private closed = false;
   private structured: unknown;
   private vision = false;
@@ -194,83 +196,10 @@ class OpenCodeRun implements AgentRun {
 
   async run(prompt: string, images: Image[] = []): Promise<RunOutput> {
     const signal = this.controller.signal;
-    let dir: string | undefined;
-    let bridge: Awaited<ReturnType<typeof serveMcp>> | undefined;
     const out = skipped('done');
     this.queue.unshift({ text: prompt, images });
     try {
-      signal.throwIfAborted();
-      const found = await findOpenCode(this.binary);
-      if (!found) throw new Error(`OpenCode not found${this.binary ? ` at ${this.binary}` : ''}`);
-      const { binary, version } = found;
-      // The config and the warm-up need only the version's shape, before any server runs
-      const shape = openCodeApi(version, async () => new Response(), this.input.cwd);
-      if (!shape) throw new Error(`OpenCode ${version || '?'} is not supported`);
-      dir = await mkdtemp(path.join(tmpdir(), 'crew-opencode-'));
-      let loaded = () => {};
-      const ready = new Promise<void>((resolve) => (loaded = resolve));
-      bridge = await serveMcp(
-        this.input,
-        signal,
-        (value) => {
-          this.structured = value;
-        },
-        (body) => this.gate(body, loaded),
-        !shape.plugin,
-      );
-      let plugin: string | undefined;
-      if (shape.plugin) {
-        plugin = path.join(dir, 'crew-gate.js');
-        await writeFile(plugin, shape.plugin(bridge.gate.url, bridge.gate.token), { mode: 0o600 });
-      }
-      const file = path.join(dir, 'opencode.json');
-      const config = shape.config(systemOf(this.input), bridge.servers, { guarded: bridge.guarded, plugin });
-      await writeFile(file, JSON.stringify(config), { mode: 0o600 });
-      this.guarded = bridge.guarded;
-      // OpenCode would merge the user's server of the same name into the app's own, and the calls would go astray
-      const clash = Object.keys(loadUserKit().servers).filter((name) => bridge!.guarded.includes(name));
-      if (clash.length)
-        throw new Error(
-          `Your OpenCode config has an MCP server named ${clash.join(', ')}, a name crew uses for its own tools; rename it in OpenCode`,
-        );
-      this.held = Object.keys(bridge.servers);
-      await prepareOpenCode(binary, shape.health, this.state, signal);
-      this.host = await startOpenCode(binary, this.input.cwd, file, signal);
-      const api = openCodeApi(version, this.host.request, this.input.cwd)!;
-      this.api = api;
-      const model = (await api.models()).find(({ id }) => id === this.model);
-      if (!model) throw new Error(`OpenCode model unavailable: ${this.model}`);
-      this.vision = model.vision;
-      const names = Object.keys(bridge.servers);
-      const wait = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
-      this.servers = await api.connectTools(names, wait).catch((error) => {
-        throw toolWaitError(wait, names) ?? error;
-      });
-      this.own = (await api.tools?.()) ?? [];
-      // The shell is left to the gate, so no turn starts before it is known to stand
-      if (plugin) {
-        await Promise.race([
-          ready,
-          delay(60_000, undefined, { signal }).then(() => {
-            throw new Error('OpenCode did not load the crew guard plugin');
-          }),
-        ]);
-      }
-      const saved = (await api.saved?.()) ?? [];
-      if (saved.length) {
-        throw new Error(
-          `OpenCode has "always allow" answers saved for this project (${saved.join(', ')}), which would pass the crew guard; remove them in OpenCode first`,
-        );
-      }
-      this.sessionRef = await api
-        .openSession(this.model, this.input.resume, this.input.fork, this.held)
-        .catch((error) => {
-          // The user may have deleted it in OpenCode, or it was made by another version
-          if (this.input.resume && error instanceof OpenCodeRequestError && [400, 404].includes(error.status))
-            out.lost = true;
-          throw error;
-        });
-      out.sessionRef = this.sessionRef;
+      await this.open(signal, out);
       while (this.queue.length) {
         await this.send(this.queue.shift()!, out);
         this.input.onReply?.(out.text, this.queue.length > 0);
@@ -291,10 +220,86 @@ class OpenCodeRun implements AgentRun {
       // A guard card answered after the run is over must not let its tool call go ahead
       this.controller.abort();
       await this.host?.close();
-      await bridge?.close();
-      if (dir) await clearDir(dir);
+      await this.bridge?.close();
+      if (this.dir) await clearDir(this.dir);
     }
     return out;
+  }
+
+  // Starts the user's OpenCode behind the guard, with the crew's tools connected, and opens the session
+  private async open(signal: AbortSignal, out: RunOutput) {
+    signal.throwIfAborted();
+    const found = await findOpenCode(this.binary);
+    if (!found) throw new Error(`OpenCode not found${this.binary ? ` at ${this.binary}` : ''}`);
+    const { binary, version } = found;
+    const shape = openCodeShape(version);
+    if (!shape) throw new Error(`OpenCode ${version || '?'} is not supported`);
+    const dir = await mkdtemp(path.join(tmpdir(), 'crew-opencode-'));
+    this.dir = dir;
+    let loaded = () => {};
+    const ready = new Promise<void>((resolve) => (loaded = resolve));
+    const bridge = await serveMcp(
+      this.input,
+      signal,
+      (value) => {
+        this.structured = value;
+      },
+      (body) => this.gate(body, loaded),
+      !shape.plugin,
+    );
+    this.bridge = bridge;
+    let plugin: string | undefined;
+    if (shape.plugin) {
+      plugin = path.join(dir, 'crew-gate.js');
+      await writeFile(plugin, shape.plugin(bridge.gate.url, bridge.gate.token), { mode: 0o600 });
+    }
+    const file = path.join(dir, 'opencode.json');
+    const config = shape.config(systemOf(this.input), bridge.servers, { guarded: bridge.guarded, plugin });
+    await writeFile(file, JSON.stringify(config), { mode: 0o600 });
+    this.guarded = bridge.guarded;
+    // OpenCode would merge the user's server of the same name into the app's own, and the calls would go astray
+    const clash = Object.keys(loadUserKit().servers).filter((name) => bridge.guarded.includes(name));
+    if (clash.length)
+      throw new Error(
+        `Your OpenCode config has an MCP server named ${clash.join(', ')}, a name crew uses for its own tools; rename it in OpenCode`,
+      );
+    this.held = Object.keys(bridge.servers);
+    await prepareOpenCode(binary, shape.health, this.state, signal);
+    this.host = await startOpenCode(binary, this.input.cwd, file, signal);
+    const api = shape.connect(this.host.request, this.input.cwd);
+    this.api = api;
+    const model = (await api.models()).find(({ id }) => id === this.model);
+    if (!model) throw new Error(`OpenCode model unavailable: ${this.model}`);
+    this.vision = model.vision;
+    const wait = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+    this.servers = await api.connectTools(this.held, wait).catch((error) => {
+      throw toolWaitError(wait, this.held) ?? error;
+    });
+    this.own = (await api.tools?.()) ?? [];
+    // The shell is left to the gate, so no turn starts before it is known to stand
+    if (plugin) {
+      await Promise.race([
+        ready,
+        delay(60_000, undefined, { signal }).then(() => {
+          throw new Error('OpenCode did not load the crew guard plugin');
+        }),
+      ]);
+    }
+    const saved = (await api.saved?.()) ?? [];
+    if (saved.length) {
+      throw new Error(
+        `OpenCode has "always allow" answers saved for this project (${saved.join(', ')}), which would pass the crew guard; remove them in OpenCode first`,
+      );
+    }
+    this.sessionRef = await api
+      .openSession(this.model, this.input.resume, this.input.fork, this.held)
+      .catch((error) => {
+        // The user may have deleted it in OpenCode, or it was made by another version
+        if (this.input.resume && error instanceof OpenCodeRequestError && [400, 404].includes(error.status))
+          out.lost = true;
+        throw error;
+      });
+    out.sessionRef = this.sessionRef;
   }
 
   private async send(next: { text: string; images: Image[] }, out: RunOutput) {

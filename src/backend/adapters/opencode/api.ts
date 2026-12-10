@@ -32,15 +32,20 @@ export type Turn = {
   tokens: { input: number; output: number };
 };
 
-// What crew needs from an OpenCode server, said the same way for each version's own routes
-export interface OpenCodeApi {
+// What a version needs said before its server runs, and how to reach that server once it does
+export interface OpenCodeShape {
   // A route that answers once the server is free
   health: string;
-  events: string;
-  // The crew agent's config: for a run every tool asks, and for a catalog read none is offered
+  // The crew agent's config: for a run every tool asks, and otherwise none is offered
   config(prompt: string, servers: Record<string, Server>, run?: Run): object;
   // The source of a plugin that posts each call to the gate just before it runs, for a version that loads one
   plugin?(url: string, token: string): string;
+  connect(request: OpenCodeHost['request'], directory: string): OpenCodeApi;
+}
+
+// What crew needs from an OpenCode server, said the same way for each version's own routes
+export interface OpenCodeApi {
+  events: string;
   models(): Promise<OpenCodeModel[]>;
   // The plugins the user's config loads, which run inside OpenCode where the guard cannot see
   plugins(): Promise<string[]>;
@@ -67,10 +72,9 @@ export interface OpenCodeApi {
   probe(model: string): Promise<'ok' | 'rate' | 'failed'>;
 }
 
-// v2 has no Windows build, and both name their versions from 1 and 2
-export function openCodeApi(version: string, request: OpenCodeHost['request'], directory: string) {
-  if (supportedOpenCode(version)) return version.startsWith('1.') ? v1(request, directory) : v2(request, directory);
-  return null;
+export function openCodeShape(version: string) {
+  if (!supportedOpenCode(version)) return null;
+  return version.startsWith('1.') ? v1 : v2;
 }
 
 // OpenCode names an MCP tool after its server and the tool, with anything else in the server's name an underscore
