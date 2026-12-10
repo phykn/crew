@@ -32,8 +32,9 @@ const SIDES = [Math.PI / 4, -Math.PI / 4, (-3 * Math.PI) / 4, (3 * Math.PI) / 4]
 // Someone who sits down stays a while, in ms: at least the first, up to the two together
 const SIT_FOR = [25000, 20000];
 
-// Everyone in the camp, kept by team: where they stand, where they walk, and what shows over their head
-export function createWalkers() {
+// Everyone in the camp, kept by team: where they stand, where they walk, and what shows over their head; `clock` is the
+// time `tick` is given, so a wait set on arrival and one counted in a tick never come from two different clocks
+export function createWalkers(clock = () => performance.now()) {
   const people = new Map();
   let before = null,
     shown = null,
@@ -102,7 +103,7 @@ export function createWalkers() {
   }
 
   function speak(p, text, kind) {
-    if (p) p.bubble = { text, kind, until: performance.now() + 3000 };
+    if (p) p.bubble = { text, kind, until: clock() + 3000 };
   }
 
   // Walk up to the other person, say it, and stay there: a worker then casts on that spot
@@ -216,7 +217,7 @@ export function createWalkers() {
       path: [],
       facing: 1,
       state: null,
-      nextIdle: performance.now() + Math.random() * 6000,
+      nextIdle: clock() + Math.random() * 6000,
     };
     people.set(key, p);
     // Anyone arriving walks in from out of sight, briskly so work never waits on them
@@ -230,7 +231,7 @@ export function createWalkers() {
         door: door.gap,
         fast: true,
         entering: true,
-        waitUntil: performance.now() + delay,
+        waitUntil: clock() + delay,
       });
     p.facing = faceFire(p);
     return p;
@@ -249,7 +250,7 @@ export function createWalkers() {
     applyStaff(staff) {
       // The window has no crew until a project loads; that empty list is not the crew the page found
       if (before === null && !staff.length) return;
-      const now = performance.now();
+      const now = clock();
       const here = (team) => staff.some((s) => s.team === team);
       // A temp whose mission ended, or someone let go, walks out instead of vanishing
       for (const [team, p] of people) if (!p.leaving && !here(team)) leave(team, p);

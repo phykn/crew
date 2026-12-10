@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
+import { tmpdir } from 'node:os';
+import { GitVersions } from '../../../src/backend/adapters/git/versions';
 import { handback, openChat, reply, type Turn, words } from '../../support';
 
 const git = (dir: string, ...args: string[]) =>
@@ -99,3 +101,23 @@ test('outside a git repository the task runs as before and offers no diff', asyn
   const made = store.listEvents(s.id).find((e) => words(e).startsWith('코드 작성: 코드 작성 완료'))!;
   expect(JSON.parse(made.detail!).version).toBeUndefined();
 });
+
+test(
+  'says the commit a repository stands at, and none for a folder outside git or with no commit yet',
+  { timeout: 60_000 },
+  async () => {
+    const dir = fs.mkdtempSync(path.join(tmpdir(), 'crew-head-'));
+    try {
+      const versions = new GitVersions();
+      expect(await versions.head(dir)).toBeNull();
+      git(dir, 'init', '-q');
+      expect(await versions.head(dir)).toBeNull();
+      fs.writeFileSync(path.join(dir, 'a.txt'), 'a');
+      git(dir, 'add', '.');
+      git(dir, '-c', 'commit.gpgsign=false', 'commit', '-qm', 'a');
+      expect(await versions.head(dir)).toBe(git(dir, 'rev-parse', 'HEAD'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
