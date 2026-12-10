@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { expect, test, vi } from 'vitest';
 import { openCodeApi, openCodeModelRef } from '../../../src/backend/adapters/opencode/api';
 
@@ -111,7 +112,7 @@ test('a run asks about every tool and refuses the ones that would act past the c
     read: { '*': 'ask', 'mcp:*': 'deny' },
     bash: 'allow',
   });
-  expect(run.plugin).toEqual(['file:///t/crew-gate.js']);
+  expect(run.plugin).toEqual([pathToFileURL('/t/crew-gate.js').href]);
   expect(run.experimental).toEqual({ continue_loop_on_deny: true });
   expect(run.mcp.app.timeout).toBeGreaterThan(60 * 60 * 1000);
   expect(run.mcp.notes.timeout).toBeUndefined();

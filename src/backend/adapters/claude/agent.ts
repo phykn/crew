@@ -187,7 +187,7 @@ class ClaudeRun implements AgentRun {
           // No tool is pre-allowed and the mode asks, so every call that is not read-only reaches the guard
           canUseTool: input.canUseTool as CanUseTool,
           permissionMode: 'default',
-          mcpServers: runnable(input.mcpServers as Record<string, McpServerConfig>),
+          mcpServers: runnable(input.mcpServers as Record<string, McpServerConfig> | undefined),
           mcpServersDelivery: 'initialize',
           // The project's own CLAUDE.md and settings apply; the user's personal ones do not leak into the crew
           settingSources: ['project'],
@@ -266,8 +266,8 @@ export async function loadSdk(): Promise<Sdk> {
 }
 
 // Claude Code on Windows starts a server's command without a shell, which cannot run npx and other .cmd shims
-function runnable(servers: Record<string, McpServerConfig>) {
-  if (process.platform !== 'win32') return servers;
+export function runnable(servers: Record<string, McpServerConfig> | undefined, platform = process.platform) {
+  if (!servers || platform !== 'win32') return servers;
   return Object.fromEntries(
     Object.entries(servers).map(([name, server]) => {
       if (!('command' in server) || /\.(exe|com)$/i.test(server.command)) return [name, server];

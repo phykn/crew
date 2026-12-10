@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { ClaudeAgent, envWith, Inbox, type Sdk } from '../../../src/backend/adapters/claude/agent';
+import { ClaudeAgent, envWith, Inbox, runnable, type Sdk } from '../../../src/backend/adapters/claude/agent';
 
 test('a closed inbox refuses a line, so 통역 is told it in a new run instead of losing it', () => {
   const inbox = new Inbox();
@@ -58,4 +58,19 @@ test("the API's check asks Anthropic whether the key is right", async () => {
   });
   expect((fetched[0][1].headers as Record<string, string>)['x-api-key']).toBe('sk-ant-wrong');
   vi.unstubAllGlobals();
+});
+
+test('starts a .cmd shim through cmd on Windows, and a run with no servers on any platform', () => {
+  const servers = {
+    a: { command: 'npx', args: ['x'] },
+    b: { command: 'C:\\s.exe' },
+    c: { type: 'http' as const, url: 'u' },
+  };
+  expect(runnable(servers, 'win32')).toEqual({
+    a: { command: 'cmd', args: ['/c', 'npx', 'x'] },
+    b: { command: 'C:\\s.exe' },
+    c: { type: 'http', url: 'u' },
+  });
+  expect(runnable(servers, 'darwin')).toBe(servers);
+  expect(runnable(undefined, 'win32')).toBeUndefined();
 });
