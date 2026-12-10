@@ -57,8 +57,20 @@ const VENV_PIP =
   /(?:[\w.-]*[\\/])?\.?venv[\\/](?:Scripts|bin)[\\/](?:python[\d.]*(?:\.exe)?\s+-m\s+pip|pip[\d.]*(?:\.exe)?)\s+install\b/gi;
 const SILENT = ['/dev/null', 'nul', '$null'];
 const EDITS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
-// A path the shell builds, such as ~/x or $HOME/x, which cannot be resolved here
-const BUILT = /^[~$%`]/;
+// A path the shell builds, such as ~/x, $HOME/x, or a/%X%/b, which cannot be resolved here
+const BUILT = /^~|[$%`]/;
+// Windows drops a trailing dot or space from a name and reads CREW~1 as a short name and a:b as a hidden stream, so
+// such a path reaches a file other than the one it names
+const ALIASED = /[. ]$|^[^.]+~\d+(\.[^.]*)?$|:/;
+// Programs that run the command text they are given, which is read for writes in turn
+const NESTED: Record<string, string[]> = {
+  bash: ['-c'],
+  sh: ['-c'],
+  zsh: ['-c'],
+  cmd: ['/c', '/k'],
+  powershell: ['-c', '-command'],
+  pwsh: ['-c', '-command'],
+};
 
 // The files a shell command or an edit tool says it writes, before they are resolved
 function namedWrites(tool: string, input: Record<string, unknown>) {
@@ -121,11 +133,8 @@ function checkShell(policy: Policy, cmd: string): Verdict {
     if (pattern.test(cmd)) return { kind: 'deny', reason };
   }
   for (const target of shellWrites(cmd)) {
-    // A path the shell builds cannot be resolved here, so only a member who may write the project can use one
-    if (BUILT.test(target)) {
-      if (checker) return { kind: 'deny', reason: `write the path out instead of ${target}` };
-      continue;
-    }
+    // A path the shell builds cannot be resolved here, so it could reach the app's record from any role
+    if (BUILT.test(target)) return { kind: 'deny', reason: `write the path out instead of ${target}` };
     const verdict = checkWrite(policy, resolveTarget(target, policy.project));
     if (verdict.kind !== 'allow') return verdict;
   }
@@ -133,6 +142,15 @@ function checkShell(policy: Policy, cmd: string): Verdict {
 }
 
 function checkWrite(policy: Policy, file: string): Verdict {
+  const { root } = path.parse(file);
+  if (
+    file
+      .slice(root.length)
+      .split(/[\\/]/)
+      .some((name) => name !== '.' && name !== '..' && ALIASED.test(name))
+  ) {
+    return { kind: 'deny', reason: `write ${file} without a trailing dot or space, a ~ short name, or a colon` };
+  }
   if (policy.protected.some((p) => insideWrite(policy, file, p))) {
     return { kind: 'deny', reason: `${file} keeps the app's record and crew working; only the user changes it` };
   }
@@ -167,6 +185,18 @@ export function writeTargets(cmd: string): string[] {
     const name = words[0].toLowerCase().replace(/\.exe$/, '');
     const args = words.slice(1);
     const plain = args.filter((w) => !w.startsWith('-'));
+    // cmd's own options start with a slash, which a Unix path does too, so only short ones are taken for options
+    const files = plain.filter((w) => !/^\/[a-z0-9]{1,4}(:\S*)?$/i.test(w));
+    const nested = NESTED[name]?.find((flag) => args.some((w) => w.toLowerCase() === flag));
+    if (nested) {
+      const at = args.findIndex((w) => w.toLowerCase() === nested);
+      targets.push(...writeTargets(args.slice(at + 1).join(' ')));
+    }
+    // PowerShell names its output file in an option on many commands
+    for (const option of ['-filepath', '-outfile', '-destinationpath']) {
+      const value = readOption(args, [option]);
+      if (value) targets.push(value);
+    }
     if (name === 'tee') targets.push(...plain);
     else if (name === 'sed' && args.some((w) => /^-[a-zA-Z]*i\S*$|^--in-place/.test(w))) {
       const scripts = args.flatMap((w, n) => (['-e', '-f'].includes(w) ? [args[n + 1]] : []));
@@ -178,11 +208,23 @@ export function writeTargets(cmd: string): string[] {
     } else if (['copy-item', 'move-item'].includes(name)) {
       targets.push(readOption(args, ['-destination']) ?? plain[1] ?? '');
       if (name === 'move-item') targets.push(readOption(args, ['-path', '-literalpath']) ?? plain[0] ?? '');
-    } else if (['new-item', 'ni', 'out-file', 'set-content', 'add-content'].includes(name)) {
+    } else if (['new-item', 'ni', 'out-file', 'set-content', 'sc', 'add-content', 'ac', 'tee-object'].includes(name)) {
       targets.push(readOption(args, ['-path', '-filepath', '-literalpath']) ?? plain[0] ?? '');
+    } else if (['clear-content', 'clc', 'remove-item', 'ri'].includes(name)) {
+      targets.push(readOption(args, ['-path', '-literalpath']) ?? plain[0] ?? '');
+    } else if (['rm', 'del', 'erase', 'rmdir', 'rd', 'md', 'unlink'].includes(name)) {
+      targets.push(...files);
+    } else if (['ren', 'rename', 'rni', 'rename-item'].includes(name)) {
+      // The new name is a name in the source's own folder
+      const from = readOption(args, ['-path', '-literalpath']) ?? files[0];
+      const to = readOption(args, ['-newname']) ?? files[from === files[0] ? 1 : 0];
+      if (from) targets.push(from);
+      if (from && to) targets.push(path.join(path.dirname(from), to));
+    } else if (['xcopy', 'robocopy'].includes(name) && files.length > 1) {
+      targets.push(files[1]);
     }
   }
-  return targets.filter(Boolean);
+  return [...new Set(targets.filter(Boolean))];
 }
 
 function splitShell(cmd: string) {

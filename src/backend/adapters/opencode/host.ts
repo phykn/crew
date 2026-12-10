@@ -110,7 +110,7 @@ export async function prepareOpenCode(binary: string, state: string, signal: Abo
   const ready = path.join(state, 'config-1', '.crew-ready');
   // Each OpenCode version pins its own package, so another version installs again
   const version = await openCodeVersion(binary);
-  if (!/^1\./.test(version)) throw new Error(`crew runs on OpenCode 1, not ${version || 'an unknown version'}`);
+  if (!version.startsWith('1.')) throw new Error(`crew runs on OpenCode 1, not ${version || 'an unknown version'}`);
   if (unprepared.has(state) || (existsSync(ready) && readFileSync(ready, 'utf8') === version)) return;
   let job = preparing.get(state);
   if (!job) {
@@ -272,7 +272,7 @@ export function listeningOn(line: string) {
 
 // A Windows program cannot start without these, and the env above replaces the whole environment
 // Behind a company proxy neither the install nor a hosted provider is reached without these
-function networkEnv() {
+export function networkEnv() {
   const keep = [
     'HTTP_PROXY',
     'HTTPS_PROXY',
@@ -285,7 +285,7 @@ function networkEnv() {
   return Object.fromEntries(keep.flatMap((key) => (process.env[key] ? [[key, process.env[key]]] : [])));
 }
 
-function windowsEnv() {
+export function windowsEnv() {
   if (process.platform !== 'win32') return {};
   const keep = ['SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'APPDATA', 'LOCALAPPDATA'];
   return Object.fromEntries(keep.flatMap((key) => (process.env[key] ? [[key, process.env[key]]] : [])));

@@ -68,7 +68,7 @@ export async function openCodeCatalog(
   const binary = findOpenCode(configured);
   if (!binary) return { ok: false, error: { code: 'connect.opencodeMissing' } };
   const version = await openCodeVersion(binary);
-  if (!/^1\./.test(version)) return { ok: false, error: { code: 'connect.opencodeVersion', version: version || '?' } };
+  if (!version.startsWith('1.')) return { ok: false, error: { code: 'connect.opencodeVersion', version: version || '?' } };
 
   const dir = await mkdtemp(path.join(tmpdir(), 'crew-opencode-'));
   let host: OpenCodeHost | undefined;

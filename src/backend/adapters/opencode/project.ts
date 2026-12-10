@@ -1,16 +1,77 @@
-import { exec } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { z } from 'zod';
 import type { AgentInput } from '../../app/ports';
 import { DiskFiles } from '../files/files';
+import { networkEnv, windowsEnv } from './host';
 
 export const PROJECT_TOOLS = 'crew_project';
 const fileLimit = 128 * 1024;
 const disk = new DiskFiles();
+const WINDOWS = process.platform === 'win32';
+
+// PowerShell on Windows, whose quoting the guard reads as it reads sh's; cmd's would hide writes from it
+function runShell(command: string, cwd: string, signal: AbortSignal) {
+  const [file, args] = WINDOWS
+    ? [
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          // Korean Windows prints in its own code page otherwise, which reads back garbled
+          `[Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8; ${command}`,
+        ],
+      ]
+    : ['/bin/sh', ['-c', command]];
+  return new Promise<string>((resolve, reject) => {
+    const proc = spawn(file, args, {
+      cwd,
+      env: { ...getDefaultEnvironment(), ...windowsEnv(), ...networkEnv(), PYTHONUTF8: '1' },
+      // Its own process group, so a stop ends what the command started too
+      detached: !WINDOWS,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const out: Buffer[] = [];
+    let size = 0;
+    const take = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= fileLimit) out.push(chunk);
+      else end(new Error(`Output passed ${fileLimit} bytes`));
+    };
+    proc.stdout.on('data', take);
+    proc.stderr.on('data', take);
+    const end = (error?: Error) => {
+      if (proc.exitCode === null && proc.signalCode === null && proc.pid) {
+        // Killing the shell alone leaves the programs it started running and holding its output open
+        if (WINDOWS) execFile('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {});
+        else {
+          try {
+            process.kill(-proc.pid, 'SIGKILL');
+          } catch {
+            // Already gone
+          }
+        }
+      }
+      if (error) reject(error);
+    };
+    const timer = setTimeout(() => end(new Error('Command timed out after 120 seconds')), 120_000);
+    const abort = () => end(signal.reason instanceof Error ? signal.reason : new Error('Stopped'));
+    signal.addEventListener('abort', abort, { once: true });
+    proc.once('error', reject);
+    proc.once('close', (code) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+      const text = Buffer.concat(out).toString('utf8').trimEnd();
+      if (code === 0) resolve(text || 'Command completed.');
+      else reject(new Error(`Command failed (exit ${code})${text ? `\n${text}` : ''}`));
+    });
+  });
+}
 
 export function projectTools(input: AgentInput, signal: AbortSignal, submit?: (value: unknown) => void) {
   const server = new McpServer({ name: PROJECT_TOOLS, version: '1' });
@@ -83,20 +144,12 @@ export function projectTools(input: AgentInput, signal: AbortSignal, submit?: (v
   server.registerTool(
     'shell',
     {
-      description: 'Run a shell command from the project directory.',
+      description: WINDOWS
+        ? 'Run a PowerShell command from the project directory.'
+        : 'Run a shell command (sh) from the project directory.',
       inputSchema: { command: z.string().min(1) },
     },
-    (args) =>
-      call('Bash', args, async ({ command }) => {
-        const { stdout, stderr } = await promisify(exec)(String(command), {
-          cwd: input.cwd,
-          env: getDefaultEnvironment(),
-          signal,
-          timeout: 120_000,
-          maxBuffer: fileLimit,
-        });
-        return [stdout, stderr].filter(Boolean).join('\n') || 'Command completed.';
-      }),
+    (args) => call('Bash', args, ({ command }) => runShell(String(command), input.cwd, signal)),
   );
   if (input.schema && submit) {
     server.registerTool(

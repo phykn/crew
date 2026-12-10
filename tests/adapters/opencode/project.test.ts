@@ -70,3 +70,39 @@ test('OpenCode project tools wait for the crew lock and honor the approval card'
     rmSync(path.dirname(db), { recursive: true, force: true });
   }
 });
+
+test('a shell command that fails says so, and a stop ends what the command started too', async () => {
+  const { project } = openChat();
+  const controller = new AbortController();
+  const server = projectTools(
+    {
+      cwd: project,
+      model: 'local',
+      system: '',
+      canUseTool: async (_tool, input) => ({ behavior: 'allow', updatedInput: input }),
+    },
+    controller.signal,
+  );
+  const client = new Client({ name: 'test', version: '1' });
+  const [upstream, downstream] = InMemoryTransport.createLinkedPair();
+  await server.connect(downstream);
+  await client.connect(upstream);
+  const shell = (command: string) => client.callTool({ name: 'shell', arguments: { command } });
+  expect(await shell('echo nope && exit 3')).toMatchObject({
+    isError: true,
+    content: [{ text: expect.stringMatching(/exit 3[\s\S]*nope/) }],
+  });
+  // A child that would write after the stop, were it left running
+  const late = path.join(project, 'late.txt');
+  const started = Date.now();
+  const running = shell(
+    process.platform === 'win32'
+      ? `Start-Process -NoNewWindow powershell '-c','Start-Sleep 2; Set-Content late.txt x'; Start-Sleep 30`
+      : '(sleep 2; echo x > late.txt) & sleep 30',
+  );
+  setTimeout(() => controller.abort(new Error('Stopped')), 300);
+  expect((await running).isError).toBe(true);
+  expect(Date.now() - started).toBeLessThan(5000);
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  expect(existsSync(late)).toBe(false);
+}, 15_000);
