@@ -149,10 +149,11 @@ export const EN: Record<Key, string> = {
   'connect.opencodeMissing':
     'Could not find the OpenCode program. Install OpenWork or OpenCode, or enter its path below.',
   'connect.opencodePath': 'OpenCode program path',
+  'connect.opencodePlugins': 'Plugins from your OpenCode config run too, outside the crew guard: {names}',
   'connect.opencodePathAuto': 'Found automatically when left empty',
   'connect.opencodePathBad': 'Enter the full path to the OpenCode program.',
   'connect.opencodePreparing': 'Reading the models. The first time, OpenCode takes a few minutes to get ready.',
-  'connect.opencodeVersion': 'This OpenCode is version {version}. crew needs OpenCode 1.',
+  'connect.opencodeVersion': 'This OpenCode is version {version}. crew works with OpenCode 1 or 2.',
   'connect.opencodeExe':
     "Choose opencode.exe itself. A .cmd file from npm cannot be started; the .exe is in the opencode-windows-x64 package under npm's node_modules.",
   'connect.opencodeNoModel': 'OpenCode could not find a model with tool support.',

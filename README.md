@@ -39,7 +39,7 @@ The hooks bump the version on each commit.
 npm start
 ```
 
-Install OpenWork or [OpenCode](https://opencode.ai) 1.x; crew finds its program on its own, or takes the path you enter in **Connect → OpenCode**. It uses the providers and logins you set up in OpenCode or OpenWork. There, select a tool-capable model and choose **Use this**. The list shows the provider and image support. Local models appear first. Selecting a hosted model sends its prompts and attachments to its provider. Skills and MCP servers you set up in OpenCode or OpenWork show in each member's permissions, off until you turn them on; crew reads them when it starts. The first time, OpenCode takes a few minutes to get ready.
+crew runs on the [OpenCode](https://opencode.ai) you already use, 1.x or 2.x (2.x is not on Windows), with your own config: its providers, logins, skills, MCP servers, and plugins. crew finds the program on its own, or takes the path you enter in **Connect → OpenCode**; with no OpenCode installed, it uses the OpenCode 1 it carries. There, select a tool-capable model and choose **Use this**. The list shows the provider and image support. Local models appear first. Selecting a hosted model sends its prompts and attachments to its provider. Every tool call OpenCode makes for a member, its own tools and your MCP servers alike, goes through crew's guard first. Skills and MCP servers you set up in OpenCode or OpenWork show in each member's permissions, off until you turn them on. A project's own OpenCode config is not read. The first time, OpenCode may take a few minutes to get ready.
 
 ## Build
 

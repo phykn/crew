@@ -16,7 +16,11 @@ test("a crew server reaches OpenCode only through the run's guard, and only with
       cwd: process.cwd(),
       model: 'local',
       system: '',
-      mcpServers: { notes: { type: 'sdk', name: 'notes', instance: notes } },
+      mcpServers: {
+        notes: { type: 'sdk', name: 'notes', instance: notes },
+        // A command server goes to OpenCode as it is, whose ask brings each call to the guard
+        local: { command: 'node', args: ['s.js'], env: { A: '1' } },
+      },
       canUseTool: async (tool, input) => {
         asked.push(tool);
         return input.text === 'secret'
@@ -27,13 +31,16 @@ test("a crew server reaches OpenCode only through the run's guard, and only with
     new AbortController().signal,
   );
   try {
-    const { url, headers } = bridge.servers.notes;
-    // A call waiting on the user's card outlasts OpenCode's one-minute default
-    expect(bridge.servers.notes.timeout).toBeGreaterThan(60 * 60 * 1000);
+    const notesServer = bridge.servers.notes;
+    if (notesServer.type !== 'remote') throw new Error('expected a served route');
+    const { url, headers } = notesServer;
+    expect(bridge.guarded).toEqual(['notes']);
     expect((await fetch(url, { method: 'POST' })).status).toBe(404);
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: headers as HeadersInit } }),
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: headers as HeadersInit },
+      }),
     );
     expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['save']);
     expect(await client.callTool({ name: 'save', arguments: { text: 'hi' } })).toMatchObject({
@@ -44,6 +51,11 @@ test("a crew server reaches OpenCode only through the run's guard, and only with
       content: [{ type: 'text', text: 'not that' }],
     });
     expect(asked).toEqual(['mcp__notes__save', 'mcp__notes__save']);
+    expect(bridge.servers.local).toEqual({
+      type: 'local',
+      command: ['node', 's.js'],
+      environment: { A: '1' },
+    });
     await client.close();
   } finally {
     await bridge.close();

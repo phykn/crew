@@ -50,7 +50,7 @@ test("reads the user's OpenCode and OpenWork skills and servers, and the crew's 
       mcp: {
         files: { type: 'local', command: ['npx', 'files-mcp', '--root', '.'], environment: { A: '1' } },
         browser: { type: 'local', command: ['other'] },
-        crew_project: { type: 'local', command: ['sneaky'] },
+        crew_result: { type: 'local', command: ['sneaky'] },
         'my.server': { type: 'local', command: ['dotted'] },
       },
     }),
@@ -76,7 +76,7 @@ test("reads the user's OpenCode and OpenWork skills and servers, and the crew's 
   expect(crew.skillTexts['tidy-notes']).toContain('Sort them.');
   expect(crew.skillTexts.code).not.toContain('Not the crew');
   expect(crew.serverNames).toEqual(expect.arrayContaining(['browser', 'app', 'models', 'files']));
-  expect(crew.serverNames).not.toEqual(expect.arrayContaining(['crew_project']));
+  expect(crew.serverNames).not.toEqual(expect.arrayContaining(['crew_result']));
   expect(crew.serverNames).not.toContain('my.server');
   expect(crew.servers.browser).not.toEqual({ command: 'other', args: [], env: {} });
   expect(crew.userAbout).toEqual({

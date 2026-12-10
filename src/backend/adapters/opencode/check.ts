@@ -1,64 +1,17 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { z } from 'zod';
-import type { OpenCodeCatalog, OpenCodeModel } from '../../domain/providers';
+import type { OpenCodeCatalog } from '../../domain/providers';
+import { openCodeApi } from './api';
 import {
+  clearDir,
   findOpenCode,
   type OpenCodeHost,
   OpenCodeRequestError,
   openCodeVersion,
   prepareOpenCode,
-  sharedProviders,
   startOpenCode,
-  clearDir,
 } from './host';
-
-const catalog = z.object({
-  providers: z.array(
-    z.object({
-      id: z.string().min(1),
-      models: z.record(
-        z.string(),
-        z.object({
-          id: z.string().min(1),
-          name: z.string(),
-          status: z.string().optional(),
-          capabilities: z.object({
-            toolcall: z.boolean(),
-            input: z.object({ text: z.boolean(), image: z.boolean() }),
-          }),
-        }),
-      ),
-    }),
-  ),
-});
-
-export const reply = z.object({
-  info: z.object({
-    error: z.object({ name: z.string(), data: z.looseObject({ statusCode: z.number().optional() }) }).optional(),
-    tokens: z.object({ input: z.number(), output: z.number() }).optional(),
-  }),
-  parts: z.array(z.looseObject({ type: z.string(), text: z.string().optional(), synthetic: z.boolean().optional() })),
-});
-
-export async function listModels(request: OpenCodeHost['request'], query = '') {
-  const { providers } = catalog.parse(await (await request('/config/providers' + query)).json());
-  return providers
-    .flatMap(({ id: provider, models }) =>
-      Object.values(models)
-        .filter(
-          ({ status, capabilities }) => status !== 'deprecated' && capabilities.toolcall && capabilities.input.text,
-        )
-        .map(({ id, name, capabilities }) => ({
-          id: `${provider}/${id}`,
-          provider,
-          name,
-          vision: capabilities.input.image,
-        })),
-    )
-    .sort((a, b) => Number(b.provider === 'ollama') - Number(a.provider === 'ollama')) satisfies OpenCodeModel[];
-}
 
 export async function openCodeCatalog(
   state: string,
@@ -72,43 +25,42 @@ export async function openCodeCatalog(
   if (process.platform === 'win32' && !/\.exe$/i.test(binary))
     return { ok: false, error: { code: 'connect.opencodeExe' } };
   const version = await openCodeVersion(binary);
-  if (!version.startsWith('1.'))
-    return { ok: false, error: { code: 'connect.opencodeVersion', version: version || '?' } };
+  // The folder the catalog is read in only names where OpenCode looks; nothing is written there
+  const shape = openCodeApi(version, async () => new Response(), tmpdir());
+  if (!shape)
+    return {
+      ok: false,
+      error: { code: 'connect.opencodeVersion', version: version || '?' },
+    };
 
   const dir = await mkdtemp(path.join(tmpdir(), 'crew-opencode-'));
   let host: OpenCodeHost | undefined;
   try {
     const config = path.join(dir, 'opencode.json');
-    const deny = { tools: { '*': false }, permission: { '*': 'deny' } };
-    await writeFile(config, JSON.stringify({ autoupdate: false, share: 'disabled', ...sharedProviders(), ...deny }));
-    await prepareOpenCode(binary, state, AbortSignal.timeout(20 * 60_000));
+    await writeFile(config, JSON.stringify(shape.config('Answer briefly.', {}, [])));
+    await prepareOpenCode(binary, shape.health, state, AbortSignal.timeout(20 * 60_000));
     // The model list and the probe get their own time, counted once the host is up rather than through a cold start
     const budget = new AbortController();
-    host = await startOpenCode(binary, dir, state, config, budget.signal);
+    host = await startOpenCode(binary, dir, config, budget.signal);
     setTimeout(
       () => budget.abort(new DOMException('OpenCode took too long', 'TimeoutError')),
       probe ? 180_000 : 15_000,
     ).unref();
-    const models = await listModels(host.request);
+    const api = openCodeApi(version, host.request, dir)!;
+    const models = await api.models();
     const model = models.find(({ id }) => id === selected);
-    if (selected && !model) return { ok: false, error: { code: 'connect.opencodeUnavailable', model: selected } };
+    if (selected && !model)
+      return {
+        ok: false,
+        error: { code: 'connect.opencodeUnavailable', model: selected },
+      };
     if (!models.length) return { ok: false, error: { code: 'connect.opencodeNoModel' } };
     if (probe && model) {
-      const { id } = z.object({ id: z.string() }).parse(await (await host.request('/session', { body: {} })).json());
-      const { info, parts } = reply.parse(
-        await (
-          await host.request(`/session/${encodeURIComponent(id)}/message`, {
-            body: {
-              model: openCodeModelRef(model.id),
-              parts: [{ type: 'text', text: 'Reply with just the word PONG.' }],
-            },
-          })
-        ).json(),
-      );
-      if (info.error?.data.statusCode === 429) return { ok: false, error: { code: 'connect.opencodeRateLimit' } };
-      if (info.error || !textOf(parts).trim()) return { ok: false, error: { code: 'connect.opencodeFailed' } };
+      const answer = await api.probe(model.id);
+      if (answer === 'rate') return { ok: false, error: { code: 'connect.opencodeRateLimit' } };
+      if (answer === 'failed') return { ok: false, error: { code: 'connect.opencodeFailed' } };
     }
-    return { ok: true, models, binary };
+    return { ok: true, models, binary, plugins: [...new Set(await api.plugins())] };
   } catch (error) {
     if (probe && error instanceof OpenCodeRequestError && error.status === 429)
       return { ok: false, error: { code: 'connect.opencodeRateLimit' } };
@@ -117,17 +69,4 @@ export async function openCodeCatalog(
     await host?.close();
     await clearDir(dir);
   }
-}
-
-export function textOf(parts: z.infer<typeof reply>['parts']) {
-  return parts
-    .filter((part) => part.type === 'text' && !part.synthetic)
-    .map((part) => part.text ?? '')
-    .join('');
-}
-
-export function openCodeModelRef(model: string) {
-  const slash = model.indexOf('/');
-  if (slash < 1 || slash === model.length - 1) throw new Error(`Invalid OpenCode model: ${model}`);
-  return { providerID: model.slice(0, slash), modelID: model.slice(slash + 1) };
 }

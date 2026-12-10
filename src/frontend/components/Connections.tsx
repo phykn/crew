@@ -121,6 +121,9 @@ function OpenCodeConnection({ active, model, path }: { active: boolean; model: s
                 ? t('connect.opencodeActive', { name: model })
                 : t('connect.opencodeHow')}
       </p>
+      {catalog?.ok && catalog.plugins.length > 0 && (
+        <p className="connection-how">{t('connect.opencodePlugins', { names: catalog.plugins.join(', ') })}</p>
+      )}
       <form className="connection-key" onSubmit={savePath}>
         <Input
           size="md"

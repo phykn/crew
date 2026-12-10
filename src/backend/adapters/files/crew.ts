@@ -121,7 +121,7 @@ function readSkill(text: string) {
 }
 
 // OpenCode fills {env:NAME} from its own environment, which crew does not hand its runs, so crew fills it first
-export function fillEnv<T>(value: T, env: NodeJS.ProcessEnv = process.env): T {
+function fillEnv<T>(value: T, env: NodeJS.ProcessEnv = process.env): T {
   if (typeof value === 'string')
     return value.replace(/\{env:([^}]+)\}/g, (_, name: string) => env[name.trim()] ?? '') as T;
   if (Array.isArray(value)) return value.map((item) => fillEnv(item, env)) as T;

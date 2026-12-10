@@ -1,44 +1,15 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { Image } from '../../../shared';
-import type { AgentInput, AgentRun, LocalAgent } from '../../app/ports';
+import type { AgentInput, AgentRun, LocalAgent, ToolGate } from '../../app/ports';
 import { skipped, type RunOutput } from '../../domain/records';
-import { listModels, openCodeCatalog, openCodeModelRef, reply, textOf } from './check';
-import { findOpenCode, type OpenCodeHost, prepareOpenCode, sharedProviders, startOpenCode, clearDir } from './host';
-import { serveMcp } from './mcp';
-
-const session = z.object({ id: z.string() });
-const status = z.record(
-  z.string(),
-  z.object({ type: z.string(), attempt: z.number().optional(), message: z.string().optional() }),
-);
-const history = z.array(
-  z.object({
-    info: z.looseObject({
-      id: z.string(),
-      role: z.string(),
-      time: z.looseObject({ completed: z.number().optional() }),
-      error: z.unknown().optional(),
-      tokens: z.object({ input: z.number(), output: z.number() }).optional(),
-    }),
-    parts: reply.shape.parts,
-  }),
-);
-const mcpStatus = z.record(z.string(), z.object({ status: z.string(), error: z.string().optional() }));
-const event = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('message.part.updated'),
-    properties: z.object({ part: z.looseObject({ id: z.string(), sessionID: z.string(), type: z.string() }) }),
-  }),
-  z.object({
-    type: z.literal('message.part.delta'),
-    properties: z.object({ sessionID: z.string(), partID: z.string(), field: z.string(), delta: z.string() }),
-  }),
-  z.object({ type: z.literal('session.idle'), properties: z.object({ sessionID: z.string() }) }),
-]);
+import { type Ask, type Event, type OpenCodeApi, openCodeApi } from './api';
+import { openCodeCatalog } from './check';
+import { clearDir, findOpenCode, type OpenCodeHost, openCodeVersion, prepareOpenCode, startOpenCode } from './host';
+import { RESULT_TOOLS, serveMcp } from './mcp';
 
 export class OpenCodeAgent implements LocalAgent {
   constructor(
@@ -66,28 +37,77 @@ export function toolWaitError(signal: AbortSignal, servers: string[]): Error | u
   return new Error(`OpenCode did not connect to the crew tools (${servers.join(', ')}) within 60 seconds`);
 }
 
-// OpenCode names an MCP tool after its server and the tool, with anything else in the server's name made an underscore
-export function runConfig(input: AgentInput, servers: Record<string, object>) {
-  const own = Object.keys(servers).map((name) => `${name.replace(/[^a-zA-Z0-9_-]/g, '_')}_*`);
-  const tools = { '*': false, ...Object.fromEntries(own.map((name) => [name, true])) };
-  const permission = { '*': 'deny', ...Object.fromEntries(own.map((name) => [name, 'allow'])) };
-  return {
-    autoupdate: false,
-    share: 'disabled',
-    ...sharedProviders(),
-    agent: {
-      crew: {
-        mode: 'primary',
-        prompt: `${input.system}\n\nProject folder: ${input.cwd}\nUse the crew_project tools for local files and shell commands.`,
-        tools,
-        permission,
-      },
-    },
-    default_agent: 'crew',
-    mcp: servers,
-    tools,
-    permission,
-  };
+// Asks that only read, or that OpenCode makes on top of a call it already asked about
+const LOOKING = ['read', 'glob', 'grep', 'list', 'codesearch', 'lsp', 'todowrite', 'todoread', 'skill', 'doom_loop'];
+// The crew hands work and questions on through its own tools
+const DELEGATING = ['task', 'subagent', 'question'];
+// Reaching outside the folder is judged by the write or command that does it
+const PLACING = ['external_directory'];
+
+// What one OpenCode ask is, said as the calls the crew's guard knows; null refuses it outright
+export function guardCalls(
+  ask: Pick<Ask, 'action' | 'resources' | 'metadata'>,
+  input: Record<string, unknown>,
+  cwd: string,
+  servers: string[],
+): [string, Record<string, unknown>][] | null {
+  const { action, resources, metadata } = ask;
+  if (LOOKING.includes(action) || PLACING.includes(action)) return [];
+  if (DELEGATING.includes(action)) return null;
+  if (['edit', 'write', 'patch', 'apply_patch', 'multiedit'].includes(action)) {
+    const listed = Array.isArray(metadata.files)
+      ? metadata.files.map((file) => (file as { file?: unknown }).file).filter((file) => typeof file === 'string')
+      : [];
+    const named = [metadata.filepath, input.filePath, input.file_path].filter((file) => typeof file === 'string');
+    const files = [
+      ...new Set(
+        [...listed, ...named, ...(listed.length || named.length ? [] : resources)].map((file) =>
+          path.resolve(cwd, file),
+        ),
+      ),
+    ];
+    // A file it writes whole, or one it makes (a diff from nothing), is a Write; any other change is an Edit
+    const diffs = Array.isArray(metadata.files)
+      ? metadata.files.map((file) => (file as { patch?: unknown }).patch)
+      : [metadata.diff];
+    const made = diffs.length > 0 && diffs.every((diff) => typeof diff === 'string' && diff.includes('@@ -0,0 '));
+    const whole = typeof input.content === 'string' && input.oldString === undefined;
+    const tool = action === 'write' || whole || made ? 'Write' : 'Edit';
+    return files.map((file) => [tool, { file_path: file }]);
+  }
+  if (action === 'bash' || action === 'shell') {
+    return [
+      [
+        'Bash',
+        {
+          command: String(metadata.command ?? input.command ?? resources[0] ?? ''),
+        },
+      ],
+    ];
+  }
+  if (action === 'webfetch') return [['WebFetch', { url: metadata.url ?? input.url ?? resources[0] }]];
+  if (action === 'websearch') return [['WebSearch', { query: input.query ?? resources[0] }]];
+  // OpenCode names an MCP tool after its server and the tool, with anything else in the server's name an underscore
+  const server = servers
+    .filter((name) => action.startsWith(name.replace(/[^a-zA-Z0-9_-]/g, '_') + '_'))
+    .sort((a, b) => b.length - a.length)[0];
+  if (server) return [[`mcp__${server}__${action.slice(server.length + 1)}`, input]];
+  return [[action, input]];
+}
+
+// Every call in an ask must pass; the first refusal says why
+async function judge(calls: [string, Record<string, unknown>][] | null, gate: ToolGate) {
+  if (!calls) return 'Use the crew tools to ask the user or a colleague; this tool is not for the crew.';
+  for (const [tool, input] of calls) {
+    const decision = await gate(tool, input);
+    if (decision.behavior === 'deny') return decision.message;
+  }
+  return null;
+}
+
+function systemOf(input: AgentInput) {
+  const result = input.schema ? `\nWhen you finish the work, call ${RESULT_TOOLS}_submit with the final result.` : '';
+  return `${input.system}\n\nProject folder: ${input.cwd}${result}`;
 }
 
 class OpenCodeRun implements AgentRun {
@@ -95,11 +115,13 @@ class OpenCodeRun implements AgentRun {
   sessionRef: string | null;
   private readonly controller = new AbortController();
   private readonly queue: { text: string; images: Image[] }[] = [];
+  private api?: OpenCodeApi;
   private host?: OpenCodeHost;
-  private at = '';
   private closed = false;
   private structured: unknown;
   private vision = false;
+  private servers: string[] = [];
+  private readonly answered = new Set<string>();
 
   constructor(
     private state: string,
@@ -120,29 +142,34 @@ class OpenCodeRun implements AgentRun {
       signal.throwIfAborted();
       const binary = findOpenCode(this.binary);
       if (!binary) throw new Error(`OpenCode not found${this.binary ? ` at ${this.binary}` : ''}`);
-      const workspace = path.join(this.state, 'workspace');
-      await mkdir(workspace, { recursive: true });
-      this.at = '?' + new URLSearchParams({ directory: workspace });
+      const version = await openCodeVersion(binary);
+      // The config and the warm-up need only the version's shape, before any server runs
+      const shape = openCodeApi(version, async () => new Response(), this.input.cwd);
+      if (!shape) throw new Error(`OpenCode ${version || '?'} is not supported`);
       dir = await mkdtemp(path.join(tmpdir(), 'crew-opencode-'));
       bridge = await serveMcp(this.input, signal, (value) => {
         this.structured = value;
       });
       const file = path.join(dir, 'opencode.json');
-      await writeFile(file, JSON.stringify(runConfig(this.input, bridge.servers)), { mode: 0o600 });
-      await prepareOpenCode(binary, this.state, signal);
-      this.host = await startOpenCode(binary, dir, this.state, file, signal);
-      const model = (await listModels(this.host.request, this.at)).find(({ id }) => id === this.model);
+      await writeFile(file, JSON.stringify(shape.config(systemOf(this.input), bridge.servers, bridge.guarded)), {
+        mode: 0o600,
+      });
+      await prepareOpenCode(binary, shape.health, this.state, signal);
+      this.host = await startOpenCode(binary, this.input.cwd, file, signal);
+      const api = openCodeApi(version, this.host.request, this.input.cwd)!;
+      this.api = api;
+      const model = (await api.models()).find(({ id }) => id === this.model);
       if (!model) throw new Error(`OpenCode model unavailable: ${this.model}`);
       this.vision = model.vision;
-      await this.connectTools(Object.keys(bridge.servers));
-      await this.openSession();
+      const names = Object.keys(bridge.servers);
+      const wait = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+      this.servers = await api.connectTools(names, wait).catch((error) => {
+        throw toolWaitError(wait, names) ?? error;
+      });
+      this.sessionRef = await api.openSession(this.model, this.input.resume, this.input.fork);
       out.sessionRef = this.sessionRef;
-      if (this.input.schema) {
-        this.queue[0].text += '\n\nWhen you finish the work, call crew_project_submit_result with the final result.';
-      }
       while (this.queue.length) {
-        const next = this.queue.shift()!;
-        await this.send(next, out);
+        await this.send(this.queue.shift()!, out);
         this.input.onReply?.(out.text, this.queue.length > 0);
       }
       if (this.structured !== undefined) {
@@ -165,164 +192,106 @@ class OpenCodeRun implements AgentRun {
     return out;
   }
 
-  // The first status read waits for the folder's MCP servers; one still not connected gets one explicit connect
-  private async connectTools(servers: string[]) {
-    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(60_000)]);
-    const { request } = this.host!;
-    const read = async () => mcpStatus.parse(await (await request('/mcp' + this.at, { signal })).json());
-    try {
-      const first = await read();
-      const pending = servers.filter((name) => first[name]?.status !== 'connected');
-      if (!pending.length) return;
-      for (const name of pending) {
-        await request(`/mcp/${encodeURIComponent(name)}/connect${this.at}`, { body: {}, signal });
-      }
-      const status = await read();
-      const missing = pending.find((name) => status[name]?.status !== 'connected');
-      if (missing) {
-        const why = status[missing]?.error ?? status[missing]?.status ?? 'not configured';
-        throw new Error(`OpenCode could not connect to ${missing}: ${why}`);
-      }
-    } catch (error) {
-      throw toolWaitError(signal, servers) ?? error;
-    }
-  }
-
-  private async openSession() {
-    const { request } = this.host!;
-    if (this.input.resume) {
-      const route = `/session/${encodeURIComponent(this.input.resume)}`;
-      const res = this.input.fork
-        ? await request(route + '/fork' + this.at, { body: {} })
-        : await request(route + this.at);
-      this.sessionRef = session.parse(await res.json()).id;
-      return;
-    }
-    this.sessionRef = session.parse(await (await request('/session' + this.at, { body: {} })).json()).id;
-  }
-
   private async send(next: { text: string; images: Image[] }, out: RunOutput) {
     if (next.images.length && !this.vision) throw new Error(`This model does not support images: ${this.model}`);
-    const { request } = this.host!;
-    const route = `/session/${encodeURIComponent(this.sessionRef!)}`;
-    const read = async (limit: number, signal?: AbortSignal) =>
-      history.parse(await (await request(`${route}/message${this.at}&limit=${limit}`, { signal })).json());
-    const before = (await read(1)).at(-1)?.info.id ?? '';
+    const api = this.api!;
+    const session = this.sessionRef!;
+    const before = await api.lastMessage(session);
     const events = new AbortController();
     const signal = AbortSignal.any([events.signal, this.controller.signal]);
     let streamed = false;
-    const streamText = this.follow(await request('/event' + this.at, { signal }), signal, (delta) => {
-      streamed = true;
-      this.input.onText?.(delta);
+    let idle = false;
+    const feed = this.follow(signal, (event) => {
+      if (event.session !== session) return;
+      if (event.kind === 'text') {
+        streamed = true;
+        this.input.onText?.(event.delta);
+      } else if (event.kind === 'idle') {
+        idle = true;
+      } else {
+        void this.decide(event);
+      }
     });
     try {
-      await request(`${route}/prompt_async${this.at}`, {
-        body: {
-          agent: 'crew',
-          model: openCodeModelRef(this.model),
-          parts: [
-            { type: 'text', text: next.text },
-            ...next.images.map((image, n) => ({
-              type: 'file',
-              mime: image.mediaType,
-              filename: `image-${n + 1}`,
-              url: `data:${image.mediaType};base64,${image.data}`,
-            })),
-          ],
-        },
-      });
-      const replies = await this.settle(read, before);
-      const { info, parts } = replies.at(-1)!;
-      if (info.error) throw new Error(`OpenCode reply failed: ${JSON.stringify(info.error).slice(0, 500)}`);
-      out.text = textOf(parts);
+      await api.prompt(session, this.model, next.text, next.images);
+      const turn = await this.settle(session, before);
+      if (turn.error) throw new Error(`OpenCode reply failed: ${turn.error}`);
+      out.text = turn.text;
       out.usage.turns++;
-      for (const { info } of replies) {
-        out.usage.inputTokens += info.tokens?.input ?? 0;
-        out.usage.outputTokens += info.tokens?.output ?? 0;
-      }
+      out.usage.inputTokens += turn.tokens.input;
+      out.usage.outputTokens += turn.tokens.output;
       // The feed runs behind the reply, so its last deltas are let in until the session says it is idle
-      await Promise.race([streamText, delay(2000)]);
+      for (let n = 0; n < 20 && !idle; n++) await delay(100);
       if (!streamed && out.text) this.input.onText?.(out.text);
     } finally {
       events.abort();
-      await streamText;
+      await feed;
+    }
+  }
+
+  // Each ask is answered once, whether it came on the feed or was found waiting
+  private async decide(ask: Ask) {
+    if (this.answered.has(ask.id)) return;
+    this.answered.add(ask.id);
+    const api = this.api!;
+    try {
+      const input = await api.input(ask);
+      const refused = await judge(guardCalls(ask, input, this.input.cwd, this.servers), this.input.canUseTool);
+      if (this.controller.signal.aborted) return;
+      await api.answer(ask, refused === null, refused ?? undefined);
+    } catch (error) {
+      if (this.controller.signal.aborted) return;
+      await api.answer(ask, false, `The crew guard could not check this call: ${String(error)}`).catch(() => {});
     }
   }
 
   // The turn's end is asked for rather than awaited: a request held open or a quiet feed is dropped after five minutes
-  private async settle(
-    read: (limit: number, signal?: AbortSignal) => Promise<z.infer<typeof history>>,
-    before: string,
-  ) {
+  private async settle(session: string, before: string) {
+    const api = this.api!;
     for (let idle = 0; ; ) {
       await delay(500, undefined, { signal: this.controller.signal });
       // OpenCode stops answering while it installs packages, so a read that hangs is asked again
       const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(10_000)]);
-      const ask = async <T>(read: () => Promise<T>) =>
-        read().catch((error) => {
-          if (this.controller.signal.aborted || error?.name !== 'TimeoutError') throw error;
-          return undefined;
-        });
-      const now = await ask(async () =>
-        status.parse(await (await this.host!.request('/session/status' + this.at, { signal })).json()),
-      );
-      if (!now) continue;
-      const current = now[this.sessionRef!];
-      // OpenCode retries a failing provider without end; a run that fails is retried by the crew after a wait
-      if (current?.type === 'retry' && (current.attempt ?? 0) >= 5) {
-        throw new Error(`OpenCode gave up on the model: ${current.message ?? 'retrying'}`);
-      }
-      if (current && current.type !== 'idle') {
+      const turn = await api.turn(session, before, signal).catch((error) => {
+        if (this.controller.signal.aborted || error?.name !== 'TimeoutError') throw error;
+        return undefined;
+      });
+      if (!turn) {
         idle = 0;
+        // An ask the feed dropped is still waiting
+        for (const ask of await api.pending().catch(() => [])) if (ask.session === session) void this.decide(ask);
         continue;
       }
-      const history = await ask(() => read(50, signal));
-      if (!history) continue;
-      // Message ids rise with time, so the turn's replies are the assistant ones after the last message before it
-      const replies = history.filter(({ info }) => info.role === 'assistant' && info.id > before);
-      if (replies.at(-1)?.info.time.completed) return replies;
+      if (turn.done) return turn;
       // A prompt OpenCode turned away leaves the session idle with no reply
       if (++idle >= 20) throw new Error('OpenCode did not start a reply');
     }
   }
 
-  // A feed that drops is opened again; a part counts once it is seen to be text, since reasoning streams the same way
-  private async follow(first: Response, signal: AbortSignal, onText: (delta: string) => void) {
-    const text = new Set<string>();
-    for (let stream: Response | undefined = first; !signal.aborted; stream = undefined) {
+  // A feed that drops is opened again after a breath, until the turn is over
+  private async follow(signal: AbortSignal, on: (event: Event) => void) {
+    const api = this.api!;
+    while (!signal.aborted) {
       try {
-        stream ??= await this.host!.request('/event' + this.at, { signal });
-        if (await this.readText(stream, text, onText)) return;
+        const stream = await this.host!.request(api.events, { signal });
+        const read = api.reader();
+        let pending = '';
+        const decoder = new TextDecoder();
+        for await (const chunk of stream.body!) {
+          pending += decoder.decode(chunk, { stream: true });
+          const lines = pending.split('\n');
+          pending = lines.pop()!;
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const event = read(JSON.parse(line.slice(5)));
+            if (event) on(event);
+          }
+        }
       } catch {
-        // A dropped feed is opened again after a breath, unless the turn is over
+        // Dropped; opened again below
       }
       await delay(500, undefined, { signal }).catch(() => undefined);
     }
-  }
-
-  private async readText(stream: Response, text: Set<string>, onText: (delta: string) => void) {
-    let pending = '';
-    const decoder = new TextDecoder();
-    for await (const chunk of stream.body!) {
-      pending += decoder.decode(chunk, { stream: true });
-      const lines = pending.split('\n');
-      pending = lines.pop()!;
-      for (const line of lines) {
-        if (!line.startsWith('data:')) continue;
-        const parsed = event.safeParse(JSON.parse(line.slice(5)));
-        if (!parsed.success) continue;
-        const { data } = parsed;
-        if (data.type === 'session.idle') {
-          if (data.properties.sessionID === this.sessionRef) return true;
-        } else if (data.type === 'message.part.updated') {
-          const { part } = data.properties;
-          if (part.sessionID === this.sessionRef && part.type === 'text') text.add(part.id);
-        } else if (data.properties.field === 'text' && text.has(data.properties.partID)) {
-          onText(data.properties.delta);
-        }
-      }
-    }
-    return false;
   }
 
   say(text: string, images: Image[] = []) {
@@ -333,13 +302,6 @@ class OpenCodeRun implements AgentRun {
 
   async stop() {
     this.controller.abort();
-    if (this.host && this.sessionRef) {
-      await this.host
-        .request(`/session/${encodeURIComponent(this.sessionRef)}/abort${this.at}`, {
-          body: {},
-          signal: AbortSignal.timeout(1000),
-        })
-        .catch(() => undefined);
-    }
+    if (this.api && this.sessionRef) await this.api.abort(this.sessionRef).catch(() => undefined);
   }
 }

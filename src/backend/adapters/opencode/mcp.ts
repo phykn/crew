@@ -3,16 +3,20 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
 import type { AgentInput, ToolGate } from '../../app/ports';
-import { projectTools, PROJECT_TOOLS } from './project';
+import type { Server as OpenCodeServer } from './api';
 
+// Where a run hands in its structured answer; the crew folder may not name a server this
+export const RESULT_TOOLS = 'crew_result';
+
+// The app's in-process servers are served to OpenCode here, each call through the guard; a command or URL server
+// goes to OpenCode as it is, whose own ask brings each call to the guard
 export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: (value: unknown) => void) {
   const routes = new Map<
     string,
@@ -87,66 +91,61 @@ export async function serveMcp(input: AgentInput, signal: AbortSignal, submit?: 
       });
     });
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const servers: Record<
-      string,
-      { type: 'remote'; url: string; enabled: true; oauth: false; timeout: number; headers: object }
-    > = {};
-    const add = (name: string, create: () => { connect(transport: StreamableHTTPServerTransport): Promise<void> }) => {
+    const servers: Record<string, OpenCodeServer> = {};
+    const guarded: string[] = [];
+    const add = (
+      name: string,
+      create: () => {
+        connect(transport: StreamableHTTPServerTransport): Promise<void>;
+      },
+    ) => {
       const token = randomUUID();
       const route = `/${encodeURIComponent(name)}`;
-      routes.set(route, { token, connect: (transport) => create().connect(transport), sessions: new Map() });
+      routes.set(route, {
+        token,
+        connect: (transport) => create().connect(transport),
+        sessions: new Map(),
+      });
       servers[name] = {
         type: 'remote',
         url: origin + route,
-        enabled: true,
-        oauth: false,
-        // OpenCode gives a tool a minute by default, and a call may wait hours on the user's card
-        timeout: 24 * 60 * 60 * 1000,
         headers: { Authorization: `Bearer ${token}` },
       };
+      guarded.push(name);
     };
-    add(PROJECT_TOOLS, () => projectTools(input, signal, submit));
+    if (input.schema && submit) add(RESULT_TOOLS, () => resultTools(input.schema!, signal, submit));
     for (const [name, value] of Object.entries(input.mcpServers ?? {})) {
-      if (name === PROJECT_TOOLS) throw new Error(`Reserved MCP server name: ${name}`);
-      signal.throwIfAborted();
-      const client = new Client({ name: 'crew', version: '1' });
-      clients.push(client);
-      // A server started through npx may first download itself
-      const connect = { timeout: 30_000, signal };
+      if (name === RESULT_TOOLS) throw new Error(`Reserved MCP server name: ${name}`);
       const config = value as McpServerConfig;
       if (config.type === 'sdk') {
+        const client = new Client({ name: 'crew', version: '1' });
+        clients.push(client);
         const [local, remote] = InMemoryTransport.createLinkedPair();
         await config.instance.connect(remote);
-        await client.connect(local, connect);
+        await client.connect(local, { signal });
+        add(name, () => guardMcp(name, client, input.canUseTool, signal));
+      } else if (config.type === 'http' || config.type === 'sse') {
+        servers[name] = {
+          type: 'remote',
+          url: config.url,
+          headers: config.headers,
+        };
       } else {
-        try {
-          if (config.type === 'http' || config.type === 'sse') {
-            const url = new URL(config.url);
-            const options = { requestInit: { headers: config.headers } };
-            const transport =
-              config.type === 'http'
-                ? new StreamableHTTPClientTransport(url, options)
-                : new SSEClientTransport(url, options);
-            await client.connect(transport, connect);
-          } else {
-            await client.connect(new StdioClientTransport({ ...config, cwd: input.cwd }), connect);
-          }
-        } catch {
-          signal.throwIfAborted();
-          // As on Claude, a server that will not start leaves the run without its tools rather than failing it
-          continue;
-        }
+        servers[name] = {
+          type: 'local',
+          command: [config.command, ...(config.args ?? [])],
+          environment: config.env,
+        };
       }
-      add(name, () => guardMcp(name, client, input.canUseTool, signal, config.timeout));
     }
-    return { servers, close };
+    return { servers, guarded, close };
   } catch (error) {
     await close();
     throw error;
   }
 }
 
-function guardMcp(name: string, client: Client, gate: ToolGate, signal: AbortSignal, timeout?: number) {
+function guardMcp(name: string, client: Client, gate: ToolGate, signal: AbortSignal) {
   const proxy = new Server({ name, version: '1' }, { capabilities: { tools: {} } });
   proxy.setRequestHandler(ListToolsRequestSchema, (request) => client.listTools(request.params, { signal }));
   proxy.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
@@ -154,9 +153,40 @@ function guardMcp(name: string, client: Client, gate: ToolGate, signal: AbortSig
     const decision = await gate(`mcp__${name}__${params.name}`, params.arguments ?? {});
     signal.throwIfAborted();
     if (decision.behavior === 'deny') {
-      return { isError: true, content: [{ type: 'text', text: decision.message }] };
+      return {
+        isError: true,
+        content: [{ type: 'text', text: decision.message }],
+      };
     }
-    return client.callTool({ name: params.name, arguments: decision.updatedInput }, undefined, { signal, timeout });
+    // The app's own tools may wait hours on the user's card
+    return client.callTool({ name: params.name, arguments: decision.updatedInput }, undefined, {
+      signal,
+      timeout: 24 * 60 * 60 * 1000,
+    });
   });
   return proxy;
+}
+
+function resultTools(schema: Record<string, unknown>, signal: AbortSignal, submit: (value: unknown) => void) {
+  const server = new McpServer({ name: RESULT_TOOLS, version: '1' });
+  server.registerTool(
+    'submit',
+    {
+      description: 'Submit the final structured result after completing all work for this turn.',
+      inputSchema: z.fromJSONSchema(schema),
+    },
+    (value) => {
+      signal.throwIfAborted();
+      submit(value);
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: 'Result recorded. Finish with a brief confirmation.',
+          },
+        ],
+      };
+    },
+  );
+  return server;
 }

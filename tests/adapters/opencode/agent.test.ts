@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { runConfig, toolWaitError } from '../../../src/backend/adapters/opencode/agent';
+import { guardCalls, toolWaitError } from '../../../src/backend/adapters/opencode/agent';
 
 test('names the tools that never connected when the wait times out', async () => {
   const timeout = AbortSignal.timeout(20);
@@ -17,16 +17,41 @@ test('leaves a stopped run and other failures alone', () => {
   expect(toolWaitError(idle.signal, ['crew'])).toBeUndefined();
 });
 
-test('hands the model only the crew servers, and denies every other tool', () => {
-  const config = runConfig(
-    { cwd: '/p', model: 'a/b', system: 'S', canUseTool: async () => ({ behavior: 'deny', message: '' }) },
-    {
-      crew_project: {},
-      'my.notes': {},
-    },
-  );
-  const tools = { '*': false, 'crew_project_*': true, 'my_notes_*': true };
-  const permission = { '*': 'deny', 'crew_project_*': 'allow', 'my_notes_*': 'allow' };
-  expect(config).toMatchObject({ tools, permission, default_agent: 'crew', agent: { crew: { tools, permission } } });
-  expect(config.agent.crew.prompt).toContain('Project folder: /p');
+test("says OpenCode's asks as the calls the crew's guard knows, from either version", () => {
+  const ask = (action: string, resources: string[] = [], metadata: Record<string, unknown> = {}) => ({
+    action,
+    resources,
+    metadata,
+  });
+  const at = (a: ReturnType<typeof ask>, input: Record<string, unknown> = {}) =>
+    guardCalls(a, input, '/p', ['notes', 'my.web']);
+  expect(at(ask('read', ['x']))).toEqual([]);
+  expect(at(ask('task'))).toBeNull();
+  // OpenCode 1 names the file in its metadata, 2 in a file list, both relative to the folder
+  expect(
+    at(ask('edit', ['a.txt'], { filepath: '/p/a.txt' }), {
+      filePath: '/p/a.txt',
+      oldString: 'x',
+    }),
+  ).toEqual([['Edit', { file_path: '/p/a.txt' }]]);
+  expect(
+    at(ask('edit', ['b.txt'], { files: [{ file: 'b.txt' }] }), {
+      filePath: 'b.txt',
+      content: 'hi',
+    }),
+  ).toEqual([['Write', { file_path: '/p/b.txt' }]]);
+  // OpenCode 2 says only the diff, which starts from nothing for a new file
+  const patch = (from: string) => ({
+    files: [{ file: 'c.txt', patch: `--- c.txt\n+++ c.txt\n@@ ${from} +1 @@\n+hi` }],
+  });
+  expect(at(ask('edit', ['c.txt'], patch('-0,0')))).toEqual([['Write', { file_path: '/p/c.txt' }]]);
+  expect(at(ask('edit', ['c.txt'], patch('-1')))).toEqual([['Edit', { file_path: '/p/c.txt' }]]);
+  expect(at(ask('bash', ['echo *'], { command: 'echo hi > o.txt' }))).toEqual([
+    ['Bash', { command: 'echo hi > o.txt' }],
+  ]);
+  expect(at(ask('shell', ['echo hi > o.txt']))).toEqual([['Bash', { command: 'echo hi > o.txt' }]]);
+  expect(at(ask('webfetch', [], { url: 'https://a' }))).toEqual([['WebFetch', { url: 'https://a' }]]);
+  expect(at(ask('my_web_get'), { q: 1 })).toEqual([['mcp__my.web__get', { q: 1 }]]);
+  expect(at(ask('notes_save_all'), { t: 'x' })).toEqual([['mcp__notes__save_all', { t: 'x' }]]);
+  expect(at(ask('mystery'), { a: 1 })).toEqual([['mystery', { a: 1 }]]);
 });

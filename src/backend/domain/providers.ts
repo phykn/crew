@@ -8,7 +8,9 @@ export const PROVIDERS = [
 ] as const;
 export type ProviderId = (typeof PROVIDERS)[number]['id'];
 export type OpenCodeModel = { id: string; provider: string; name: string; vision: boolean };
-export type OpenCodeCatalog = { ok: true; models: OpenCodeModel[]; binary: string } | { ok: false; error: Say };
+export type OpenCodeCatalog =
+  | { ok: true; models: OpenCodeModel[]; binary: string; plugins: string[] }
+  | { ok: false; error: Say };
 export type AgentEngine = 'claude' | 'opencode';
 export const DEFAULT_PROVIDER: ProviderId = 'claude-subscription';
 
