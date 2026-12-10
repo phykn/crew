@@ -290,18 +290,23 @@ export function projectWrites(policy: Policy, tool: string, input: Record<string
   return files.map((t) => resolveTarget(t, policy.project)).filter((f) => insideWrite(policy, f, policy.project));
 }
 
+// sh's, then cmd's and PowerShell's
+const LOOKING =
+  'ls cat head tail grep rg wc pwd echo tree stat file which dir type findstr where get-childitem gci get-content gc select-string sls test-path get-item gi get-location gl resolve-path measure-object write-output'.split(
+    ' ',
+  );
+
 // A command made only of programs that look, so a task exploring the project does not hold it from the others
 function readsOnly(cmd: string) {
   // A command run inside another, such as $(touch x), could write anything
   if (/\$\(|`|<\(/.test(cmd)) return false;
   return splitShell(cmd).segments.every((seg) => {
-    const [name, sub, ...rest] = readWords(seg);
-    if (!name) return true;
+    const [word, sub, ...rest] = readWords(seg);
+    if (!word) return true;
+    const name = word.toLowerCase().replace(/\.exe$/, '');
     if (name === 'git')
       return ['status', 'log', 'diff', 'show'].includes(sub) && !rest.some((w) => w.startsWith('--output'));
-    return ['ls', 'cat', 'head', 'tail', 'grep', 'rg', 'wc', 'pwd', 'echo', 'tree', 'stat', 'file', 'which'].includes(
-      name,
-    );
+    return LOOKING.includes(name);
   });
 }
 

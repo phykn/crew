@@ -87,7 +87,11 @@ export class ClaudeAgent implements Agent {
       // How long a connection check waits for the service before calling it unreachable
       return await within(20_000, key ? checkKey(key) : this.checkLogin());
     } catch (err) {
-      return { ok: false, error: { code: 'account.other', text: err instanceof Error ? err.message : String(err) } };
+      const text = err instanceof Error ? err.message : String(err);
+      // Claude Code on Windows runs its commands in Git Bash and will not start without it
+      if (process.platform === 'win32' && /git[- ]?bash|bash\.exe/i.test(text))
+        return { ok: false, error: { code: 'account.gitBash' } };
+      return { ok: false, error: { code: 'account.other', text } };
     }
   }
 
@@ -183,7 +187,7 @@ class ClaudeRun implements AgentRun {
           // No tool is pre-allowed and the mode asks, so every call that is not read-only reaches the guard
           canUseTool: input.canUseTool as CanUseTool,
           permissionMode: 'default',
-          mcpServers: input.mcpServers as Record<string, McpServerConfig>,
+          mcpServers: runnable(input.mcpServers as Record<string, McpServerConfig>),
           mcpServersDelivery: 'initialize',
           // The project's own CLAUDE.md and settings apply; the user's personal ones do not leak into the crew
           settingSources: ['project'],
@@ -259,4 +263,15 @@ function sumUsage(models: Record<string, ModelUsage>, key: 'inputTokens' | 'outp
 export async function loadSdk(): Promise<Sdk> {
   const sdk = await import('@anthropic-ai/claude-agent-sdk');
   return { query: sdk.query as QueryFn, tool: sdk.tool, createSdkMcpServer: sdk.createSdkMcpServer };
+}
+
+// Claude Code on Windows starts a server's command without a shell, which cannot run npx and other .cmd shims
+function runnable(servers: Record<string, McpServerConfig>) {
+  if (process.platform !== 'win32') return servers;
+  return Object.fromEntries(
+    Object.entries(servers).map(([name, server]) => {
+      if (!('command' in server) || /\.(exe|com)$/i.test(server.command)) return [name, server];
+      return [name, { ...server, command: 'cmd', args: ['/c', server.command, ...(server.args ?? [])] }];
+    }),
+  );
 }

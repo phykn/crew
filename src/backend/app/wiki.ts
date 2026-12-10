@@ -6,6 +6,8 @@ import { baseKey } from '../../shared';
 // The librarian keeps these two itself; no document may take their names
 const INDEX = 'index';
 const LOG = 'log';
+// The app's own files, and names Windows keeps for devices; a file system that ignores case reads Index as index
+const RESERVED = /^(index|log|con|prn|aux|nul|com\d|lpt\d)$/i;
 
 // The project wiki, one file per document under .crew/wiki, and each agent's memory, one file per agent under .crew/memory
 export class Wiki {
@@ -24,7 +26,15 @@ export class Wiki {
 
   title(title: string) {
     // Characters no file name may hold, so a title always names one file
-    return title.replace(/[\\/:*?"<>|\n]/g, '-').trim();
+    // Windows also drops a trailing dot or space, so two titles would share a file
+    return (
+      title
+        // oxlint-disable-next-line no-control-regex -- line breaks and tabs, which no Windows file name holds
+        .replace(/[\x00-\x1f]/g, ' ')
+        .replace(/[\\/:*?"<>|]/g, '-')
+        .trim()
+        .replace(/[. ]+$/, '')
+    );
   }
 
   file(projectId: number, title: string) {
@@ -36,14 +46,14 @@ export class Wiki {
       .listFiles(this.dir(projectId))
       .filter((f) => f.endsWith('.md'))
       .map((f) => f.slice(0, -3))
-      .filter((t) => t !== INDEX && t !== LOG)
+      .filter((t) => !RESERVED.test(t))
       .sort((a, b) => a.localeCompare(b))
       .map((title) => ({ title, body: this.files.readText(this.file(projectId, title)) }));
   }
 
   find(projectId: number, title: string): Doc | null {
     const t = this.title(title);
-    if (!t || t === INDEX || t === LOG) return null;
+    if (!t || RESERVED.test(t)) return null;
     const body = this.files.readText(this.file(projectId, t));
     return body ? { title: t, body } : null;
   }
@@ -51,7 +61,7 @@ export class Wiki {
   // Each change is logged and the index rebuilt from every document's first line, so neither drifts from the documents
   write(projectId: number, title: string, body: string, by: Author) {
     const t = this.title(title);
-    if (!t || t === INDEX || t === LOG) throw new Error(`"${title}" cannot be a document title`);
+    if (!t || RESERVED.test(t)) throw new Error(`"${title}" cannot be a document title`);
     const old = this.find(projectId, t);
     this.files.writeText(this.file(projectId, t), `${body.trim()}\n`);
     this.note(projectId, old ? 'edit' : 'create', t, by);

@@ -153,6 +153,8 @@ export const EN: Record<Key, string> = {
   'connect.opencodePathBad': 'Enter the full path to the OpenCode program.',
   'connect.opencodePreparing': 'Reading the models. The first time, OpenCode takes a few minutes to get ready.',
   'connect.opencodeVersion': 'This OpenCode is version {version}. crew needs OpenCode 1.',
+  'connect.opencodeExe':
+    "Choose opencode.exe itself. A .cmd file from npm cannot be started; the .exe is in the opencode-windows-x64 package under npm's node_modules.",
   'connect.opencodeNoModel': 'OpenCode could not find a model with tool support.',
   'connect.opencodeFailed': 'OpenCode did not return the expected model reply.',
   'connect.opencodeRateLimit': 'The model provider’s request limit was reached.',
@@ -432,6 +434,8 @@ export const EN: Record<Key, string> = {
   'say.wf.notHere': 'This project has no {kind} task #{task}',
   'say.wf.stale': 'Another change was saved after version {base}. Read the latest rules again and fix them',
   'say.account.noLogin': 'This computer has no Claude Code login',
+  'say.account.gitBash':
+    'Claude Code on Windows needs Git for Windows (Git Bash). Install it from git-scm.com, then check again',
   'say.account.badKey': 'The key does not work',
   'say.account.status': 'Anthropic answered {status}',
   'say.account.noAnswer': 'No answer',

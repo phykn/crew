@@ -20,6 +20,8 @@ test('a snapshot hashes the files a task may edit, leaving out tool folders and 
   // A folder's hashes are keyed from the root, and a path not there yet is left out
   expect(files.hashes(root, [path.join(root, 'src'), path.join(root, 'gone.js')])).toEqual(snap);
   // A file not made yet still resolves through the real path of the folder it will go in
-  expect(files.realPath(path.join(root, 'src', 'new.js'))).toBe(path.join(fs.realpathSync(root), 'src', 'new.js'));
+  expect(files.realPath(path.join(root, 'src', 'new.js'))).toBe(
+    path.join(fs.realpathSync.native(root), 'src', 'new.js'),
+  );
   expect([files.readText(path.join(root, 'none.md')), files.listFiles(path.join(root, 'none'))]).toEqual(['', []]);
 });

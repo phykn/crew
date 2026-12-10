@@ -24,6 +24,7 @@ test('a shell call made only of looking reserves nothing; anything that may writ
   };
   const writes = (command: string) => projectWrites(policy, 'Bash', { command });
   expect(writes('ls src && git status && grep -rn foo src | head -5 2>/dev/null')).toEqual([]);
+  expect(writes('dir src; Get-ChildItem -Recurse | Select-String foo; git.exe status; TYPE a.txt')).toEqual([]);
   expect(writes('npm test')).toEqual(['/p']);
   expect(writes('ls $(touch x)')).toEqual(['/p']);
   expect(writes('git diff --output=patch.txt')).toEqual(['/p']);

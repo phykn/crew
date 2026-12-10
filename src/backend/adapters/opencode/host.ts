@@ -90,12 +90,22 @@ export function shareLogin(data: string, home = homedir(), env = process.env) {
     mkdirSync(path.dirname(into), { recursive: true });
     // Runs start side by side, so each writes its own file and swaps it in whole
     const part = `${into}.${process.pid}.${randomBytes(4).toString('hex')}`;
-    writeFileSync(part, auth, { mode: 0o600 });
-    renameSync(part, into);
+    try {
+      writeFileSync(part, auth, { mode: 0o600 });
+      renameSync(part, into);
+    } finally {
+      // A swap Windows refused, while another host had the login open, leaves no copy of it behind
+      rmSync(part, { force: true });
+    }
   } catch (error) {
     // A user logged out of OpenCode leaves no login behind in crew either; any other failure keeps the last copy
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') rmSync(into, { force: true });
   }
+}
+
+// Windows holds a file a scanner or a closing program still has open, and a leftover temp folder must not fail the run
+export async function clearDir(dir: string) {
+  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
 
 const preparing = new Map<string, Promise<void>>();
@@ -170,7 +180,7 @@ async function warmUp(binary: string, state: string, ready: string, version: str
     throw error;
   } finally {
     await host?.close();
-    await rm(dir, { recursive: true, force: true });
+    await clearDir(dir);
   }
 }
 

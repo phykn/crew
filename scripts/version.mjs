@@ -35,6 +35,8 @@ function bump() {
   git('add', 'package.json', 'package-lock.json');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node starts the file by its real path, which on Windows may differ from argv in case or through a link
+const same = (a, b) => fs.realpathSync.native(a).toLowerCase() === fs.realpathSync.native(b).toLowerCase();
+if (process.argv[1] && same(process.argv[1], fileURLToPath(import.meta.url))) {
   ({ bump })[process.argv[2]]?.();
 }

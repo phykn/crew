@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import {
   prepareOpenCode,
   sharedProviders,
   startOpenCode,
+  clearDir,
 } from './host';
 
 const catalog = z.object({
@@ -67,8 +68,12 @@ export async function openCodeCatalog(
 ): Promise<OpenCodeCatalog> {
   const binary = findOpenCode(configured);
   if (!binary) return { ok: false, error: { code: 'connect.opencodeMissing' } };
+  // npm's opencode.cmd is a script Windows will not start without a shell; its folder holds the program itself
+  if (process.platform === 'win32' && !/\.exe$/i.test(binary))
+    return { ok: false, error: { code: 'connect.opencodeExe' } };
   const version = await openCodeVersion(binary);
-  if (!version.startsWith('1.')) return { ok: false, error: { code: 'connect.opencodeVersion', version: version || '?' } };
+  if (!version.startsWith('1.'))
+    return { ok: false, error: { code: 'connect.opencodeVersion', version: version || '?' } };
 
   const dir = await mkdtemp(path.join(tmpdir(), 'crew-opencode-'));
   let host: OpenCodeHost | undefined;
@@ -110,7 +115,7 @@ export async function openCodeCatalog(
     return { ok: false, error: { code: 'connect.opencodeFailed' } };
   } finally {
     await host?.close();
-    await rm(dir, { recursive: true, force: true });
+    await clearDir(dir);
   }
 }
 

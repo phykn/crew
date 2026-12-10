@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -7,7 +7,7 @@ import type { Image } from '../../../shared';
 import type { AgentInput, AgentRun, LocalAgent } from '../../app/ports';
 import { skipped, type RunOutput } from '../../domain/records';
 import { listModels, openCodeCatalog, openCodeModelRef, reply, textOf } from './check';
-import { findOpenCode, type OpenCodeHost, prepareOpenCode, sharedProviders, startOpenCode } from './host';
+import { findOpenCode, type OpenCodeHost, prepareOpenCode, sharedProviders, startOpenCode, clearDir } from './host';
 import { serveMcp } from './mcp';
 
 const session = z.object({ id: z.string() });
@@ -160,7 +160,7 @@ class OpenCodeRun implements AgentRun {
       this.controller.abort();
       await this.host?.close();
       await bridge?.close();
-      if (dir) await rm(dir, { recursive: true, force: true });
+      if (dir) await clearDir(dir);
     }
     return out;
   }

@@ -85,3 +85,12 @@ test('a project gets its .crew/memory and .crew/wiki folders as soon as it is ad
   chat.addProject(dir);
   expect(['memory', 'wiki'].map((f) => fs.statSync(path.join(dir, '.crew', f)).isDirectory())).toEqual([true, true]);
 });
+
+test("a title never names the app's own files, a Windows device, or the same file as another", () => {
+  const { chat, p } = openChat();
+  const user = { name: '사용자' };
+  for (const title of ['Index', 'LOG', 'con', 'COM1']) expect(() => chat.wiki.write(p.id, title, 'x', user)).toThrow();
+  chat.wiki.write(p.id, 'Plan.\r\n', 'first', user);
+  expect(chat.wiki.find(p.id, 'Plan')?.body).toBe('first\n');
+  expect(chat.wiki.list(p.id).map((d) => d.title)).toEqual(['Plan']);
+});

@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, shell } from 'electron';
 import path from 'node:path';
 import { Store } from './adapters/sqlite/store';
 import { wire } from './wire';
@@ -11,10 +11,18 @@ import { createWindow, registerImageScheme, serveImages, toWindow, win } from '.
 
 // Puts the app together: the record, the crew, the SDK, and the window, handed to the adapters and use cases
 export function start(dbFile: string, crewDir: string, script: string | undefined) {
+  // Windows starts a new copy on every launch, which would mark the running one's tasks stopped; tests name their own record
+  if (!process.env.CREW_DB && !app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+  app.on('second-instance', () => {
+    if (win?.isMinimized()) win.restore();
+    win?.focus();
+  });
   registerImageScheme();
   app.whenReady().then(() => {
-    // Windows shows an app's notifications only under an app id; the app is run from its folder, not installed
-    if (process.platform === 'win32') app.setAppUserModelId(process.execPath);
+    if (process.platform === 'win32') showNotifications();
     const store = new Store(dbFile);
     serveImages(store);
     const crew = loadCrew(crewDir, loadUserKit());
@@ -38,4 +46,23 @@ export function start(dbFile: string, crewDir: string, script: string | undefine
     createWindow();
   });
   app.on('window-all-closed', () => app.quit());
+}
+
+const APP_ID = 'com.phykn.crew';
+
+// Windows shows an app's notifications only under an app id that a Start menu shortcut carries, and the app is run
+// from its folder rather than installed, so it makes that shortcut itself
+function showNotifications() {
+  app.setAppUserModelId(APP_ID);
+  if (!app.isPackaged) return;
+  const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'crew.lnk');
+  const current = (() => {
+    try {
+      return shell.readShortcutLink(link);
+    } catch {
+      return null;
+    }
+  })();
+  if (current?.target === process.execPath && current.appUserModelId === APP_ID) return;
+  shell.writeShortcutLink(link, current ? 'replace' : 'create', { target: process.execPath, appUserModelId: APP_ID });
 }

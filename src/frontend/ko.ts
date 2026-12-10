@@ -150,6 +150,8 @@ export const KO = {
   'connect.opencodePathBad': 'OpenCode 실행 파일의 전체 경로를 입력하세요.',
   'connect.opencodePreparing': '모델 목록을 읽는 중입니다. 처음 한 번은 OpenCode 준비에 몇 분 걸립니다.',
   'connect.opencodeVersion': '이 OpenCode는 {version} 버전입니다. crew는 OpenCode 1이 필요합니다.',
+  'connect.opencodeExe':
+    'opencode.exe 파일을 직접 고르세요. npm이 만든 .cmd 파일은 실행할 수 없고, .exe는 npm의 node_modules 안 opencode-windows-x64 패키지에 있습니다.',
   'connect.opencodeNoModel': 'OpenCode에서 도구 호출을 지원하는 모델을 찾지 못했습니다.',
   'connect.opencodeFailed': 'OpenCode에서 예상한 모델 응답을 받지 못했습니다.',
   'connect.opencodeRateLimit': '모델 제공자의 요청 한도에 도달했습니다.',
@@ -429,6 +431,8 @@ export const KO = {
   'say.wf.notHere': '이 프로젝트에 {kind} 업무 #{task}이 없습니다',
   'say.wf.stale': '버전 {base} 이후에 다른 변경이 저장되었습니다. 최신 규칙을 다시 읽고 고치세요',
   'say.account.noLogin': '이 컴퓨터에 Claude Code 로그인이 없습니다',
+  'say.account.gitBash':
+    'Windows의 Claude Code는 Git for Windows(Git Bash)가 있어야 합니다. git-scm.com에서 설치한 뒤 다시 확인하세요',
   'say.account.badKey': '키가 맞지 않습니다',
   'say.account.status': 'Anthropic이 {status}로 답했습니다',
   'say.account.noAnswer': '응답이 없습니다',
