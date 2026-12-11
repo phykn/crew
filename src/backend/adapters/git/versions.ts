@@ -40,6 +40,58 @@ async function git(dir: string, args: string[], env: Record<string, string> = {}
   return stdout;
 }
 
+// A file's mode and blob in one of the task's commits; null when it has none
+async function entry(dir: string, ref: string, file: string) {
+  const line = (await git(dir, ['ls-tree', ref, '--', `./${file}`])).trim();
+  const [mode, , sha] = line.split(/\s+/);
+  return line ? { mode, sha } : null;
+}
+
+// Puts each file back as from holds it, if it still reads as to holds it; one changed since, or a link, is left as it is
+async function restore(dir: string, from: string, to: string, files: string[]) {
+  const restored: string[] = [];
+  const kept: string[] = [];
+  for (const file of files) {
+    // A file that cannot be read back, such as one that is now a folder, is left and named
+    try {
+      if (await restoreOne(path.resolve(dir), from, to, file)) restored.push(file);
+    } catch {
+      kept.push(file);
+    }
+  }
+  return { restored, kept };
+}
+
+// true once the file is back, false when it already was; throws to leave it
+async function restoreOne(dir: string, from: string, to: string, file: string) {
+  const at = path.join(dir, file);
+  const stat = fs.lstatSync(at, { throwIfNoEntry: false });
+  const now = stat ? (await git(dir, ['hash-object', '--', file])).trim() : null;
+  const [then, was] = await Promise.all([entry(dir, to, file), entry(dir, from, file)]);
+  // Already as it began, as after an earlier undo
+  if (now === (was?.sha ?? null)) return false;
+  if (stat?.isSymbolicLink() || was?.mode === '120000' || now !== (then?.sha ?? null))
+    throw new Error(`${file} changed since the task`);
+  if (was) {
+    // Read through the repository's filters, as a checkout would write it
+    const { stdout } = await run('git', ['cat-file', '--filters', `${from}:./${file}`], {
+      cwd: dir,
+      encoding: 'buffer',
+      maxBuffer: 256 * 1024 * 1024,
+      windowsHide: true,
+    });
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.writeFileSync(at, stdout);
+    if (was.mode === '100755') fs.chmodSync(at, 0o755);
+  } else {
+    fs.rmSync(at, { force: true });
+    // Folders the task made for the file go with it
+    for (let up = path.dirname(at); up !== dir && fs.readdirSync(up).length === 0; up = path.dirname(up))
+      fs.rmdirSync(up);
+  }
+  return true;
+}
+
 // Commits the project folder as it is now, uncommitted work included, under ref; false when the folder is not in a git repository
 async function mark(dir: string, ref: string) {
   try {
@@ -135,6 +187,10 @@ export class GitVersions implements Versions {
 
   diff(dir: string, taskId: number, from: string, to: string, files: string[]) {
     return diff(dir, taskRef(taskId, from), taskRef(taskId, to), files);
+  }
+
+  restore(dir: string, taskId: number, from: string, to: string, files: string[]) {
+    return restore(dir, taskRef(taskId, from), taskRef(taskId, to), files);
   }
 
   // The commit the project's branch stands on; null outside a repository or before its first commit

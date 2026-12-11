@@ -1,4 +1,4 @@
-import { changedFiles, type Handback, type Member, type Task } from '../domain/records';
+import { changedFiles, type DiffLine, type Handback, type Member, type Task } from '../domain/records';
 import { ancestors, type Step } from '../domain/workflow';
 import {
   isReplan,
@@ -202,4 +202,31 @@ function section(title: string, hb: Handback) {
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+// The user's notes on a version's diff, each with the lines it points at as they read in that version
+export function notesText(
+  notes: { file: string; label: string; lines: DiffLine[]; from: number; to: number; text: string }[],
+) {
+  const quote = (lines: DiffLine[], from: number, to: number) => {
+    // A removed line keeps its number from before the task; any other, its number in the version
+    let before = 0;
+    let after = 0;
+    return lines.flatMap((line, n) => {
+      if (line.kind === 'hunk') {
+        const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line.text);
+        before = Number(hunk?.[1] ?? 1);
+        after = Number(hunk?.[2] ?? 1);
+        return [];
+      }
+      const number = line.kind === 'del' ? before++ : after++;
+      if (line.kind === 'same') before++;
+      if (n < from || n > to) return [];
+      return [`  ${line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '} ${number} | ${line.text}`];
+    });
+  };
+  return [
+    'Notes from the user on lines of the changes (+ added, - removed with its number from before the task, otherwise unchanged):',
+    ...notes.map((n) => [`${n.file} (${n.label})`, ...quote(n.lines, n.from, n.to), `  Note: ${n.text}`].join('\n')),
+  ].join('\n\n');
 }

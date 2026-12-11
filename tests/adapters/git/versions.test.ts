@@ -4,7 +4,9 @@ import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { tmpdir } from 'node:os';
 import { GitVersions } from '../../../src/backend/adapters/git/versions';
-import { handback, openChat, reply, type Turn, words } from '../../support';
+import { handback, judges, never, openChat, reply, toolText, type Turn, words } from '../../support';
+import { appServer } from '../../../src/backend/adapters/mcp/app';
+import { say } from '../../../src/frontend/locale';
 
 const git = (dir: string, ...args: string[]) =>
   execFileSync('git', args, {
@@ -87,6 +89,49 @@ test(
   },
 );
 
+test(
+  "notes on lines of a version's diff reopen the task with each line as it reads, and join it while it works",
+  { timeout: 60_000 },
+  async () => {
+    let folder = '';
+    const edit: Turn = (prompt, options) => {
+      fs.writeFileSync(path.join(folder, 'search.js'), 'line 1\nline 2 fixed\n');
+      fs.writeFileSync(path.join(folder, 'new.js'), 'made\n');
+      return handback('c', { summary: '수정' })(prompt, options);
+    };
+    const pass = handback('x', { summary: '통과', verdict: 'pass', checks: ['ok'] });
+    const { store, chat, s, project } = openChat(
+      { 통역: [reply('보고')], '코드 작성': [edit], '코드 검토': [pass], 시험: [pass], 감독: [judges('done'), never] },
+      { files: { 'search.js': 'line 1\nline 2\n' } },
+    );
+    folder = project;
+    git(project, 'init', '-q', '-b', 'main');
+    git(project, 'add', '-A');
+    git(project, 'commit', '-q', '-m', 'start');
+    const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+    await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
+    const [v] = await chat.tasks.versions(task.id);
+
+    // The diff of search.js reads: hunk, line 1, -line 2, +line 2 fixed
+    await expect(chat.tasks.notes(task.id, v.id, [{ file: 'search.js', from: 0, to: 1, text: 'x' }])).rejects.toThrow();
+    await expect(chat.tasks.notes(task.id, v.id, [{ file: 'search.js', from: 2, to: 9, text: 'x' }])).rejects.toThrow();
+    expect(store.readTask(task.id).status).toBe('done');
+
+    const sent = await chat.tasks.notes(task.id, v.id, [
+      { file: 'search.js', from: 2, to: 3, text: '대소문자 무시' },
+      { file: 'new.js', from: 1, to: 1, text: '이 파일은 필요 없음' },
+    ]);
+    expect(sent).toBe(true);
+    expect(store.readTask(task.id).status).not.toBe('done');
+    const request = store.readTask(task.id).request;
+    expect(request).toContain('search.js (v1)\n  - 2 | line 2\n  + 2 | line 2 fixed\n  Note: 대소문자 무시');
+    expect(request).toContain('new.js (v1)\n  + 1 | made\n  Note: 이 파일은 필요 없음');
+
+    expect(await chat.tasks.notes(task.id, v.id, [{ file: 'search.js', from: 1, to: 1, text: '첫 줄도' }])).toBe(true);
+    expect(store.readTask(task.id).request).toContain('    1 | line 1\n  Note: 첫 줄도');
+  },
+);
+
 test('outside a git repository the task runs as before and offers no diff', async () => {
   let folder = '';
   const { store, chat, s, project } = openChat(
@@ -119,5 +164,159 @@ test(
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  },
+);
+
+test(
+  "puts a task's files back as they began, leaving one changed since and the user's index and HEAD alone",
+  { timeout: 60_000 },
+  async () => {
+    const repo = fs.mkdtempSync(path.join(tmpdir(), 'crew-restore-'));
+    // The project is a folder inside the repository, so paths are read from it, not from the repository's root
+    const dir = path.join(repo, 'app');
+    const write = (file: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), text);
+    };
+    const read = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8');
+    try {
+      write('changed.js', 'v0\n');
+      write('later.js', 'v0\n');
+      write('gone.js', 'v0\n');
+      write('run.sh', 'echo\n');
+      fs.chmodSync(path.join(dir, 'run.sh'), 0o755);
+      git(repo, 'init', '-q');
+      git(repo, 'add', '.');
+      git(repo, '-c', 'commit.gpgsign=false', 'commit', '-qm', 'start');
+      write('staged.txt', 'the user staged this\n');
+      git(repo, 'add', 'app/staged.txt');
+      const state = () => git(repo, 'diff', '--cached', '--name-status') + git(repo, 'rev-parse', 'HEAD');
+      const before = state();
+
+      const versions = new GitVersions();
+      expect(await versions.mark(dir, 1, 'base')).toBe(true);
+      write('changed.js', 'v1\n');
+      write('later.js', 'v1\n');
+      write('made/new.js', 'new\n');
+      fs.rmSync(path.join(dir, 'gone.js'));
+      fs.rmSync(path.join(dir, 'run.sh'));
+      await versions.mark(dir, 1, 'version-1');
+      write('later.js', 'the user, after\n');
+
+      const files = ['changed.js', 'later.js', 'made/new.js', 'gone.js', 'run.sh'];
+      expect(await versions.restore(dir, 1, 'base', 'version-1', files)).toEqual({
+        restored: ['changed.js', 'made/new.js', 'gone.js', 'run.sh'],
+        kept: ['later.js'],
+      });
+      expect([read('changed.js'), read('later.js'), read('gone.js')]).toEqual(['v0\n', 'the user, after\n', 'v0\n']);
+      // The folder the task made goes with its file, and a script comes back runnable
+      expect(fs.existsSync(path.join(dir, 'made'))).toBe(false);
+      if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, 'run.sh')).mode & 0o111).not.toBe(0);
+      // A second undo finds the files already as they began, and still leaves the user's
+      expect(await versions.restore(dir, 1, 'base', 'version-1', files)).toEqual({ restored: [], kept: ['later.js'] });
+      expect(state()).toBe(before);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  'undoing a finished task puts its files back once the user allows it, and is refused while it or another task holds them',
+  { timeout: 60_000 },
+  async () => {
+    let folder = '';
+    const edit: Turn = async (prompt, options) => {
+      for (const file of ['search.js', 'new.js'])
+        await options.canUseTool!('Write', { file_path: path.join(folder, file), content: '' }, {
+          signal: new AbortController().signal,
+        } as never);
+      fs.writeFileSync(path.join(folder, 'search.js'), 'fixed\n');
+      fs.writeFileSync(path.join(folder, 'new.js'), 'made\n');
+      return handback('c', { summary: '수정' })(prompt, options);
+    };
+    const pass = handback('x', { summary: '통과', verdict: 'pass', checks: ['ok'] });
+    const { store, fake, chat, s, p, project } = openChat(
+      { 통역: [reply('보고')], '코드 작성': [edit], '코드 검토': [pass], 시험: [pass] },
+      { files: { 'search.js': 'v0\n' } },
+    );
+    folder = project;
+    git(project, 'init', '-q', '-b', 'main');
+    git(project, 'add', '-A');
+    git(project, 'commit', '-q', '-m', 'start');
+    const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+    await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
+    const read = (file: string) => fs.readFileSync(path.join(project, file), 'utf8');
+    const librarian = vi.spyOn(chat.librarian, 'run').mockImplementation(() => {});
+
+    // Another task holding one of its files refuses the undo rather than waiting
+    const locks = chat.runs.locksOf(store.readProject(p.id));
+    locks.take(99, [chat.files.realPath(path.join(project, 'search.js'))]);
+    expect(await chat.tasks.revert(task.id)).toEqual({
+      ok: false,
+      why: { code: 'revert.busy', title: '검색', tasks: [99] },
+    });
+    locks.release(99);
+
+    // The interpreter's undo waits for the user's card, and nothing changes before it
+    appServer(fake.sdk, chat, s.id);
+    const card = () => store.listMessages(s.id).at(-1)?.question;
+    const undone = toolText(fake, 'app_act', { action: 'tasks.revert', args: { task_id: task.id } });
+    await vi.waitFor(() => expect(card()?.answer).toBeNull());
+    expect(say(card()!.say!)).toContain('검색 업무가 바꾼 파일 new.js, search.js');
+    expect(read('search.js')).toBe('fixed\n');
+    chat.questions.answer(card()!.id, 'allow');
+    expect(await undone).toContain('Put back new.js, search.js');
+    expect(read('search.js')).toBe('v0\n');
+    expect(fs.existsSync(path.join(project, 'new.js'))).toBe(false);
+    const line = store.listEvents(s.id).find((e) => e.say?.code === 'task.reverted')!;
+    expect(say(line.say!)).toBe('검색 업무 되돌림: new.js, search.js');
+    expect(librarian.mock.calls.map(([, prompt]) => prompt)).toEqual([
+      expect.stringContaining(`[Task #${task.id} undone]`),
+    ]);
+
+    store.writeTaskStatus(task.id, 'running', '', { code: 'task.reopen', title: '검색', text: 'x' });
+    expect(await chat.tasks.revert(task.id)).toEqual({ ok: false, why: { code: 'revert.active', title: '검색' } });
+  },
+);
+
+test(
+  'a task stopped mid-write keeps what it wrote as a last version, so undo reaches it, and it is not reopened while undone',
+  { timeout: 60_000 },
+  async () => {
+    let folder = '';
+    let wrote = false;
+    const cut: Turn = async (prompt, options) => {
+      await options.canUseTool!('Write', { file_path: path.join(folder, 'search.js'), content: '' }, {
+        signal: new AbortController().signal,
+      } as never);
+      fs.writeFileSync(path.join(folder, 'search.js'), 'half\n');
+      wrote = true;
+      return never(prompt, options);
+    };
+    const { store, chat, s, project } = openChat(
+      { 통역: [reply('보고')], '코드 작성': [cut] },
+      { files: { 'search.js': 'v0\n' } },
+    );
+    folder = project;
+    git(project, 'init', '-q', '-b', 'main');
+    git(project, 'add', '-A');
+    git(project, 'commit', '-q', '-m', 'start');
+    const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+    await vi.waitFor(() => expect(wrote).toBe(true), { timeout: 30_000 });
+    expect(await chat.tasks.versions(task.id)).toEqual([]);
+    chat.tasks.stop(task.id);
+    await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('stopped'), { timeout: 30_000 });
+    // Read the moment it stops, as the window does, the versions already hold what the cut run wrote
+    expect((await chat.tasks.versions(task.id)).map((v) => v.files)).toEqual([['search.js']]);
+
+    const undoing = chat.tasks.revert(task.id);
+    expect(chat.tasks.reopen(task.id, '계속')).toBe(false);
+    expect(chat.tasks.resume(task.id)).toBe(false);
+    expect(await undoing).toEqual({ ok: true, restored: ['search.js'], kept: [] });
+    expect(fs.readFileSync(path.join(project, 'search.js'), 'utf8')).toBe('v0\n');
+    // Once undone, more words go on from where it stopped
+    expect(chat.tasks.reopen(task.id, '계속')).toBe(true);
+    expect(store.readTask(task.id).status).not.toBe('stopped');
   },
 );

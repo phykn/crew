@@ -131,7 +131,7 @@ export function changedFiles(base: Snapshot, now: Snapshot) {
 }
 
 // One file's changes between two kept versions, as the diff popup shows them
-type DiffLine = { kind: 'add' | 'del' | 'same' | 'hunk'; text: string };
+export type DiffLine = { kind: 'add' | 'del' | 'same' | 'hunk'; text: string };
 export type FileDiff = {
   file: string;
   status: 'added' | 'deleted' | 'changed';

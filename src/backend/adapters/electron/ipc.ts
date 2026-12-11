@@ -110,6 +110,24 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'changes.file': handle(z.object({ taskId: id, versionId: id, file: z.string().min(1) }), (a) =>
       tasks.change(a.taskId, a.versionId, a.file),
     ),
+    'tasks.notes': handle(
+      z.object({
+        taskId: id,
+        versionId: id,
+        notes: z
+          .array(
+            z.object({
+              file: z.string().min(1),
+              from: z.number().int().min(0),
+              to: z.number().int().min(0),
+              text: z.string().trim().min(1),
+            }),
+          )
+          .min(1),
+      }),
+      (a) => tasks.notes(a.taskId, a.versionId, a.notes),
+    ),
+    'tasks.revert': handle(z.object({ id }), (a) => tasks.revert(a.id)),
     'wiki.list': handle(z.object({ projectId: id }), (a) => wiki.list(a.projectId)),
     'wiki.timeline': handle(z.object({ projectId: id }), (a) => wiki.timeline(a.projectId)),
     'wiki.graph': handle(z.object({ projectId: id }), (a) => wiki.graph(a.projectId)),

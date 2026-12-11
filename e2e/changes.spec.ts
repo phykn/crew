@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { launchApp, makeScratch, openProject } from './launch';
 
@@ -31,7 +33,8 @@ const SCRIPT = {
   표준: [pass],
 };
 
-test('in a git project a file named in the log opens its diff in a popup', async () => {
+// A scratch project committed once, as the user's repository would be
+function gitScratch() {
   const scratch = makeScratch({ 'search.js': 'v0\n' });
   const git = (...args: string[]) =>
     execFileSync('git', args, {
@@ -47,6 +50,11 @@ test('in a git project a file named in the log opens its diff in a popup', async
   git('init', '-q');
   git('add', '-A');
   git('commit', '-q', '-m', 'start');
+  return scratch;
+}
+
+test('in a git project a file named in the log opens its diff in a popup', async () => {
+  const scratch = gitScratch();
   const app = await launchApp(scratch.db, SCRIPT);
   const page = await openProject(app, scratch.project);
   await page.getByLabel('메시지').fill('검색 고쳐줘');
@@ -68,5 +76,48 @@ test('in a git project a file named in the log opens its diff in a popup', async
   await expect(popup.locator('.diff-line[data-kind="add"]')).toHaveText('+v1 고침');
   await page.keyboard.press('Escape');
   await expect(popup).toHaveCount(0);
+  await app.close();
+});
+
+test('notes on selected lines of the diff reopen the task with them', async () => {
+  const scratch = gitScratch();
+  const app = await launchApp(scratch.db, { ...SCRIPT, 통역: [...SCRIPT.통역, { text: '메모를 반영했습니다.' }] });
+  const page = await openProject(app, scratch.project);
+  await page.getByLabel('메시지').fill('검색 고쳐줘');
+  await page.getByLabel('메시지').press('Enter');
+  await expect(page.getByText('검색을 고쳤습니다.')).toBeVisible({ timeout: 15_000 });
+  await page.locator('.report-files').getByRole('button', { name: 'search.js' }).click();
+  const popup = page.getByRole('dialog');
+  await expect(popup.getByRole('button', { name: '선택한 줄에 메모' })).toBeDisabled();
+  // Three clicks select the whole line, as a drag across it would
+  await popup.locator('.diff-line[data-kind="add"]').click({ clickCount: 3 });
+  await popup.getByRole('button', { name: '선택한 줄에 메모' }).click();
+  await popup.getByRole('textbox').fill('대소문자 무시');
+  await popup.getByRole('button', { name: '메모 추가' }).click();
+  await expect(popup.locator('.notes-item')).toContainText('search.js 1줄');
+  await popup.getByRole('button', { name: '메모 1개 보내기' }).click();
+  await expect(popup).toHaveCount(0);
+  await expect(page.getByText('메모를 반영했습니다.')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('tab', { name: '로그' }).click();
+  await expect(page.getByText(/검색 개선 업무 다시 진행: .*\+ 1 \| v1 고침/s)).toBeVisible();
+  await app.close();
+});
+
+test('undo under a report puts the task’s file back once confirmed', async () => {
+  const scratch = gitScratch();
+  const app = await launchApp(scratch.db, SCRIPT);
+  const page = await openProject(app, scratch.project);
+  await page.getByLabel('메시지').fill('검색 고쳐줘');
+  await page.getByLabel('메시지').press('Enter');
+  await expect(page.getByText('검색을 고쳤습니다.')).toBeVisible({ timeout: 15_000 });
+  const report = page.locator('.report-files');
+  await report.getByRole('button', { name: '되돌리기' }).click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toContainText('검색 개선 업무가 바꾼 파일 search.js');
+  await confirm.getByRole('button', { name: '되돌리기' }).click();
+  await expect(report).toContainText('검색 개선 업무 되돌림: search.js');
+  expect(fs.readFileSync(path.join(scratch.project, 'search.js'), 'utf8')).toBe('v0\n');
+  await page.getByRole('tab', { name: '로그' }).click();
+  await expect(page.locator('.log-text', { hasText: '검색 개선 업무 되돌림: search.js' })).toBeVisible();
   await app.close();
 });

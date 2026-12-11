@@ -134,6 +134,17 @@ export function say(s: Say): string {
       return line('say.request', { from: roleName(a.from), to: roleName(a.to) });
     case 'write.wait':
       return line('say.write.wait', { tasks: `#${(a.tasks as number[]).join(', #')}` });
+    case 'task.reverted': {
+      const kept = a.kept as string[];
+      return line('say.task.reverted', {
+        restored: (a.restored as string[]).join(', ') || '-',
+        kept: kept.length ? t('say.task.revertKept', { files: kept.join(', ') }) : '',
+      });
+    }
+    case 'confirm.revert':
+      return line('say.confirm.revert', { files: (a.files as string[]).join(', ') });
+    case 'revert.busy':
+      return line('say.revert.busy', { tasks: `#${(a.tasks as number[]).join(', #')}` });
     case 'write.stale':
       return line('say.write.stale', { files: (a.files as string[]).join(', ') });
     default:

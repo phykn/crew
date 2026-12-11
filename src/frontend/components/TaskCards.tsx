@@ -3,6 +3,7 @@ import type { Message, Task } from '../../backend/domain/records';
 import { ACTIVE } from '../../shared';
 import { call } from '../api';
 import { Button } from '../ui/Button';
+import { Undo } from './Undo';
 import { t } from '../lang';
 
 // The pill says where the task is, in the words of its current stage while it works
@@ -100,6 +101,18 @@ export function TaskCards({
               <TaskLink onClick={() => call('tasks.resume', { id: task.id })}>{t('task.resume')}</TaskLink>
             )}
             <TaskLink onClick={() => onLog(task.id)}>{t('tab.log')}</TaskLink>
+            {['stopped', 'failed'].includes(task.status) && (
+              <Undo
+                sessionId={task.sessionId}
+                taskId={task.id}
+                title={task.title}
+                trigger={(open) => (
+                  <TaskLink tone="danger" onClick={open}>
+                    {t('undo.button')}
+                  </TaskLink>
+                )}
+              />
+            )}
             {['stopped', 'failed'].includes(task.status) && (
               <Button
                 variant="quiet"

@@ -4,6 +4,7 @@ import { text } from './text';
 import type { Chat } from '../../app/chat';
 import type { Task } from '../../domain/records';
 import { KEPT } from '../../domain/crew';
+import { ENDED } from '../../domain/task';
 import { ALLOW, REFUSE } from '../../domain/answers';
 import { MODELS, MODES, type Say } from '../../../shared';
 import appHelp from './help/app.md?raw';
@@ -21,13 +22,13 @@ type Action = {
   // The window calls this action does, so a new call in the window shows up as missing here
   ui: string[];
   // Set for what changes who may do what or deletes something: the user approves it on a card first, unless it returns null
-  confirm?: (a: never) => Say | null;
+  confirm?: (a: never) => Say | null | Promise<Say | null>;
   run: (a: never) => unknown;
 };
 const action = <S extends z.ZodObject>(
   a: Omit<Action, 'args' | 'run' | 'confirm'> & {
     args: S;
-    confirm?: (a: z.infer<S>) => Say | null;
+    confirm?: (a: z.infer<S>) => Say | null | Promise<Say | null>;
     run: (a: z.infer<S>) => unknown;
   },
 ) => a as unknown as Action;
@@ -46,6 +47,7 @@ export const OFF_CATALOG: Record<string, string> = {
   'projects.remove': 'removing the project the crew works in is for the user',
   'sessions.create': 'a fresh session is the user’s to start, with /clear or New session',
   'last.read': 'window state, not an action',
+  'tasks.notes': 'notes on diff lines are the user’s review; the interpreter reopens a task with reopen_task',
   'tasks.versions': 'feeds the file links under a report; the interpreter reads a task’s files from its log',
   'last.write': 'window state, not an action',
   'lang.read': 'window state, not an action',
@@ -159,6 +161,35 @@ export function appActions(chat: Chat, sessionId: number): Action[] {
           .listEvents(t.sessionId)
           .filter((e) => e.taskId === t.id)
           .map((e) => ({ at: e.at, kind: e.kind, ...e.say }));
+      },
+    }),
+    action({
+      id: 'tasks.revert',
+      label: 'Undo a finished task’s changes to the files',
+      kind: 'act',
+      args: z.object({ task_id }),
+      ui: ['tasks.revert'],
+      // Refused before the card when nothing could go back, so the user is never asked in vain
+      confirm: async (a) => {
+        const t = task(a.task_id);
+        const files = (await chat.tasks.versions(t.id)).at(-1)?.files ?? [];
+        if (!ENDED.includes(t.status))
+          throw new Error(`Task #${t.id} is still at work; it can be undone once it ends.`);
+        if (!files.length) throw new Error(`Task #${t.id} changed no files to undo.`);
+        return { code: 'confirm.revert', title: t.title, files };
+      },
+      run: async (a) => {
+        const out = await chat.tasks.revert(task(a.task_id).id);
+        if (out.ok)
+          return `Put back ${out.restored.join(', ') || 'nothing'}${out.kept.length ? `; left ${out.kept.join(', ')}, changed since the task` : ''}.`;
+        const why = out.why as Say & { tasks?: number[] };
+        if (why.code === 'revert.active')
+          throw new Error(`Task #${a.task_id} is still at work; it can be undone once it ends.`);
+        if (why.code === 'revert.busy')
+          throw new Error(`Task #${why.tasks!.join(', #')} is writing the same files; try again once it ends.`);
+        throw new Error(
+          `Task #${a.task_id} kept nothing to undo: it changed no files, or the project is not a git repository.`,
+        );
       },
     }),
     action({
@@ -396,7 +427,7 @@ export function appServer(sdk: Sdk, chat: Chat, sessionId: number) {
     if (!parsed.success) return text(`Wrong arguments: ${parsed.error.message}`);
     try {
       // bypass checks nothing; otherwise who may do what, and deleting, is the user's call
-      const prompt = store.projectOf(sessionId).mode === 'bypass' ? null : a.confirm?.(parsed.data as never);
+      const prompt = store.projectOf(sessionId).mode === 'bypass' ? null : await a.confirm?.(parsed.data as never);
       if (prompt) {
         // An approval, so the window words its options; the last is the card's main button, as on every other card
         const answer = await chat.questions.ask({

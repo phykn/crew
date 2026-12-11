@@ -131,9 +131,13 @@ export class Chat {
   deleteSession(sessionId: number) {
     const tasks = this.store.listTasks(sessionId);
     for (const t of tasks) this.tasks.drop(t.id);
-    void this.versions.forget(
-      this.store.projectOf(sessionId).path,
-      tasks.map((t) => t.id),
+    const folder = this.store.projectOf(sessionId).path;
+    // A last version still being kept would leave its refs behind
+    void Promise.all(tasks.map((t) => this.tasks.closing.get(t.id))).then(() =>
+      this.versions.forget(
+        folder,
+        tasks.map((t) => t.id),
+      ),
     );
     this.runs.live(sessionId)?.stop();
     void this.localAgent.forget(this.store.projectOf(sessionId).path, this.store.listAgentRefs(sessionId, 'opencode'));

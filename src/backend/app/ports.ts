@@ -235,6 +235,14 @@ export interface Versions {
   kept(dir: string, taskId: number): Promise<string[]>;
   diff(dir: string, taskId: number, from: string, to: string, files: string[]): Promise<FileDiff[]>;
   forget(dir: string, taskIds: number[]): Promise<void>;
+  // Puts the files back as from holds them, leaving any that no longer read as to holds them; the index and HEAD stay
+  restore(
+    dir: string,
+    taskId: number,
+    from: string,
+    to: string,
+    files: string[],
+  ): Promise<{ restored: string[]; kept: string[] }>;
   // The commit HEAD points to; null outside a repository
   head(dir: string): Promise<string | null>;
 }

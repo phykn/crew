@@ -143,7 +143,7 @@ ${a.original}`,
       ),
       sdk.tool(
         'reopen_task',
-        'When the user asks to change the result of a finished task, or adds to a task still at work ("and also ..."), reopen that same task with what they want changed instead of starting a new one; a task at work takes it in without stopping. ' +
+        'When the user asks to change the result of a finished task, or adds to a task still at work ("and also ..."), reopen that same task with what they want changed instead of starting a new one; a task at work takes it in without stopping, and a stopped or failed one goes on from where it was. ' +
           'Leave task_id out when the user did not say which task ("redo that"): the app then asks the user with a card. A separate request is a new task.',
         {
           task_id: z.number().int().optional(),

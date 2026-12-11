@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { Chat } from './chat';
 import {
   changedFiles,
@@ -46,7 +47,7 @@ import {
   whyText,
 } from '../domain/task';
 import { REFUSE } from '../domain/answers';
-import { assignBrief, brief, judgeBrief, report, retryText } from './briefs';
+import { assignBrief, brief, judgeBrief, notesText, report, retryText } from './briefs';
 import { ACTIVE, type Say, baseKey } from '../../shared';
 
 // Transient failures of one step are retried this many times
@@ -159,9 +160,18 @@ export class Tasks {
   reopen(taskId: number, text: string) {
     const { store } = this.chat;
     const task = store.readTask(taskId);
+    if (this.reverting.has(taskId)) return false;
     const working = ACTIVE.includes(task.status);
     if (working) store.writeTaskStatus(taskId, task.status, task.stage, { code: 'task.more', title: task.title, text });
-    else if (!this.move(taskId, 'REOPEN', '', { code: 'task.reopen', title: task.title, text })) return false;
+    // A stopped or failed task goes on from where it was, with the words
+    else if (
+      !this.move(taskId, task.status === 'done' ? 'REOPEN' : 'RESUME', '', {
+        code: 'task.reopen',
+        title: task.title,
+        text,
+      })
+    )
+      return false;
     store.appendRequest(taskId, text);
     // While the conductor assigns, the words join the request it settles on; after, its plan or its judgment takes them
     if (task.kind !== ASSIGN) {
@@ -195,14 +205,17 @@ export class Tasks {
 
   // A deleted session's task: stopped, and its drive ends without touching the record that is gone
   drop(taskId: number) {
+    this.dropping.add(taskId);
     this.stop(taskId);
     this.driving.delete(taskId);
+    this.dropping.delete(taskId);
     this.chat.runs.locksOf(this.projectOf(this.chat.store.readTask(taskId))).forget(taskId);
   }
 
   // Continues a stopped or failed task from the steps it has not finished
   resume(taskId: number) {
     const task = this.chat.store.readTask(taskId);
+    if (this.reverting.has(taskId)) return false;
     if (!this.move(taskId, 'RESUME', '', { code: 'task.resume', title: task.title })) return false;
     this.rehire(task);
     void this.drive(taskId, true);
@@ -216,7 +229,41 @@ export class Tasks {
     if (!next) return false;
     store.writeTaskStatus(taskId, next, stage, say);
     this.chat.emit('changed', { topic: 'tasks', sessionId: task.sessionId });
+    if ((next === 'stopped' || next === 'failed') && !this.dropping.has(taskId))
+      this.closing.set(
+        taskId,
+        this.close(task)
+          .catch(() => {})
+          .finally(() => this.closing.delete(taskId)),
+      );
     return true;
+  }
+
+  closing = new Map<number, Promise<void>>();
+  // A deleted session's tasks keep no last version, whose refs would outlive the session
+  dropping = new Set<number>();
+  // A closing version was never handed back, so a redo that only matches it still made a change
+  closed = new Set<number>();
+
+  // What a task's cut runs wrote after its last handback becomes one last version, so an undo reaches it
+  async close(task: Task) {
+    const { store, files, runs } = this.chat;
+    const project = this.projectOf(task);
+    const locks = runs.locksOf(project);
+    const last = store.latestVersion(task.id);
+    const snap = files.snapshot(project.path);
+    // Only files under paths it reserved are its own; with none kept, as after a restart, the user's edits look the same
+    const own = changedFiles(store.readBaseline(task.id), snap).filter(
+      (f) => locks.wrote(task.id, f) || last?.files.includes(f),
+    );
+    const before = last ? store.versionSnapshot(last.id) : {};
+    const same =
+      own.length === (last?.files.length ?? 0) && own.every((f) => last?.files.includes(f) && before[f] === snap[f]);
+    if (!own.length || same) return;
+    const version = store.addVersion(task.id, own, snap);
+    this.closed.add(version);
+    await this.chat.versions.mark(project.path, task.id, `version-${version}`);
+    this.chat.emit('changed', { topic: 'tasks', sessionId: task.sessionId });
   }
 
   async drive(taskId: number, resumed = false) {
@@ -226,6 +273,9 @@ export class Tasks {
     this.driving.set(taskId, drive);
     const current = () => this.driving.get(taskId) === drive;
     if (!resumed) this.move(taskId, 'START', '', { code: 'task.start', title: first.title });
+    // A resumed task's last version is taken before its first run writes again
+    const closing = this.closing.get(taskId);
+    if (closing) await closing;
     try {
       await this.steps(taskId, current);
     } finally {
@@ -444,7 +494,8 @@ export class Tasks {
     if (step.verdict && !hb.verdict) hb.verdict = 'rework';
     // A making step's result is a new change version, unless it left the files as the last one did
     const last = store.latestVersion(task.id);
-    const same = last && JSON.stringify(store.versionSnapshot(last.id)) === JSON.stringify(snap);
+    const same =
+      last && !this.closed.has(last.id) && JSON.stringify(store.versionSnapshot(last.id)) === JSON.stringify(snap);
     const version = snap && hb.files.length && !same ? store.addVersion(task.id, hb.files, snap) : null;
     // The log line names its version only when git kept it, so only then does the window offer its diff
     const kept = version !== null && (await this.chat.versions.mark(project.path, task.id, `version-${version}`));
@@ -453,6 +504,8 @@ export class Tasks {
 
   // The task's versions that git kept, numbered as the user sees them; none outside a git repository
   async versions(taskId: number, folder = this.projectOf(this.chat.store.readTask(taskId)).path) {
+    // A task that just stopped may still be keeping its last version
+    await this.closing.get(taskId);
     const kept = await this.chat.versions.kept(folder, taskId);
     if (!kept.includes('base')) return [];
     return this.chat.store
@@ -468,6 +521,80 @@ export class Tasks {
     if (!v?.files.includes(file)) return null;
     const [d] = await this.chat.versions.diff(folder, taskId, 'base', `version-${v.id}`, [file]);
     return d ? { label: v.label, diff: d } : null;
+  }
+
+  // The user's notes on lines of a version's diff go back as more words for the task; the lines are read here again, never taken from the window
+  async notes(taskId: number, versionId: number, notes: { file: string; from: number; to: number; text: string }[]) {
+    const read = [];
+    for (const note of notes) {
+      const change = await this.change(taskId, versionId, note.file);
+      const lines = change?.diff.lines ?? [];
+      const picked = lines.slice(note.from, note.to + 1);
+      if (
+        !change ||
+        note.to < note.from ||
+        picked.length !== note.to - note.from + 1 ||
+        picked.some((l) => l.kind === 'hunk')
+      )
+        throw new Error(`Task #${taskId} has no lines ${note.from}-${note.to} in ${note.file}`);
+      read.push({ ...note, label: change.label, lines });
+    }
+    return this.reopen(taskId, notesText(read));
+  }
+
+  // A task being undone is not reopened or resumed until its files are back
+  reverting = new Set<number>();
+
+  // An ended task's files go back as they were when it began; one changed since its last version is left and named
+  async revert(taskId: number): Promise<{ ok: true; restored: string[]; kept: string[] } | { ok: false; why: Say }> {
+    const { store, runs } = this.chat;
+    const task = store.readTask(taskId);
+    if (!ENDED.includes(task.status) || runs.ofTask(taskId).length || this.reverting.has(taskId))
+      return { ok: false, why: { code: 'revert.active', title: task.title } };
+    this.reverting.add(taskId);
+    try {
+      await this.closing.get(taskId);
+      return await this.putBack(task);
+    } finally {
+      this.reverting.delete(taskId);
+    }
+  }
+
+  private async putBack(
+    task: Task,
+  ): Promise<{ ok: true; restored: string[]; kept: string[] } | { ok: false; why: Say }> {
+    const { store, versions, runs, files } = this.chat;
+    const taskId = task.id;
+    const project = this.projectOf(task);
+    const last = (await this.versions(taskId, project.path)).at(-1);
+    if (!last) return { ok: false, why: { code: 'revert.none', title: task.title } };
+    // The files are held while they go back, so a task at work never writes one halfway
+    const locks = runs.locksOf(project);
+    const paths = last.files.map((f) => files.realPath(path.join(project.path, f)));
+    const holders = locks.blockers(taskId, paths);
+    if (holders.length) return { ok: false, why: { code: 'revert.busy', title: task.title, tasks: holders } };
+    locks.take(taskId, paths);
+    try {
+      const { restored, kept } = await versions.restore(project.path, taskId, 'base', `version-${last.id}`, last.files);
+      if (!restored.length && !kept.length) return { ok: true, restored, kept };
+      store.addEvent({
+        sessionId: task.sessionId,
+        taskId,
+        memberId: null,
+        kind: 'revert',
+        say: { code: 'task.reverted', title: task.title, restored, kept },
+        detail: null,
+      });
+      this.chat.emit('changed', { topic: 'tasks', sessionId: task.sessionId });
+      if (restored.length)
+        this.chat.librarian.run(
+          task.sessionId,
+          `[Task #${taskId} undone] The user put ${restored.join(', ')} back as they were before task #${taskId} (${task.title}); what the wiki took from that task may no longer hold. Fold this into the wiki.`,
+        );
+      return { ok: true, restored, kept };
+    } finally {
+      locks.release(taskId);
+    }
   }
 
   // Files changed since the task began that this task wrote: under a path it reserved, or handed back by an earlier step

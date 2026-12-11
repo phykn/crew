@@ -3,8 +3,9 @@ import type { Message, Question, Session, Task } from '../../backend/domain/reco
 import { IMAGE_TYPES, type Image, imageUrl, type Mode } from '../../shared';
 import { CANCEL } from '../../backend/domain/answers';
 import { answerLabel, modeLabels, say } from '../locale';
-import { call, onChanged, onStream } from '../api';
+import { call, follow, onChanged, onStream } from '../api';
 import { Button } from '../ui/Button';
+import { Undo } from './Undo';
 import { Choice } from '../ui/Choice';
 import { FileInput, TextArea } from '../ui/Field';
 import { ListMenu, ListOption } from '../ui/Menu';
@@ -188,6 +189,7 @@ export function Chat({
           >
             {m.taskId && (
               <ReportFiles
+                sessionId={session.id}
                 taskId={m.taskId}
                 title={tasks.find((t) => t.id === m.taskId)?.title ?? ''}
                 onChanges={onChanges}
@@ -482,22 +484,28 @@ function CopyAnswer({ text }: { text: string }) {
 
 // Under a finished task's report: the files its last kept version changed, each opening its diff
 function ReportFiles({
+  sessionId,
   taskId,
   title,
   onChanges,
 }: {
+  sessionId: number;
   taskId: number;
   title: string;
   onChanges: (target: ChangesTarget) => void;
 }) {
   const [last, setLast] = useState<{ id: number; files: string[] } | null>(null);
-  useEffect(() => {
-    let live = true;
-    void call('tasks.versions', { id: taskId }).then((vs) => live && setLast(vs.at(-1) ?? null));
-    return () => {
-      live = false;
-    };
-  }, [taskId]);
+  // A reopened task's later version is what its links and its undo name
+  useEffect(
+    () =>
+      follow(
+        () => call('tasks.versions', { id: taskId }),
+        (vs) => setLast(vs.at(-1) ?? null),
+        (topic) => topic === 'tasks',
+        sessionId,
+      ),
+    [sessionId, taskId],
+  );
   if (!last?.files.length) return null;
   return (
     <div className="report-files">
@@ -512,6 +520,16 @@ function ReportFiles({
           {file}
         </Button>
       ))}
+      <Undo
+        sessionId={sessionId}
+        taskId={taskId}
+        title={title}
+        trigger={(open) => (
+          <Button variant="link" tone="danger" onClick={open}>
+            {t('undo.button')}
+          </Button>
+        )}
+      />
     </div>
   );
 }
