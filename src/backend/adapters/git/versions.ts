@@ -81,7 +81,7 @@ async function restoreOne(dir: string, from: string, to: string, file: string) {
       windowsHide: true,
     });
     fs.mkdirSync(path.dirname(at), { recursive: true });
-    fs.writeFileSync(at, stdout);
+    fs.writeFileSync(at, stat ? endingsOf(fs.readFileSync(at), stdout) : stdout);
     if (was.mode === '100755') fs.chmodSync(at, 0o755);
   } else {
     fs.rmSync(at, { force: true });
@@ -90,6 +90,15 @@ async function restoreOne(dir: string, from: string, to: string, file: string) {
       fs.rmdirSync(up);
   }
   return true;
+}
+
+// A conversion such as core.autocrlf forgets the file's own line endings, so they follow the file as the task left it
+function endingsOf(now: Buffer, text: Buffer) {
+  if (text.includes(0) || now.includes(0)) return text;
+  const crlf = (b: Buffer) => b.includes('\r\n');
+  if (crlf(now) === crlf(text) || !now.includes('\n')) return text;
+  const lf = text.toString('utf8').replace(/\r\n/g, '\n');
+  return Buffer.from(crlf(now) ? lf.replace(/\n/g, '\r\n') : lf, 'utf8');
 }
 
 // Commits the project folder as it is now, uncommitted work included, under ref; false when the folder is not in a git repository

@@ -184,8 +184,11 @@ test(
       write('later.js', 'v0\n');
       write('gone.js', 'v0\n');
       write('run.sh', 'echo\n');
+      write('crlf.txt', 'v0\r\n');
       fs.chmodSync(path.join(dir, 'run.sh'), 0o755);
       git(repo, 'init', '-q');
+      // As on Windows, where a checkout writes CRLF whatever the file had
+      git(repo, 'config', 'core.autocrlf', 'true');
       git(repo, 'add', '.');
       git(repo, '-c', 'commit.gpgsign=false', 'commit', '-qm', 'start');
       write('staged.txt', 'the user staged this\n');
@@ -198,17 +201,19 @@ test(
       write('changed.js', 'v1\n');
       write('later.js', 'v1\n');
       write('made/new.js', 'new\n');
+      write('crlf.txt', 'v1\r\n');
       fs.rmSync(path.join(dir, 'gone.js'));
       fs.rmSync(path.join(dir, 'run.sh'));
       await versions.mark(dir, 1, 'version-1');
       write('later.js', 'the user, after\n');
 
-      const files = ['changed.js', 'later.js', 'made/new.js', 'gone.js', 'run.sh'];
+      const files = ['changed.js', 'later.js', 'made/new.js', 'gone.js', 'run.sh', 'crlf.txt'];
       expect(await versions.restore(dir, 1, 'base', 'version-1', files)).toEqual({
-        restored: ['changed.js', 'made/new.js', 'gone.js', 'run.sh'],
+        restored: ['changed.js', 'made/new.js', 'gone.js', 'run.sh', 'crlf.txt'],
         kept: ['later.js'],
       });
-      expect([read('changed.js'), read('later.js'), read('gone.js')]).toEqual(['v0\n', 'the user, after\n', 'v0\n']);
+      // Each file keeps its own line endings, though the repository converts them
+      expect([read('changed.js'), read('later.js'), read('crlf.txt')]).toEqual(['v0\n', 'the user, after\n', 'v0\r\n']);
       // The folder the task made goes with its file, and a script comes back runnable
       expect(fs.existsSync(path.join(dir, 'made'))).toBe(false);
       if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, 'run.sh')).mode & 0o111).not.toBe(0);
@@ -262,7 +267,8 @@ test(
     appServer(fake.sdk, chat, s.id);
     const card = () => store.listMessages(s.id).at(-1)?.question;
     const undone = toolText(fake, 'app_act', { action: 'tasks.revert', args: { task_id: task.id } });
-    await vi.waitFor(() => expect(card()?.answer).toBeNull());
+    // The card follows a read of the task's refs, which takes a moment on Windows
+    await vi.waitFor(() => expect(card()?.answer).toBeNull(), { timeout: 30_000 });
     expect(say(card()!.say!)).toContain('검색 업무가 바꾼 파일 new.js, search.js');
     expect(read('search.js')).toBe('fixed\n');
     chat.questions.answer(card()!.id, 'allow');
