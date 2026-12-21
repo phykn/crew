@@ -78,7 +78,6 @@ code {
 }
 
 /* Red is only for failure and delete */
-.task-confirm,
 .log-row[data-bad] .log-text,
 .workflow-note.bad,
 .log-detail .removed {
@@ -218,9 +217,9 @@ code {
   gap: var(--sp-2);
 }
 
-/* The folder lines up with the first four tabs below it, the ones about its work; the session, named after what was asked, takes the rest, and the folder gives way once the session would be shorter than its minimum */
+/* The folder lines up with the first two tabs below it; the session, named after what was asked and so the longer of the two, takes the rest, and the folder gives way once the session would be shorter than its minimum */
 .project-picker {
-  flex: 0 1 calc(4 * var(--w-tab) + 3 * var(--sp-1));
+  flex: 0 1 calc(2 * var(--w-tab) + var(--sp-1));
   min-width: 0;
 }
 .session-picker {
@@ -246,6 +245,7 @@ code {
   min-height: 0;
   overflow: auto;
 }
+.tab-body[data-state='active']:has(.no-project),
 .tab-body[data-state='active']:has(.chat),
 .tab-body[data-state='active']:has(.log),
 .tab-body[data-state='active']:has(.memory),
@@ -269,9 +269,14 @@ code {
   min-width: 0;
 }
 
+/* The sheets scroll past a short window */
+.connections {
+  overflow-y: auto;
+}
 /* Connections: one sheet per service, its name and state on top, its key below; the one in use is edged in the emphasis colour */
 .connection {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--sp-2);
   padding: var(--sp-3);
@@ -281,6 +286,7 @@ code {
 }
 .connection-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
 }
@@ -300,6 +306,7 @@ code {
 }
 .connection-key {
   display: flex;
+  align-items: flex-end;
   gap: var(--sp-2);
 }
 .connection-input {
@@ -311,11 +318,45 @@ code {
 .chat {
   gap: 0;
 }
+.conversation {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+/* Over the conversation's corner while its newest line is out of sight */
+.to-latest {
+  position: absolute;
+  right: var(--sp-2);
+  bottom: var(--sp-3);
+}
+/* A session with nothing in it yet: what to do, and a few asks to start from */
+.chat-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: min(100%, var(--w-start));
+  margin: auto;
+}
+.chat-start h2 {
+  margin: 0;
+  color: var(--text-heading);
+  font-size: var(--fs-xl);
+  text-align: center;
+}
+.chat-start p {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-muted);
+  font-family: var(--font-text);
+  line-height: var(--lh-text);
+  text-align: center;
+}
 .messages {
   flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
+  min-width: 0;
   overflow-y: auto;
   padding: var(--sp-1) var(--sp-1) var(--sp-3);
 }
@@ -346,12 +387,89 @@ code {
   border-color: var(--status-info-edge);
   border-radius: var(--r-lg) var(--bw) var(--r-lg) var(--r-lg);
 }
-.bubble code {
+.bubble code,
+.md code {
   padding: var(--bw-thin) var(--sp-1);
   background: var(--highlight);
   border-radius: var(--r-sm);
   color: var(--text-heading);
   font-size: var(--fs-sm);
+}
+/* A long word in an answer breaks inside its bubble, and a wide table or code scrolls there */
+.message .bubble {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* What an agent wrote: blocks one gap apart, lines inside a block as they were written */
+.md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  white-space: normal;
+}
+.md :is(p, ul, ol, pre, blockquote, h4, hr) {
+  margin: 0;
+}
+.md :is(p, li, h4, th, td) {
+  white-space: pre-wrap;
+}
+.md h4 {
+  color: var(--text-heading);
+  font-size: inherit;
+  font-weight: var(--fw-bold);
+}
+.md > h4:not(:first-child) {
+  margin-top: var(--sp-1);
+}
+.md :is(ul, ol) {
+  padding-left: calc(var(--sp-4) + var(--sp-1));
+}
+.md li > :is(p, ul, ol, pre, blockquote, .md-table) {
+  margin-top: var(--sp-1);
+}
+.md li + li {
+  margin-top: var(--sp-1);
+}
+.md pre {
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-control);
+  border-radius: var(--r-sm);
+}
+.md pre code {
+  padding: 0;
+  background: none;
+  color: var(--text);
+  /* Bars are hidden, so a long line wraps rather than run out of sight */
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.md blockquote {
+  padding-left: var(--sp-3);
+  border-left: var(--bw-frame) solid var(--border-subtle);
+  color: var(--text-muted);
+}
+.md hr {
+  border: none;
+  border-top: var(--bw) dashed var(--border-subtle);
+}
+.md-table {
+  overflow-x: auto;
+}
+.md table {
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.md :is(th, td) {
+  padding: var(--sp-1) var(--sp-2);
+  border: var(--bw-thin) solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+.md th {
+  background: var(--surface-control);
+  color: var(--text-heading);
 }
 .typing {
   color: var(--text-muted);
@@ -477,15 +595,29 @@ code {
 /* Pinned tasks: a notice strip, rows split by lines instead of boxed */
 .task-cards {
   display: flex;
+  flex: none;
   flex-direction: column;
+  max-height: var(--h-tasks-max);
+  overflow-y: auto;
   margin: 0 0 var(--sp-2);
   padding: var(--sp-1) var(--sp-3);
   background: var(--highlight);
   border: var(--bw) solid var(--border-control);
   border-radius: var(--r);
 }
+.task-count {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  background: var(--highlight);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+/* The buttons go under the title rather than cut it short */
 .task-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) 0;
@@ -495,6 +627,19 @@ code {
   width: var(--icon-md);
   height: var(--icon-md);
   color: var(--text-emphasis);
+}
+.task-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+.task-head {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
 }
 .task-title {
   flex: 1;
@@ -532,6 +677,11 @@ code {
   background: var(--action-primary-edge);
   animation: blink var(--t-blink) steps(2) infinite;
 }
+@media (prefers-reduced-motion: reduce) {
+  .task-pill[data-tone='work']::before {
+    animation: none;
+  }
+}
 @keyframes blink {
   50% {
     opacity: 0;
@@ -541,6 +691,7 @@ code {
   flex: none;
 }
 .task-confirm {
+  color: var(--status-bad-edge);
   display: flex;
   flex: none;
   align-items: center;
@@ -635,7 +786,8 @@ code {
 }
 .diff-line {
   padding: 0 var(--sp-2);
-  white-space: pre;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .diff-line[data-kind='add'] {
   background: var(--status-ok-bg);
@@ -649,25 +801,29 @@ code {
   color: var(--text-muted);
 }
 
+.diff-line[data-noted] {
+  box-shadow: inset var(--bw-frame) 0 var(--focus-ring);
+}
+
 /* Notes waiting to go, under the diff */
-.notes {
+.diff-notes {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
   margin-top: var(--sp-2);
 }
-.notes-item {
+.diff-note {
   display: flex;
   gap: var(--sp-2);
   align-items: baseline;
   font-size: var(--fs-sm);
 }
-.notes-text {
+.diff-note-text {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.notes-write {
+.diff-note-write {
   width: 100%;
 }
 
@@ -744,28 +900,22 @@ code {
   font-size: var(--fs-sm);
   line-height: var(--lh-text);
 }
-.def-body > :first-child {
-  margin-top: 0;
-}
-.def-body h4 {
-  margin: var(--sp-3) 0 var(--sp-1);
-  color: var(--text-emphasis);
-}
-.def-body p,
-.def-body ul {
-  margin: 0 0 var(--sp-2);
-}
-.def-body ul {
-  padding-left: var(--sp-4);
-}
 
 /* Log */
 /* Runs, time, and cost sit apart by space alone, without separators */
 .usage-toggle {
   display: inline-flex;
+  align-items: center;
   gap: var(--sp-3);
 }
 
+.usage-toggle .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+.usage-toggle[aria-expanded='true'] .icon {
+  transform: rotate(180deg);
+}
 .usage {
   width: 100%;
   border-collapse: separate;
@@ -854,17 +1004,17 @@ code {
   padding: var(--sp-2) var(--sp-3);
   font-size: var(--fs-sm);
 }
-.log-detail h4 {
+.log-detail section > h4 {
   margin: var(--sp-2) 0 var(--sp-1);
   color: var(--text-muted);
   font-size: var(--fs-xs);
   font-weight: normal;
 }
-.log-detail ul {
+.log-detail section > ul {
   margin: 0;
   padding-left: var(--sp-4);
 }
-.log-detail pre {
+.log-detail section > pre {
   margin: 0;
   padding: var(--sp-2);
   background: var(--surface-control);
@@ -880,8 +1030,6 @@ code {
 }
 .log-body {
   margin: var(--sp-2) 0 0;
-  color: var(--text-muted);
-  white-space: pre-wrap;
 }
 
 /* Memory: toolbar, then the document filling the tab, then its changes */
@@ -956,7 +1104,6 @@ code {
   margin: 0;
   font-size: var(--fs-md);
   line-height: var(--lh-doc);
-  white-space: pre-wrap;
 }
 .wiki-timeline {
   flex: 0 1 auto;
@@ -1033,6 +1180,14 @@ code {
 .wiki-graph .react-flow {
   --xy-background-color: var(--surface-sheet);
   --xy-background-pattern-color: var(--border-subtle);
+  --xy-edge-stroke: var(--border-control);
+  --xy-edge-stroke-selected: var(--focus-ring);
+  --xy-edge-stroke-width: 2;
+  --xy-controls-button-background-color: var(--surface-control);
+  --xy-controls-button-background-color-hover: var(--highlight);
+  --xy-controls-button-color: var(--text);
+  --xy-controls-button-color-hover: var(--text);
+  --xy-controls-button-border-color: var(--border-control);
 }
 .workflow-node {
   width: var(--w-node);
@@ -1043,6 +1198,15 @@ code {
   border-radius: var(--r);
   color: var(--text);
   font-size: var(--fs-sm);
+}
+.react-flow__node.selected .workflow-node {
+  background: var(--highlight);
+  border-color: var(--emphasis);
+}
+/* The library takes the browser's own ring off its nodes */
+.react-flow__node:focus-visible > div {
+  outline: var(--bw) solid var(--focus-ring);
+  outline-offset: var(--bw);
 }
 /* Big dots to drag a link from and onto */
 .workflow-node .react-flow__handle {
@@ -1077,6 +1241,9 @@ code {
 /* Name and owner share the first row; what follows takes the full width */
 .workflow-side > :nth-child(n + 3) {
   grid-column: 1 / -1;
+}
+.step-remove {
+  justify-self: end;
 }
 .side-text {
   min-height: var(--h-side-textarea);
@@ -1140,8 +1307,11 @@ code {
 .tree-session + .tree-session {
   border-top: var(--bw) dashed var(--border-subtle);
 }
-.tree-session-name {
+.tree-session-open {
   flex: 1;
+  min-width: 0;
+}
+.tree-session-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1289,4 +1459,5 @@ code {
   flex-direction: column;
   align-items: center;
   gap: var(--sp-3);
+  margin: auto;
 }

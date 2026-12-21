@@ -34,7 +34,11 @@ export function WikiGraph({ graph, onOpen }: { graph: Graph; onOpen: (title: str
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
-        onNodeClick={(_, n) => onOpen(n.id)}
+        // A click and the Enter key both select, and a selected document opens
+        onNodesChange={(changes) => {
+          for (const c of changes) if (c.type === 'select' && c.selected) onOpen(c.id);
+        }}
+        nodesDraggable={false}
         nodesConnectable={false}
         defaultEdgeOptions={{ type: 'straight' }}
         colorMode="light"

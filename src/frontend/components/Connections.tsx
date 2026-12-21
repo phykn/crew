@@ -6,7 +6,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Confirm } from '../ui/Confirm';
 import { Choice } from '../ui/Choice';
-import { Input } from '../ui/Field';
+import { Input, Label } from '../ui/Field';
 import { t } from '../lang';
 
 type Provider = Awaited<ReturnType<typeof call<'connections.list'>>>[number];
@@ -96,8 +96,9 @@ function OpenCodeConnection({ active, model, path }: { active: boolean; model: s
     <section className="connection" aria-label={label} data-active={active || undefined}>
       <header className="connection-head">
         <h3>{label}</h3>
-        {active && <Badge>{t('connect.inUse')}</Badge>}
+        {active && <Badge tone="ok">{t('connect.inUse')}</Badge>}
         {(!catalog || busy) && <Badge tone="wait">{t('connect.checking')}</Badge>}
+        {!result && catalog && !catalog.ok && <Badge tone="bad">{t('connect.notOk')}</Badge>}
         {result && <Badge tone={result.ok ? 'ok' : 'bad'}>{t(result.ok ? 'connect.ok' : 'connect.notOk')}</Badge>}
         <span className="connection-actions">
           <Button disabled={!catalog || busy} onClick={reload}>
@@ -125,15 +126,15 @@ function OpenCodeConnection({ active, model, path }: { active: boolean; model: s
         <p className="connection-how">{t('connect.opencodePlugins', { names: catalog.plugins.join(', ') })}</p>
       )}
       <form className="connection-key" onSubmit={savePath}>
-        <Input
-          size="md"
-          className="connection-input"
-          aria-label={t('connect.opencodePath')}
-          placeholder={catalog?.ok ? catalog.binary : t('connect.opencodePathAuto')}
-          value={file}
-          spellCheck={false}
-          onChange={(e) => setFile(e.target.value)}
-        />
+        <Label text={t('connect.opencodePath')} className="connection-input">
+          <Input
+            size="md"
+            placeholder={catalog?.ok ? catalog.binary : t('connect.opencodePathAuto')}
+            value={file}
+            spellCheck={false}
+            onChange={(e) => setFile(e.target.value)}
+          />
+        </Label>
         <Button type="submit" disabled={busy || file.trim() === (path ?? '')}>
           {t('action.save')}
         </Button>
@@ -202,7 +203,7 @@ function Connection({ provider: p }: { provider: Provider }) {
     <section className="connection" aria-label={names.label} data-active={p.active || undefined}>
       <header className="connection-head">
         <h3>{names.label}</h3>
-        {p.active && <Badge>{t('connect.inUse')}</Badge>}
+        {p.active && <Badge tone="ok">{t('connect.inUse')}</Badge>}
         {account === 'checking' && <Badge tone="wait">{t('connect.checking')}</Badge>}
         {account && account !== 'checking' && (
           <Badge tone={account.ok ? 'ok' : 'bad'}>{account.ok ? t('connect.ok') : t('connect.notOk')}</Badge>

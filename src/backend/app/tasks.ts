@@ -278,6 +278,12 @@ export class Tasks {
     if (closing) await closing;
     try {
       await this.steps(taskId, current);
+    } catch (err) {
+      // Nothing waits on a drive, so an error here would leave the task at work forever with no word to the user
+      if (!current()) return;
+      const task = store.readTask(taskId);
+      if (task.status === 'stopping') this.move(taskId, 'STOPPED', '', { code: 'task.stopped', title: task.title });
+      else this.fail(task, { code: 'judged', text: err instanceof Error ? err.message : String(err) });
     } finally {
       if (current()) this.driving.delete(taskId);
     }
@@ -305,8 +311,11 @@ export class Tasks {
         this.move(taskId, 'REVIEW', judge.label, { code: 'task.stage', stage: judge.label });
         const r = await this.runStep(task, judge, current);
         if (!current()) return;
-        if (r === LIMIT) return this.pause(store.readTask(taskId));
-        if (r !== DONE && store.readTask(taskId).status !== 'stopping') return this.fail(store.readTask(taskId), r);
+        const now = store.readTask(taskId);
+        // A stop pressed meanwhile is what ends the task, whatever its runs came to
+        if (now.status === 'stopping') continue;
+        if (r === LIMIT) return this.pause(now);
+        if (r !== DONE) return this.fail(now, r);
         continue;
       }
       // What went before a re-plan or the user's new words counts no more, so the loop counts start over
@@ -335,10 +344,12 @@ export class Tasks {
       }
       const results = await Promise.all(ready.map((s) => this.runStep(task, s, current)));
       if (!current()) return;
+      const now = store.readTask(taskId);
+      if (now.status === 'stopping') continue;
       // A usage limit pauses the task instead of failing it: nothing is wrong with the work, it can resume later
-      if (results.includes(LIMIT)) return this.pause(store.readTask(taskId));
+      if (results.includes(LIMIT)) return this.pause(now);
       const broken = results.find((r) => r !== DONE);
-      if (broken && store.readTask(taskId).status !== 'stopping') return this.fail(store.readTask(taskId), broken);
+      if (broken) return this.fail(now, broken);
     }
   }
 

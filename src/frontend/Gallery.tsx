@@ -38,6 +38,7 @@ export function Gallery() {
           <Button pressed>눌림</Button>
           <Button disabled>비활성</Button>
           <Button dirty>저장 안 함</Button>
+          <Button tone="danger">위험</Button>
         </Row>
         <Row label="wrap">
           <Button size="lg" wrap className="gallery-wrap">

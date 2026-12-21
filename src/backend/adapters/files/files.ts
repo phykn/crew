@@ -20,19 +20,36 @@ const SKIP = new Set([
   'build',
 ]);
 
-const hashFile = (file: string) => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+// What a file that cannot be read (no permission, or locked on Windows) hashes to: it is there, and nothing more is known
+const UNREADABLE = 'unreadable';
+
+// Other programs work in the folder too, so a file may go between being listed and being read; one bad file must not
+// stop a task. Null for one that is gone
+function tryRead<T>(read: () => T, blocked: T): T | null {
+  try {
+    return read();
+  } catch (err) {
+    return ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '') ? null : blocked;
+  }
+}
+
+const hashFile = (file: string) =>
+  tryRead(() => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex'), UNREADABLE);
 
 // The project folder and the crew's output folders, read and written on the local disk
 export class DiskFiles implements Files {
   snapshot(root: string): Snapshot {
     const out: Snapshot = {};
+    const list = (dir: string) => fs.readdirSync(dir, { withFileTypes: true });
     const walk = (dir: string) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      // A project folder that is gone, such as on a drive pulled out, must not read as one with every file deleted
+      for (const entry of dir === root ? list(dir) : (tryRead(() => list(dir), []) ?? [])) {
         if (SKIP.has(entry.name)) continue;
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(full);
-        else if (entry.isFile() && fs.statSync(full).size <= 2_000_000) {
-          out[path.relative(root, full).split(path.sep).join('/')] = hashFile(full);
+        else if (entry.isFile() && (tryRead(() => fs.statSync(full).size, 0) ?? Infinity) <= 2_000_000) {
+          const hash = hashFile(full);
+          if (hash) out[path.relative(root, full).split(path.sep).join('/')] = hash;
         }
       }
     };
@@ -44,10 +61,13 @@ export class DiskFiles implements Files {
     const out: Snapshot = {};
     for (const p of paths) {
       const rel = path.relative(root, p).split(path.sep).join('/');
-      if (!fs.existsSync(p)) continue;
-      if (fs.statSync(p).isDirectory()) {
-        for (const [k, v] of Object.entries(this.snapshot(p))) out[rel ? `${rel}/${k}` : k] = v;
-      } else out[rel] = hashFile(p);
+      if (tryRead(() => fs.statSync(p).isDirectory(), false)) {
+        for (const [k, v] of Object.entries(tryRead(() => this.snapshot(p), {}) ?? {}))
+          out[rel ? `${rel}/${k}` : k] = v;
+      } else {
+        const hash = hashFile(p);
+        if (hash) out[rel] = hash;
+      }
     }
     return out;
   }

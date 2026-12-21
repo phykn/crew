@@ -626,3 +626,36 @@ test('a step that keeps handing back without what the next step needs fails with
   const failed = store.listEvents(s.id).find((e) => e.say?.code === 'step.failed')!;
   expect(JSON.parse(failed.detail!).errors).toEqual(Array(4).fill('missing checks'));
 });
+
+test('a stop pressed while a usage limit is settling stops the task instead of leaving it stopping', async () => {
+  const limited: Turn = (p, o) => [
+    { type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } } as never,
+    ...(reply('', 'r')(p, o) as never[]),
+  ];
+  const { store, chat, p, s } = openChat({
+    '코드 작성': [handback('c', { summary: 'x' })],
+    '코드 검토': [limited],
+    시험: [never],
+    통역: [reply('보고')],
+  });
+  const task = chat.tasks.start(s.id, 'code', 't', 'r', store.readMember(p.id, 'coder'), true);
+  await vi.waitFor(() =>
+    expect(store.listStepRuns(task.id).map((r) => `${r.stepId} ${r.status}`)).toEqual(
+      expect.arrayContaining(['review stopped', 'test running']),
+    ),
+  );
+  chat.tasks.stop(task.id);
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('stopped'));
+  expect(chat.tasks.resume(task.id)).toBe(true);
+  chat.tasks.stop(task.id);
+});
+
+test('an error nobody expected ends the task with its words, instead of leaving it at work', async () => {
+  const { store, chat, s } = openChat({ 통역: [reply('보고')] });
+  chat.tasks.steps = async () => {
+    throw new Error('disk gone');
+  };
+  const task = chat.tasks.start(s.id, 'code', 't', 'r');
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('failed'));
+  expect(JSON.stringify(store.listEvents(s.id))).toContain('disk gone');
+});

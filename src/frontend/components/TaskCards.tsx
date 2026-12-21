@@ -49,92 +49,120 @@ export function TaskCards({
   onLog: (taskId: number) => void;
   onAnswer: (questionId: number) => void;
 }) {
-  const open = tasks.filter((task) => task.status !== 'done' && !task.dismissed);
+  const question = (task: Task) =>
+    messages.find((m) => m.question?.taskId === task.id && m.question.answer === null)?.question;
+  // Past a few the strip scrolls, so what waits on the user comes first, then what is at work
+  const rank = (task: Task) => (question(task) ? 0 : ACTIVE.includes(task.status) ? 1 : 2);
+  const open = tasks.filter((task) => task.status !== 'done' && !task.dismissed).sort((a, b) => rank(a) - rank(b));
   // Stop asks once inline, since a click cuts off the work in progress
   const [stopping, setStopping] = useState<number | null>(null);
+  // The keyboard goes back to the stop button it came from
+  const [kept, setKept] = useState<number | null>(null);
   if (!open.length) return null;
   return (
     <section className="task-cards" aria-label={t('task.open')}>
+      {/* Past two the strip may scroll, and nothing else says there are more */}
+      {open.length > 2 && <p className="task-count">{t('task.count', { n: open.length })}</p>}
       {open.map((task) => {
-        const asking = messages.find((m) => m.question?.taskId === task.id && m.question.answer === null)?.question;
+        const asking = question(task);
         const p = pill(task, !!asking);
         const stoppable = ACTIVE.includes(task.status);
         return (
           <div
             className="task-card"
             key={task.id}
+            role="group"
             data-status={task.status}
             aria-label={t('task.card', { title: task.title })}
           >
-            <KindIcon kind={task.kind} />
-            <span className="task-title">{task.title}</span>
-            <span className="task-pill" data-tone={p.tone}>
-              {p.text}
+            <span className="task-head">
+              <KindIcon kind={task.kind} />
+              <span className="task-title" title={task.title}>
+                {task.title}
+              </span>
+              <span className="task-pill" data-tone={p.tone}>
+                {p.text}
+              </span>
             </span>
-            {asking && (
-              <TaskLink variant="primary" onClick={() => onAnswer(asking.id)}>
-                {t('task.answer')}
-              </TaskLink>
-            )}
-            {stoppable && stopping !== task.id && (
-              <TaskLink onClick={() => setStopping(task.id)}>{t('task.stop')}</TaskLink>
-            )}
-            {stoppable && stopping === task.id && (
-              <span className="task-confirm" role="group" aria-label={t('task.stopConfirm')}>
-                {t('task.stopAsk')}
+            <span className="task-actions">
+              {asking && (
+                <TaskLink variant="primary" onClick={() => onAnswer(asking.id)}>
+                  {t('task.answer')}
+                </TaskLink>
+              )}
+              {stoppable && stopping !== task.id && (
                 <TaskLink
-                  variant="primary"
-                  tone="danger"
-                  onClick={() => {
-                    setStopping(null);
-                    call('tasks.stop', { id: task.id });
-                  }}
+                  autoFocus={kept === task.id}
+                  onBlur={() => setKept(null)}
+                  onClick={() => setStopping(task.id)}
                 >
                   {t('task.stop')}
                 </TaskLink>
-                <TaskLink variant="quiet" onClick={() => setStopping(null)}>
-                  {t('action.cancel')}
-                </TaskLink>
-              </span>
-            )}
-            {['stopped', 'failed'].includes(task.status) && (
-              <TaskLink onClick={() => call('tasks.resume', { id: task.id })}>{t('task.resume')}</TaskLink>
-            )}
-            <TaskLink onClick={() => onLog(task.id)}>{t('tab.log')}</TaskLink>
-            {['stopped', 'failed'].includes(task.status) && (
-              <Undo
-                sessionId={task.sessionId}
-                taskId={task.id}
-                title={task.title}
-                trigger={(open) => (
-                  <TaskLink tone="danger" onClick={open}>
-                    {t('undo.button')}
+              )}
+              {stoppable && stopping === task.id && (
+                <span className="task-confirm" role="group" aria-label={t('task.stopConfirm')}>
+                  {t('task.stopAsk')}
+                  <TaskLink
+                    variant="primary"
+                    tone="danger"
+                    onClick={() => {
+                      setStopping(null);
+                      call('tasks.stop', { id: task.id });
+                    }}
+                  >
+                    {t('task.stop')}
                   </TaskLink>
-                )}
-              />
-            )}
-            {['stopped', 'failed'].includes(task.status) && (
-              <Button
-                variant="quiet"
-                size="sm"
-                iconOnly
-                bare
-                className="task-dismiss"
-                aria-label={t('task.dismiss')}
-                title={t('task.dismiss')}
-                onClick={() => call('tasks.dismiss', { id: task.id })}
-              >
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path
-                    d="M6 6l8 8M14 6l-8 8"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </Button>
-            )}
+                  <TaskLink
+                    variant="quiet"
+                    autoFocus
+                    onClick={() => {
+                      setStopping(null);
+                      setKept(task.id);
+                    }}
+                  >
+                    {t('action.cancel')}
+                  </TaskLink>
+                </span>
+              )}
+              {['stopped', 'failed'].includes(task.status) && (
+                <TaskLink onClick={() => call('tasks.resume', { id: task.id })}>{t('task.resume')}</TaskLink>
+              )}
+              <TaskLink onClick={() => onLog(task.id)}>{t('tab.log')}</TaskLink>
+              {['stopped', 'failed'].includes(task.status) && (
+                <Undo
+                  sessionId={task.sessionId}
+                  taskId={task.id}
+                  title={task.title}
+                  trigger={(open) => (
+                    <TaskLink tone="danger" onClick={open}>
+                      {t('undo.button')}
+                    </TaskLink>
+                  )}
+                />
+              )}
+              {['stopped', 'failed'].includes(task.status) && (
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  iconOnly
+                  bare
+                  className="task-dismiss"
+                  aria-label={t('task.dismiss')}
+                  title={t('task.dismiss')}
+                  onClick={() => call('tasks.dismiss', { id: task.id })}
+                >
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path
+                      d="M6 6l8 8M14 6l-8 8"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </Button>
+              )}
+            </span>
           </div>
         );
       })}

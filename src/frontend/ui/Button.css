@@ -98,6 +98,11 @@
   color: var(--text-muted);
 }
 
+/* A removal says so before it is pointed at */
+.ui-button--secondary.ui-button--danger:not(:disabled) {
+  color: var(--status-bad-edge);
+}
+
 /* Quiet: no chrome until pointed at; a removal turns red */
 .ui-button--quiet {
   border-radius: var(--r-sm);

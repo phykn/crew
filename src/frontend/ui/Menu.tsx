@@ -59,16 +59,19 @@ export function ListMenu({ label, className, children }: { label: string; classN
 }
 
 export function ListOption({
+  id,
   selected,
   onPick,
   children,
 }: {
+  id?: string;
   selected: boolean;
   onPick: () => void;
   children: ReactNode;
 }) {
   return (
     <li
+      id={id}
       role="option"
       aria-selected={selected}
       className="ui-menu-item"

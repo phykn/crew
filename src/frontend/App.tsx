@@ -72,10 +72,31 @@ export function App() {
     [session?.id],
   );
 
+  // With nothing open the one thing to do is open a folder, so every tab about a project says so with a button
+  const start = (
+    <div className="no-project">
+      <Empty>{t('app.noProject')}</Empty>
+      <Button variant="primary" size="lg" onClick={() => guard(ws.openFolder)}>
+        {t('project.open')}
+      </Button>
+    </div>
+  );
+
   return (
     <div className="app">
       <TitleBar />
-      <ProjectTree open={tree} onClose={() => setTree(false)} onDeleted={ws.afterDelete} />
+      <ProjectTree
+        open={tree}
+        current={session?.id ?? null}
+        onOpen={(p, sessionId) => {
+          setTree(false);
+          // The unsaved workflow belongs to the project, so only leaving that asks
+          if (p.id === project?.id) void ws.selectProject(p, sessionId);
+          else guard(() => ws.selectProject(p, sessionId));
+        }}
+        onClose={() => setTree(false)}
+        onDeleted={ws.afterDelete}
+      />
       <main className="body">
         <section className="camp" aria-label={t('app.camp')}>
           <Camp members={members} session={session} onPick={openLog} />
@@ -137,28 +158,28 @@ export function App() {
                   onChanges={setChanges}
                 />
               ) : (
-                // With nothing open the one thing to do is open a folder, so it is a button here and not only a line
-                <div className="no-project">
-                  <Empty>{t('app.noProject')}</Empty>
-                  <Button variant="primary" size="lg" onClick={() => guard(ws.openFolder)}>
-                    {t('project.open')}
-                  </Button>
-                </div>
+                start
               )}
             </TabPanel>
             <TabPanel value="log" className="tab-body">
-              {session && (
+              {!session ? (
+                start
+              ) : (
                 <Log session={session} members={members} taskId={logTask} onTask={setLogTask} onChanges={setChanges} />
               )}
             </TabPanel>
             <TabPanel value="memory" className="tab-body">
-              {project && (
+              {!project ? (
+                start
+              ) : (
                 <Memory projectId={project.id} members={members} memberId={memoryOf} onMember={setMemoryOf} />
               )}
             </TabPanel>
             {/* Kept mounted so unsaved edits survive a look at another tab */}
             <TabPanel value="workflow" className="tab-body" forceMount>
-              {project && (
+              {!project ? (
+                start
+              ) : (
                 <WorkflowView
                   project={project}
                   members={members}

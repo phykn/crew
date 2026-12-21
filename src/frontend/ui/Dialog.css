@@ -22,6 +22,9 @@
   color: var(--text);
   transform: translate(-50%, -50%);
 }
+.ui-dialog:focus {
+  outline: none;
+}
 .ui-dialog--md {
   width: min(var(--w-dialog), var(--w-dialog-max));
 }
@@ -55,6 +58,8 @@
 }
 .ui-dialog-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--sp-2);
 }

@@ -111,7 +111,12 @@ async function mark(dir: string, ref: string) {
     // A copy of the user's index keeps their staged files untouched and lets git skip rehashing unchanged files
     const index = path.join(os.tmpdir(), `crew-index-${process.pid}-${crypto.randomUUID()}`);
     const real = path.resolve(dir, indexPath);
-    if (fs.existsSync(real)) fs.copyFileSync(real, index);
+    if (fs.existsSync(real)) {
+      fs.copyFileSync(real, index);
+      // git rehashes a file no older than the index; a copy with a later time would hide an edit made just after an add
+      const { atime, mtime } = fs.statSync(real);
+      fs.utimesSync(index, atime, mtime);
+    }
     try {
       const env = { ...IDENTITY, GIT_INDEX_FILE: index };
       await git(dir, ['add', '-A', '--', '.'], env);
@@ -173,7 +178,8 @@ async function diff(dir: string, from: string, to: string, files: string[]): Pro
     else if (line.startsWith('new file mode')) cur.status = 'added';
     else if (line.startsWith('deleted file mode')) cur.status = 'deleted';
     else if (line.startsWith('Binary files')) cur.binary = true;
-    else if (line.startsWith('+++ ') || line.startsWith('--- ') || line.startsWith('index ')) continue;
+    // Only before the first hunk: past it, `--- x` is a removed line that itself starts with `-- `
+    else if (!cur.lines.length && /^(\+\+\+|---|index) /.test(line)) continue;
     // Past this a file's diff is cut, so one huge generated file cannot freeze the window
     else if (cur.lines.length >= 3000) cur.cut = true;
     else if (line.startsWith('@@')) cur.lines.push({ kind: 'hunk', text: line });

@@ -10,6 +10,8 @@ import { Choice } from '../ui/Choice';
 import { FileInput, TextArea } from '../ui/Field';
 import { ListMenu, ListOption } from '../ui/Menu';
 import type { ChangesTarget } from './Changes';
+import { DownIcon } from './Icons';
+import { Inline, Markdown } from './Markdown';
 import { TaskCards } from './TaskCards';
 import { type Key, t } from '../lang';
 import { useStickToBottom } from '../stick';
@@ -23,6 +25,8 @@ const MODE_HINTS: Record<Mode, Key> = {
   auto: 'mode.auto.hint',
   bypass: 'mode.bypass.hint',
 };
+// Asks that suit any project, for a session with nothing in it yet
+const STARTERS: Key[] = ['chat.start.explain', 'chat.start.test', 'chat.start.docs'];
 // A message held back until 통역 is done answering
 type Queued = { id: number; sessionId: number; text: string; images: Image[] };
 
@@ -65,6 +69,8 @@ export function Chat({
   const [streaming, setStreaming] = useState<string | null>(null);
   // The session whose answering state the window has read; held messages wait until it is this one
   const [known, setKnown] = useState<number | null>(null);
+  // The session whose messages the window has read, so an empty one is told from one not read yet
+  const [read, setRead] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<Image[]>([]);
   const [queued, setQueued] = useState<Queued[]>([]);
@@ -73,6 +79,7 @@ export function Chat({
   const nextId = useRef(0);
   const list = useStickToBottom<HTMLDivElement>([session.id]);
   const picker = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const [pick, setPick] = useState(0);
   // A lone word after a slash lists the commands it could start
   const matches = /^\/\S*$/.test(draft) ? commands.filter((c) => `/${c.name}`.startsWith(draft)) : [];
@@ -80,7 +87,12 @@ export function Chat({
 
   useEffect(() => {
     let current = true;
-    const load = () => call('messages.list', { sessionId: session.id }).then((m) => current && setMessages(m));
+    const load = () =>
+      call('messages.list', { sessionId: session.id }).then((m) => {
+        if (!current) return;
+        setMessages(m);
+        setRead(session.id);
+      });
     const loadTasks = () => call('tasks.list', { sessionId: session.id }).then((t) => current && setTasks(t));
     load();
     loadTasks();
@@ -143,6 +155,11 @@ export function Chat({
     card?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
   }
 
+  function runCommand(command: (typeof commands)[number]) {
+    setDraft('');
+    command.run();
+  }
+
   // Now joins 통역's answer at once; later waits in line while 통역 is answering
   function send(later = false) {
     const text = draft.trim();
@@ -178,45 +195,90 @@ export function Chat({
   return (
     <div className="chat">
       <TaskCards tasks={tasks} messages={messages} onLog={onLog} onAnswer={showQuestion} />
-      <div ref={list.ref} className="messages" aria-label={t('tab.chat')} onScroll={list.onScroll}>
-        {messages.map((m) => (
-          <Bubble
-            key={m.id}
-            author={m.author}
-            text={m.say ? say(m.say) : m.text}
-            pictures={Array.from({ length: m.imageCount }, (_, n) => imageUrl(m.id, n, m.createdAt))}
-            question={m.question}
-          >
-            {m.taskId && (
-              <ReportFiles
-                sessionId={session.id}
-                taskId={m.taskId}
-                title={tasks.find((t) => t.id === m.taskId)?.title ?? ''}
-                onChanges={onChanges}
-              />
-            )}
-          </Bubble>
-        ))}
-        {streaming !== null && !landed && <Bubble author="secretary" text={streaming} pending />}
-        {queued
-          .filter((q) => q.sessionId === session.id)
-          .map((q) => (
-            <div key={q.id} className="message user queued" aria-label={t('chat.queued')}>
-              <div className="bubble">
-                <Pictures srcs={q.images.map(src)} />
-                {q.text}
-              </div>
-              <Button variant="link" tone="muted" size="sm" onClick={() => sendQueued(q)}>
-                {t('chat.sendNow')}
-              </Button>
+      <div className="conversation">
+        {/* A log, so a screen reader hears what comes in; words still streaming wait until they are whole */}
+        <div
+          ref={list.ref}
+          className="messages"
+          role="log"
+          aria-busy={streaming !== null}
+          aria-label={t('tab.chat')}
+          onScroll={list.onScroll}
+        >
+          {read === session.id && !messages.length && streaming === null && (
+            <div className="chat-start">
+              <h2>{t('chat.start.title')}</h2>
+              <p>{t('chat.start.how')}</p>
+              {STARTERS.map((key) => (
+                <Button
+                  key={key}
+                  size="lg"
+                  wrap
+                  // Words of the user's own in the box are never replaced
+                  disabled={!!draft.trim() && !STARTERS.some((k) => t(k) === draft)}
+                  onClick={() => {
+                    // Into the box rather than sent, so the user can make it their own first
+                    setDraft(t(key));
+                    box.current?.focus();
+                  }}
+                >
+                  {t(key)}
+                </Button>
+              ))}
             </div>
+          )}
+          {messages.map((m) => (
+            <Bubble
+              key={m.id}
+              author={m.author}
+              text={m.say ? say(m.say) : m.text}
+              pictures={Array.from({ length: m.imageCount }, (_, n) => imageUrl(m.id, n, m.createdAt))}
+              question={m.question}
+            >
+              {m.taskId && (
+                <ReportFiles
+                  sessionId={session.id}
+                  taskId={m.taskId}
+                  title={tasks.find((t) => t.id === m.taskId)?.title ?? ''}
+                  onChanges={onChanges}
+                />
+              )}
+            </Bubble>
           ))}
+          {streaming !== null && !landed && <Bubble author="secretary" text={streaming} pending />}
+          {queued
+            .filter((q) => q.sessionId === session.id)
+            .map((q) => (
+              <div key={q.id} className="message user queued" role="group" aria-label={t('chat.queued')}>
+                <div className="bubble">
+                  <Pictures srcs={q.images.map(src)} />
+                  {q.text}
+                </div>
+                <Button variant="link" tone="muted" size="sm" onClick={() => sendQueued(q)}>
+                  {t('chat.sendNow')}
+                </Button>
+              </div>
+            ))}
+        </div>
+        {list.away && (
+          <Button
+            size="md"
+            iconOnly
+            className="to-latest"
+            aria-label={t('chat.latest')}
+            title={t('chat.latest')}
+            onClick={list.stick}
+          >
+            <DownIcon />
+          </Button>
+        )}
       </div>
       <form
         className="composer"
         onSubmit={(e) => {
           e.preventDefault();
-          send();
+          if (picked) runCommand(picked);
+          else send();
         }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -250,25 +312,20 @@ export function Chat({
         {picked && (
           <ListMenu label={t('chat.commands')} className="slash-menu">
             {matches.map((m) => (
-              <ListOption
-                key={m.name}
-                selected={m === picked}
-                onPick={() => {
-                  setDraft('');
-                  m.run();
-                }}
-              >
+              <ListOption key={m.name} selected={m === picked} id={`command-${m.name}`} onPick={() => runCommand(m)}>
                 <b>/{m.name}</b> <span className="muted">{m.label}</span>
               </ListOption>
             ))}
           </ListMenu>
         )}
         <TextArea
+          ref={box}
           bare
           className="composer-text"
           value={draft}
           placeholder={streaming !== null ? t('chat.queueHint') : t('chat.placeholder')}
           aria-label={t('chat.message')}
+          aria-activedescendant={picked && `command-${picked.name}`}
           rows={1}
           onChange={(e) => {
             setDraft(e.target.value);
@@ -291,8 +348,7 @@ export function Chat({
               if (e.key === 'Tab' || (e.key === 'Enter' && !e.nativeEvent.isComposing)) {
                 e.preventDefault();
                 if (e.key === 'Tab') return setDraft(`/${picked.name}`);
-                setDraft('');
-                return picked.run();
+                return runCommand(picked);
               }
               if (e.key === 'Escape') return setDraft('');
             }
@@ -342,7 +398,7 @@ export function Chat({
               }))}
               onChange={(m) => onMode(m as Mode)}
             />
-            {streaming !== null ? (
+            {streaming !== null && (
               <Button
                 variant="primary"
                 tone="danger"
@@ -356,7 +412,9 @@ export function Chat({
                   <rect x="5" y="5" width="10" height="10" rx="1.5" fill="currentColor" />
                 </svg>
               </Button>
-            ) : (
+            )}
+            {/* Words typed while an answer comes in can still go by the mouse */}
+            {(streaming === null || !!draft.trim() || images.length > 0) && (
               <Button
                 type="submit"
                 variant="primary"
@@ -404,6 +462,7 @@ function Bubble({ author, text, pictures = [], pending, question, children }: Bu
     <div
       className={`message ${author}`}
       data-pending={pending || undefined}
+      role="group"
       aria-label={author === 'user' ? t('chat.me') : t('chat.interpreter')}
     >
       {question ? (
@@ -412,7 +471,9 @@ function Bubble({ author, text, pictures = [], pending, question, children }: Bu
         <>
           <div className="bubble">
             <Pictures srcs={pictures} />
-            {text ? renderInline(text) : pending ? <span className="typing">···</span> : ''}
+            {!text && pending && <span className="typing">···</span>}
+            {/* The user's own words stay as typed; only what the crew writes is laid out */}
+            {text && (author === 'user' ? <Inline text={text} /> : <Markdown text={text} />)}
             {children}
           </div>
           {author === 'secretary' && !pending && text && <CopyAnswer text={text} />}
@@ -541,8 +602,16 @@ function AnswerCard({ question }: { question: Question }) {
   // A choice's options are the asker's own words, which may happen to match an answer code
   const label = (o: string) => (question.kind === 'approval' || o === CANCEL ? answerLabel(o) : o);
   return (
-    <div className="answer-card" data-question={question.id} data-answered={answer !== null || undefined}>
-      <div className="answer-prompt">{renderInline(say(question.say))}</div>
+    <div
+      className="answer-card"
+      role="group"
+      aria-label={answer === null ? t('task.needsAnswer') : undefined}
+      data-question={question.id}
+      data-answered={answer !== null || undefined}
+    >
+      <div className="answer-prompt">
+        <Inline text={say(question.say)} plain />
+      </div>
       {answer !== null ? (
         <p className="answer-result" role="status">
           ✓ {label(answer)}
@@ -570,18 +639,4 @@ function AnswerCard({ question }: { question: Question }) {
       )}
     </div>
   );
-}
-
-// Agents write file names in backticks and lead points in bold; those two are the only formatting chat needs
-function renderInline(text: string) {
-  // A heading slips in now and then despite the rules; it reads as a bold line instead of stray #s
-  return text
-    .replace(/^#{1,6}\s+(.+?)\s*$/gm, '**$1**')
-    .split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)
-    .map((part, i) => {
-      if (part.length > 2 && part.startsWith('`') && part.endsWith('`'))
-        return <code key={i}>{part.slice(1, -1)}</code>;
-      if (part.length > 4 && part.startsWith('**') && part.endsWith('**')) return <b key={i}>{part.slice(2, -2)}</b>;
-      return part;
-    });
 }

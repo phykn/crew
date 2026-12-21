@@ -9,6 +9,7 @@ import { Choice } from '../ui/Choice';
 import { Empty } from '../ui/Empty';
 import { Segmented } from '../ui/Segmented';
 import { Toolbar, ToolbarEnd } from '../ui/Toolbar';
+import { Inline, Markdown } from './Markdown';
 import { type Graph, WikiGraph } from './WikiGraph';
 import { type Key, t } from '../lang';
 
@@ -72,7 +73,7 @@ export function Memory({
 }
 
 function WikiView({ projectId, graph, onList }: { projectId: number; graph: boolean; onList: () => void }) {
-  const [docs, setDocs] = useState<Doc[]>([]);
+  const [docs, setDocs] = useState<Doc[] | null>(null);
   const [changes, setChanges] = useState<Change[]>([]);
   const [links, setLinks] = useState<Graph>({ nodes: [], edges: [] });
   const [picked, setPicked] = useState<string | null>(null);
@@ -96,11 +97,13 @@ function WikiView({ projectId, graph, onList }: { projectId: number; graph: bool
   // A pick belongs to the project it was made in
   useEffect(() => setPicked(null), [projectId]);
 
+  // Nothing is said to be missing before it has been read
+  if (!docs) return null;
   // With nothing picked, the first document shows, so the reader never lands on an empty pane
   const doc = docs.find((d) => d.title === picked) ?? docs[0] ?? null;
   // A linked title opens its document; one still to be written has nothing to open
   function openTitle(title: string) {
-    if (!docs.some((d) => d.title === title)) return;
+    if (!docs?.some((d) => d.title === title)) return;
     setPicked(title);
     onList();
   }
@@ -130,23 +133,11 @@ function WikiView({ projectId, graph, onList }: { projectId: number; graph: bool
               <header className="wiki-doc-head">
                 <h3>{doc.title}</h3>
               </header>
-              <pre className="wiki-body">
-                {doc.body.split(/(\[\[[^\]\n]+\]\])/).map((part, i) => {
-                  const title = part.match(/^\[\[(.+)\]\]$/)?.[1].trim();
-                  return title ? (
-                    <Button
-                      key={i}
-                      variant="link"
-                      tone={docs.some((d) => d.title === title) ? undefined : 'muted'}
-                      onClick={() => openTitle(title)}
-                    >
-                      {title}
-                    </Button>
-                  ) : (
-                    part
-                  );
-                })}
-              </pre>
+              <Markdown
+                className="wiki-body"
+                text={doc.body}
+                docs={{ has: (title) => docs.some((d) => d.title === title), open: openTitle }}
+              />
               {/* The graph's lines into this document, followed from the list */}
               {links.edges.some((e) => e.to === doc.title) && (
                 <p className="wiki-backlinks" aria-label={t('memory.backlinks')}>
@@ -195,7 +186,7 @@ function Notes({
   members: CrewMember[];
   memberId: number | null;
 }) {
-  const [notes, setNotes] = useState<Note[]>([]);
+  const [notes, setNotes] = useState<Note[] | null>(null);
   useEffect(() => {
     return follow(
       () => call('memories.list', { projectId, memberId: memberId ?? undefined }),
@@ -203,6 +194,7 @@ function Notes({
       (t) => t === 'wiki',
     );
   }, [projectId, memberId]);
+  if (!notes) return null;
   if (!notes.length) return <Empty>{t('memory.noNotes')}</Empty>;
   return (
     <ul className="notes" aria-label={t('memory.notes')}>
@@ -210,7 +202,7 @@ function Notes({
         n.text.split('\n').map((line, i) => (
           <li key={`${n.key}-${i}`} className="note">
             <span className="log-who">{members.find((m) => m.key === n.key)?.role ?? roleName(n.key)}</span>{' '}
-            {line.replace(/^[-*]\s*/, '')}
+            <Inline text={line.replace(/^[-*]\s+/, '')} />
           </li>
         )),
       )}

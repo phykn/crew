@@ -58,13 +58,13 @@ export function WorkflowView({
   const [w, setW] = useState<Read | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
   const [nodes, setNodes] = useState<StepNode[]>([]);
-  const [picked, setPicked] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   // Unsaved edits are marked, so leaving them behind is a known choice
   const [dirty, setDirty] = useState(false);
   useEffect(() => onDirty(dirty), [dirty]);
   // The kind picked while edits were unsaved, waiting for the user to let them go
   const [leaveFor, setLeaveFor] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [flow, setFlow] = useState<ReactFlowInstance<StepNode, LinkEdge> | null>(null);
   const fitted = useRef(true);
   const canvas = useRef<HTMLDivElement>(null);
@@ -92,7 +92,6 @@ export function WorkflowView({
     setW(read);
     setSteps(read.rules.steps);
     setNodes(toNodes(read.rules.steps, (read.layout ?? {}) as Layout));
-    setPicked(null);
     setDirty(false);
     fitted.current = true;
   }
@@ -146,7 +145,12 @@ export function WorkflowView({
     }
   }
   function onNodesChange(changes: NodeChange<StepNode>[]) {
-    if (changes.some((ch) => ch.type === 'remove' || (ch.type === 'position' && ch.dragging))) setDirty(true);
+    // A drag's last change repeats where the step already is; the arrow keys send only that one, with a new place
+    const moved = (ch: NodeChange<StepNode>) => {
+      const at = ch.type === 'position' ? nodes.find((n) => n.id === ch.id)?.position : undefined;
+      return ch.type === 'position' && !!ch.position && (ch.position.x !== at?.x || ch.position.y !== at?.y);
+    };
+    if (changes.some((ch) => ch.type === 'remove' || moved(ch))) setDirty(true);
     const gone = changes.flatMap((ch) => (ch.type === 'remove' ? [ch.id] : []));
     if (gone.length)
       setSteps((all) =>
@@ -176,11 +180,16 @@ export function WorkflowView({
       ...all,
       { id, role, label: t('wf.newStep'), does: '', after: [], verdict: false, loops: 3, requires: [] },
     ]);
+    // Under the lowest step, where no other box is
+    const low = nodes.reduce<StepNode | null>((a, n) => (a && a.position.y >= n.position.y ? a : n), null);
+    const token = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+    const position = low
+      ? { x: low.position.x, y: low.position.y + (low.measured?.height ?? token('--h-node')) + token('--sp-8') }
+      : { x: 0, y: 0 };
     setNodes((ns) => [
-      ...ns,
-      { id, type: 'step', position: { x: 40, y: 40 + ns.length * 20 }, data: { step: null as never } },
+      ...ns.map((n) => ({ ...n, selected: false })),
+      { id, type: 'step', position, data: { step: null as never }, selected: true },
     ]);
-    setPicked(id);
   }
   async function save() {
     const layout = Object.fromEntries(
@@ -200,6 +209,8 @@ export function WorkflowView({
     } else setNote({ ok: false, text: r.problems.map(say).join(' / ') });
   }
 
+  // The canvas's own selection, so a click, the keyboard, and the mark on the box agree
+  const picked = nodes.find((n) => n.selected)?.id;
   const step = steps.find((s) => s.id === picked);
   // The side panel takes room from the canvas when it opens or closes, so the flow is fitted again
   useEffect(() => {
@@ -245,6 +256,23 @@ export function WorkflowView({
           onCancel={() => setLeaveFor(null)}
         />
       )}
+      {removing && (
+        <Confirm
+          label={t('wf.removeStep')}
+          text={t('wf.removeAsk', { label: label(removing) })}
+          actions={[
+            {
+              label: t('action.delete'),
+              danger: true,
+              run: () => {
+                onNodesChange([{ type: 'remove', id: removing }]);
+                setRemoving(null);
+              },
+            },
+          ]}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
       {note && (
         <p className={`workflow-note${note.ok ? '' : ' bad'}`} role="status">
           {note.text}
@@ -261,8 +289,8 @@ export function WorkflowView({
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
-              onNodeClick={(_, n) => setPicked(n.id)}
-              onPaneClick={() => setPicked(null)}
+              // A drag only moves a step; opening its settings would refit the canvas under the pointer
+              selectNodesOnDrag={false}
               edgeTypes={EDGE_TYPES}
               colorMode="light"
               proOptions={HIDE_MARK}
@@ -273,6 +301,11 @@ export function WorkflowView({
               }}
               fitViewOptions={FIT}
               deleteKeyCode={['Backspace', 'Delete']}
+              // A step goes with its words and links, so the keys ask as the button does
+              onBeforeDelete={async ({ nodes: gone }) => {
+                if (gone.length) setRemoving(gone[0].id);
+                return !gone.length;
+              }}
             >
               <Background />
               <Controls showInteractive={false} orientation="horizontal" position="top-right" />
@@ -324,6 +357,9 @@ export function WorkflowView({
                 />
               </Label>
             )}
+            <Button tone="danger" className="step-remove" onClick={() => setRemoving(step.id)}>
+              {t('wf.removeStep')}
+            </Button>
           </aside>
         )}
       </div>

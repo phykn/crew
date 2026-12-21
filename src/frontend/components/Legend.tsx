@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import type { CrewMember } from '../../backend/domain/crew';
 import { MODELS } from '../../shared';
 import { type Args, call, follow } from '../api';
@@ -11,6 +11,7 @@ import { Confirm } from '../ui/Confirm';
 import { Dialog, DialogActions, DialogClose, DialogHead, DialogTitle } from '../ui/Dialog';
 import { Input } from '../ui/Field';
 import { Switch } from '../ui/Switch';
+import { Markdown } from './Markdown';
 import { Permissions } from './Permissions';
 import { t } from '../lang';
 import { modelLabel } from '../locale';
@@ -127,7 +128,7 @@ export function Legend({ members, onMemory }: { members: CrewMember[]; onMemory:
         {shown && <Permissions memberId={shown.id} />}
         {/* The instructions are the model's own prompt, kept in English; few people need to read them */}
         <Fold label={t('legend.instructions')} className="def-fold">
-          <Prose className="def-body" text={shown?.instructions ?? ''} />
+          <Markdown className="def-body" text={shown?.instructions ?? ''} />
         </Fold>
         <DialogActions>
           <Button className="member-reset" onClick={() => setResetting(true)}>
@@ -186,40 +187,5 @@ function Nickname({ member, onSave }: { member: CrewMember; onSave: (n: string) 
         if (e.key === 'Escape') setDraft(null);
       }}
     />
-  );
-}
-
-// The definition's Markdown read as text: headings, list items, bold, and code, without the marks
-function Prose({ text, className }: { text: string; className: string }) {
-  const inline = (line: string) =>
-    line
-      .split(/(\*\*[^*]+\*\*|`[^`]+`)/)
-      .map(
-        (part, i): ReactNode =>
-          part.startsWith('**') ? (
-            <b key={i}>{part.slice(2, -2)}</b>
-          ) : part.startsWith('`') ? (
-            <code key={i}>{part.slice(1, -1)}</code>
-          ) : (
-            part
-          ),
-      );
-  return (
-    <div className={className}>
-      {text.split(/\n{2,}/).map((block, i) => {
-        const heading = block.match(/^#+ (.*)/);
-        if (heading) return <h4 key={i}>{inline(heading[1])}</h4>;
-        const lines = block.split('\n');
-        if (lines.every((l) => /^\s*[-*] /.test(l)))
-          return (
-            <ul key={i}>
-              {lines.map((l, j) => (
-                <li key={j}>{inline(l.replace(/^\s*[-*] /, ''))}</li>
-              ))}
-            </ul>
-          );
-        return <p key={i}>{inline(block)}</p>;
-      })}
-    </div>
   );
 }

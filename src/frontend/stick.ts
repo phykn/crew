@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -6,6 +6,8 @@ const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function useStickToBottom<T extends HTMLElement>(reset: unknown[]) {
   const ref = useRef<T>(null);
   const stuck = useRef(true);
+  // Whether the newest line is out of sight below, so the screen can offer a way back
+  const [away, setAway] = useState(false);
   const frame = useRef<number | null>(null);
   // Where the glide last put the list, to tell its own scroll events from the user's
   const placed = useRef<number | null>(null);
@@ -15,6 +17,8 @@ export function useStickToBottom<T extends HTMLElement>(reset: unknown[]) {
   const measure = (el: T) => {
     size.current = { height: el.clientHeight, content: el.scrollHeight };
   };
+  // Near the bottom still counts as at it, so rounding and a line's slack do not unstick the list
+  const near = (el: T) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   const stop = () => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
@@ -39,6 +43,7 @@ export function useStickToBottom<T extends HTMLElement>(reset: unknown[]) {
     const el = ref.current;
     if (!el) return;
     measure(el);
+    setAway(!stuck.current && !near(el));
     if (stuck.current && frame.current === null) glide();
   }, [glide]);
 
@@ -75,8 +80,8 @@ export function useStickToBottom<T extends HTMLElement>(reset: unknown[]) {
     if (size.current.height !== el.clientHeight || size.current.content !== el.scrollHeight) return;
     if (placed.current !== null && Math.abs(el.scrollTop - placed.current) < 1) return;
     placed.current = null;
-    // Near the bottom still counts as at it, so rounding and a line's slack do not unstick the list
-    stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    stuck.current = near(el);
+    setAway(!stuck.current);
     if (!stuck.current) stop();
   }, []);
 
@@ -91,5 +96,5 @@ export function useStickToBottom<T extends HTMLElement>(reset: unknown[]) {
     stop();
   }, []);
 
-  return { ref, onScroll, stick, unstick };
+  return { ref, onScroll, stick, unstick, away };
 }

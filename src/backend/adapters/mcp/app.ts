@@ -41,6 +41,7 @@ export const OFF_CATALOG: Record<string, string> = {
   'window.notify': 'window state, not an action',
   'tasks.dismiss': 'whether a failed task stays pinned is the user’s to clear',
   'clipboard.write': 'the copy icon under an answer is the user’s hand, not an action',
+  'link.open': 'a link in an answer opens under the user’s hand, not an action',
   'projects.list': 'the interpreter sees only its own project',
   'projects.open': 'opening a folder needs the native dialog',
   'projects.impact': 'removing the project the crew works in is for the user',

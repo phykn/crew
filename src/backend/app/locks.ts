@@ -3,7 +3,7 @@ import type { Snapshot } from '../domain/records';
 import type { Files } from './ports';
 import { inside } from '../domain/policy';
 
-type Waiter = { taskId: number; paths: string[]; resolve: (got: 'ok' | 'cancelled') => void };
+type Waiter = { taskId: number; paths: string[]; resolve: (got: 'ok' | 'deadlock' | 'cancelled') => void };
 
 // Write reservations by real path, one holder per task: overlapping writes go in turn, the rest run side by side
 export class Locks {
@@ -25,7 +25,7 @@ export class Locks {
       .map(([id]) => id);
   }
 
-  // Resolves once the task holds every path; 'deadlock' when the holder it would wait for is waiting on this task, 'cancelled' when the task stopped while waiting
+  // Resolves once the task holds every path; 'deadlock' when a holder it would wait for is itself waiting on this task, directly or through others, 'cancelled' when the task stopped while waiting
   async reserve(
     taskId: number,
     paths: string[],
@@ -33,19 +33,30 @@ export class Locks {
   ): Promise<'ok' | 'deadlock' | 'cancelled'> {
     const blockers = this.blockers(taskId, paths);
     if (blockers.length) {
-      const mine = this.held.get(taskId);
-      const stuck =
-        mine &&
-        this.waiting.some(
-          (w) => blockers.includes(w.taskId) && w.paths.some((p) => [...mine].some((q) => overlaps(p, q))),
-        );
-      if (stuck) return 'deadlock';
+      if (this.circular(taskId, paths)) return 'deadlock';
       onWait(blockers);
       // Whoever resolves the wait has already taken the paths for it, or dropped it
       return new Promise((resolve) => this.waiting.push({ taskId, paths, resolve }));
     }
     this.take(taskId, paths);
+    this.untangle();
     return 'ok';
+  }
+
+  // Whether waiting for these paths comes back to the task: through the holders, and whoever each of them waits for in turn
+  circular(taskId: number, paths: string[]) {
+    const chain = new Set(this.blockers(taskId, paths));
+    for (const id of chain)
+      for (const w of this.waiting) if (w.taskId === id) for (const b of this.blockers(id, w.paths)) chain.add(b);
+    return chain.has(taskId);
+  }
+
+  // A path just taken can close a ring among waits that were fine when they began; one of them gives way
+  untangle() {
+    for (let w; (w = this.waiting.find((x) => this.circular(x.taskId, x.paths))); ) {
+      this.waiting = this.waiting.filter((x) => x !== w);
+      w.resolve('deadlock');
+    }
   }
 
   // A stopped task's waits end unanswered, so a path freed later is never handed to a run that is gone
@@ -98,6 +109,7 @@ export class Locks {
         w.resolve('ok');
       }
     }
+    this.untangle();
   }
 
   hashes(paths: string[]): Snapshot {

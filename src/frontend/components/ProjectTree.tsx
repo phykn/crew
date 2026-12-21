@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Project } from '../../backend/domain/records';
 import { call } from '../api';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -16,14 +17,19 @@ type Impact = { sessions: number; tasks: number; events: number; messages: numbe
 // Project → session → agent session, with removal that says what it takes before it happens
 export function ProjectTree({
   open,
+  current,
+  onOpen,
   onClose,
   onDeleted,
 }: {
   open: boolean;
+  // The session the window shows
+  current: number | null;
+  onOpen: (project: Project, sessionId: number) => void;
   onClose: () => void;
   onDeleted: () => void;
 }) {
-  const [tree, setTree] = useState<Tree>([]);
+  const [tree, setTree] = useState<Tree | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const [impact, setImpact] = useState<Impact | null>(null);
 
@@ -60,9 +66,9 @@ export function ProjectTree({
         <DialogTitle>{t('tree.title')}</DialogTitle>
         <DialogClose />
       </DialogHead>
-      {tree.length === 0 && <Empty>{t('tree.empty')}</Empty>}
+      {tree?.length === 0 && <Empty>{t('tree.empty')}</Empty>}
       <ul className="tree" aria-label={t('tree.list')}>
-        {tree.map(({ project, sessions }) => (
+        {tree?.map(({ project, sessions }) => (
           <li key={project.id} className="tree-project" data-missing={project.missing || undefined}>
             <div className="tree-project-head">
               <FolderIcon />
@@ -90,7 +96,17 @@ export function ProjectTree({
                 {sessions.map(({ session, agents }) => (
                   <li key={session.id} className="tree-session">
                     <div className="tree-session-head">
-                      <span className="tree-session-name">{sessionLabel(session)}</span>
+                      <Button
+                        variant="row"
+                        size="md"
+                        className="tree-session-open"
+                        disabled={project.missing}
+                        aria-current={session.id === current || undefined}
+                        title={sessionLabel(session)}
+                        onClick={() => onOpen(project, session.id)}
+                      >
+                        <span className="tree-session-name">{sessionLabel(session)}</span>
+                      </Button>
                       <Button
                         variant="quiet"
                         tone="danger"

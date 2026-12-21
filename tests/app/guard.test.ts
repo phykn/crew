@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { checkCall } from '../../src/backend/domain/policy';
@@ -152,4 +154,32 @@ test('auto mode allows a tool outside the role without a card but still denies; 
   expect((await push())!.behavior).toBe('deny');
   store.setMode(p.id, 'bypass');
   expect((await push())!.behavior).toBe('allow');
+});
+
+test('a write through a link out of the project, or to .crew by another case, is refused', async () => {
+  const { store, chat, p, s } = openChat();
+  const guard = chat.runs.guard(store.readMember(p.id, 'coder'), p, s.id, null);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-outside-'));
+  // A junction needs no rights on Windows
+  fs.symlinkSync(outside, path.join(p.path, 'link'), 'junction');
+  const write = async (file: string) => (await guard('Write', { file_path: path.join(p.path, file) }))!.behavior;
+  expect(await write('link/x.txt')).toBe('deny');
+  fs.mkdirSync(path.join(p.path, '.crew', 'wiki'), { recursive: true });
+  // Only a disk that ignores case has the folder under this name too
+  if (fs.existsSync(path.join(p.path, '.Crew'))) expect(await write('.Crew/wiki/a.md')).toBe('deny');
+  expect(await write('src/new.ts')).toBe('allow');
+});
+
+// Windows folds .. as text itself
+test.skipIf(process.platform === 'win32')('.. past a link is the parent of where the link leads', async () => {
+  const { store, chat, p, s } = openChat();
+  const guard = chat.runs.guard(store.readMember(p.id, 'coder'), p, s.id, null);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-outside-'));
+  fs.mkdirSync(path.join(outside, 'lib'));
+  fs.symlinkSync(path.join(outside, 'lib'), path.join(p.path, 'lib'));
+  const shell = async (command: string) => (await guard('Bash', { command }))!.behavior;
+  expect(await shell('cd lib && echo x > ../f.txt')).toBe('deny');
+  expect(await shell('echo x > lib/../f.txt')).toBe('deny');
+  // The shell's own cd reads .. from the words, so this one is back in the project
+  expect(await shell('cd lib && cd .. && echo x > f.txt')).toBe('allow');
 });

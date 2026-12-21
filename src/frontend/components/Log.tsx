@@ -5,14 +5,18 @@ import { call, follow } from '../api';
 import { clock, duration } from '../time';
 import { Button } from '../ui/Button';
 import { Choice } from '../ui/Choice';
+import { Empty } from '../ui/Empty';
 import { Toolbar, ToolbarEnd } from '../ui/Toolbar';
 import { MarkIcon } from './Icons';
+import { Chevron } from './Icons';
+import { Inline, Markdown } from './Markdown';
 import type { ChangesTarget } from './Changes';
 import { modelLabel, roleName, say } from '../locale';
 import { t } from '../lang';
 import { useStickToBottom } from '../stick';
 
 const ALL = 'all';
+const NONE: Event[] = [];
 type Logged = Handback & { version?: number };
 
 export function Log({
@@ -28,7 +32,8 @@ export function Log({
   onTask: (id: number | null) => void;
   onChanges: (target: ChangesTarget) => void;
 }) {
-  const [events, setEvents] = useState<Event[]>([]);
+  // Null until read, so an empty log is told from one not read yet
+  const [events, setEvents] = useState<Event[] | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [usage, setUsage] = useState<Awaited<ReturnType<typeof call<'usage.list'>>>>([]);
   const [showUsage, setShowUsage] = useState(false);
@@ -81,6 +86,7 @@ export function Log({
               <span>{duration(seconds)}</span>
               {/* A run that reported no cost, such as one on OpenCode, would only show a row of zeros */}
               {cost > 0 && <span>${cost.toFixed(3)}</span>}
+              <Chevron />
             </Button>
           </ToolbarEnd>
         )}
@@ -94,7 +100,7 @@ export function Log({
               <th>{t('log.count')}</th>
               <th>{t('log.time')}</th>
               <th>{t('log.tokens')}</th>
-              <th>{t('log.cost')}</th>
+              {cost > 0 && <th>{t('log.cost')}</th>}
             </tr>
           </thead>
           <tbody>
@@ -107,15 +113,16 @@ export function Log({
                 <td>
                   {u.inputTokens.toLocaleString()} / {u.outputTokens.toLocaleString()}
                 </td>
-                <td>${u.costUsd.toFixed(3)}</td>
+                {cost > 0 && <td>${u.costUsd.toFixed(3)}</td>}
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      {events && !events.some((e) => taskId === null || e.taskId === taskId) && <Empty>{t('log.empty')}</Empty>}
       <LogList
         sessionId={session.id}
-        events={events}
+        events={events ?? NONE}
         tasks={tasks}
         members={members}
         taskId={taskId}
@@ -271,7 +278,9 @@ function HandbackView({ hb, onFile }: { hb: Logged; onFile: ((file: string) => v
           <h4>{t('log.notes')}</h4>
           <ul>
             {hb.points.map((p) => (
-              <li key={p}>{p}</li>
+              <li key={p}>
+                <Inline text={p} />
+              </li>
             ))}
           </ul>
         </section>
@@ -281,7 +290,9 @@ function HandbackView({ hb, onFile }: { hb: Logged; onFile: ((file: string) => v
           <h4>{t('log.remarks')}</h4>
           <ul>
             {hb.notes.map((n) => (
-              <li key={n}>{n}</li>
+              <li key={n}>
+                <Inline text={n} />
+              </li>
             ))}
           </ul>
         </section>
@@ -292,7 +303,7 @@ function HandbackView({ hb, onFile }: { hb: Logged; onFile: ((file: string) => v
           <pre>{hb.checks.join('\n')}</pre>
         </section>
       )}
-      {hb.body && <p className="log-body">{hb.body}</p>}
+      {hb.body && <Markdown className="log-body" text={hb.body} />}
     </div>
   );
 }

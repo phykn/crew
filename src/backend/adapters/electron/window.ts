@@ -24,6 +24,7 @@ export function createWindow() {
   win.on('closed', () => (win = null));
   // A file dropped anywhere but the chat input would otherwise replace the app with that file
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   // The parts gallery opens only when started for it; the window has no way to get there itself
   const hash = process.env.CREW_GALLERY === '1' ? 'gallery' : '';
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) win.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}${hash && `#${hash}`}`);

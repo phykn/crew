@@ -34,6 +34,7 @@ const ICONS: Record<string, React.ReactNode> = {
       <circle cx="13" cy="7.5" r="1.2" fill="currentColor" />
     </>
   ),
+  puzzle: <path d="M4 7h3.2a2 2 0 1 1 3.6 0H14v3.2a2 2 0 1 1 0 3.6V17H4z" />,
   scroll: <path d="M6 4h9v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1h9v1a2 2 0 0 0 2 2M6 4a2 2 0 0 0-2 2v7M9 8h3M9 11h3" />,
   browser: (
     <>
@@ -131,6 +132,14 @@ export function TrashIcon() {
   return (
     <svg viewBox="0 0 20 20" className="icon" aria-hidden="true">
       <path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10M9 9v4M11 9v4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+export function DownIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="icon" aria-hidden="true">
+      <path d="M10 4v11M5 10.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" />
     </svg>
   );
 }

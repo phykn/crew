@@ -116,6 +116,8 @@ export function envWith(key: string | null) {
   const env = { ...process.env } as Record<string, string>;
   delete env.ANTHROPIC_API_KEY;
   if (key) env.ANTHROPIC_API_KEY = key;
+  // The guard reads every command from the project folder, so a cd must not last into the next one
+  env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR = '1';
   return env;
 }
 

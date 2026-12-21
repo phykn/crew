@@ -124,7 +124,7 @@ export class Runs {
         ...opts.mcpServers,
       },
       resume,
-      canUseTool: this.guard(member, project, sessionId, taskId, engine),
+      canUseTool: this.guard(member, project, sessionId, taskId),
       schema: opts.schema,
       onText: opts.onText,
       onReply: opts.onReply,
@@ -250,12 +250,13 @@ export class Runs {
     return this.chat.files.ensureDir(path.join(this.chat.paths.output, String(project.id), scope));
   }
 
-  guard(member: Member, project: Project, sessionId: number, taskId: number | null, engine: AgentEngine = 'claude') {
+  guard(member: Member, project: Project, sessionId: number, taskId: number | null) {
     const scope = taskId ? `task-${taskId}` : `session-${sessionId}`;
     // Read from the record on every call, so a permission changed or revoked mid-run applies to the next call
     const policy = () => ({
       ...this.policy(this.chat.store.readMemberById(member.id), project, scope),
-      resolvePath: engine === 'opencode' ? (file: string) => this.chat.files.realPath(file) : undefined,
+      // Through links and on a disk that ignores case, a path can reach a file other than the one it names
+      resolvePath: (file: string) => this.chat.files.realPath(file),
     });
     const reserve = taskId
       ? (tool: string, input: Record<string, unknown>) => this.reserve(project, taskId, policy(), tool, input)

@@ -35,7 +35,15 @@ export function Dialog({
           role={role ?? 'dialog'}
           aria-label={label}
           aria-describedby={undefined}
-          onOpenAutoFocus={keepFocus ? (e) => e.preventDefault() : undefined}
+          onOpenAutoFocus={
+            keepFocus
+              ? (e) => {
+                  e.preventDefault();
+                  // The sheet itself, so the keyboard and a screen reader are inside it all the same
+                  (e.currentTarget as HTMLElement).focus();
+                }
+              : undefined
+          }
         >
           {children}
         </RDialog.Content>

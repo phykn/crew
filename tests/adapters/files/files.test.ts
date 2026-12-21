@@ -25,3 +25,30 @@ test('a snapshot hashes the files a task may edit, leaving out tool folders and 
   );
   expect([files.readText(path.join(root, 'none.md')), files.listFiles(path.join(root, 'none'))]).toEqual(['', []]);
 });
+
+// Windows has no mode bits, and root reads everything
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a file or folder that cannot be read does not stop the snapshot, and still counts as there',
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-files-'));
+    fs.writeFileSync(path.join(root, 'a.js'), 'a');
+    fs.writeFileSync(path.join(root, 'secret'), 's', { mode: 0 });
+    fs.mkdirSync(path.join(root, 'locked'), { mode: 0 });
+    fs.symlinkSync(path.join(root, 'nowhere'), path.join(root, 'broken'));
+    const files = new DiskFiles();
+    const snap = files.snapshot(root);
+    expect(Object.keys(snap).sort()).toEqual(['a.js', 'secret']);
+    expect(files.hashes(root, [path.join(root, 'secret')])).toEqual({ secret: snap.secret });
+    fs.chmodSync(path.join(root, 'locked'), 0o700);
+  },
+);
+
+test('a path under what is now a file is not there', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-files-'));
+  fs.writeFileSync(path.join(root, 'a'), 'x');
+  expect(new DiskFiles().hashes(root, [path.join(root, 'a', 'b.txt')])).toEqual({});
+});
+
+test('a project folder that is gone is an error, not a project with every file deleted', () => {
+  expect(() => new DiskFiles().snapshot(path.join(os.tmpdir(), 'crew-files-gone'))).toThrow();
+});

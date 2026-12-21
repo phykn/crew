@@ -1,4 +1,4 @@
-import { BrowserWindow, Notification, clipboard, dialog, ipcMain } from 'electron';
+import { BrowserWindow, Notification, clipboard, dialog, ipcMain, shell } from 'electron';
 import path from 'node:path';
 import { z } from 'zod';
 import { campState } from './camp';
@@ -36,6 +36,8 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'projects.list': handle(z.undefined(), () => store.listProjects()),
     // The window's only door onto the clipboard, so what lands there is a copy the user asked for
     'clipboard.write': handle(z.object({ text: z.string().max(200_000) }), (a) => clipboard.writeText(a.text)),
+    // An agent wrote the address, so nothing but a web page opens, and only in the user's own browser
+    'link.open': handle(z.object({ url: z.url({ protocol: /^https?$/ }).max(4000) }), (a) => shell.openExternal(a.url)),
     'projects.open': handle(z.undefined(), async () => {
       const w = win();
       const picked = w

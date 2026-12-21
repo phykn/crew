@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
+import { Locks } from '../../src/backend/app/locks';
 import { DiskFiles } from '../../src/backend/adapters/files/files';
 
 const snapshot = (dir: string) => new DiskFiles().snapshot(dir);
@@ -62,4 +63,35 @@ test('a task stopped while its write waits keeps nothing: the wait ends unanswer
   locks.release(one);
   expect(locks.held.has(two)).toBe(false);
   await expect(locks.reserve(three, [file], () => {})).resolves.toBe('ok');
+});
+
+test('tasks waiting on each other in a ring are told so, however many stand in it', async () => {
+  const locks = new Locks('/x', new DiskFiles());
+  const none = () => {};
+  const at = (name: string) => [path.resolve('/x', name)];
+  for (const [id, name] of [
+    [1, 'a'],
+    [2, 'b'],
+    [3, 'c'],
+  ] as const)
+    await locks.reserve(id, at(name), none);
+  void locks.reserve(1, at('b'), none);
+  void locks.reserve(2, at('c'), none);
+  await expect(locks.reserve(3, at('a'), none)).resolves.toBe('deadlock');
+  // A fourth, whom nobody waits for, only waits its turn
+  const fourth = locks.reserve(4, at('a'), none);
+  locks.cancel(4);
+  await expect(fourth).resolves.toBe('cancelled');
+});
+
+test('a ring that closes only once a path is taken is broken too', async () => {
+  const locks = new Locks('/x', new DiskFiles());
+  const none = () => {};
+  const at = (name: string) => [path.resolve('/x', name)];
+  await locks.reserve(2, at('p/b'), none);
+  await locks.reserve(3, at('p/q'), none);
+  const third = locks.reserve(3, at('p'), none);
+  const first = locks.reserve(1, at('p/q'), none);
+  await expect(locks.reserve(1, at('p/r'), none)).resolves.toBe('ok');
+  await expect(Promise.race([first, third])).resolves.toBe('deadlock');
 });

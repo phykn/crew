@@ -13,6 +13,8 @@ test('the legend lists the crew with their models, and its settings change nickn
   // Kept roles have no hiring switch
   await page.getByLabel('통역 설정').click();
   await expect(page.getByLabel('통역 고용')).toHaveCount(0);
+  // The keyboard is inside the sheet, though in none of its fields
+  await expect(page.getByRole('dialog')).toBeFocused();
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
 
   await page.getByLabel('코드 작성 설정').click();

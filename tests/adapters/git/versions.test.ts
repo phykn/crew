@@ -326,3 +326,32 @@ test(
     expect(store.readTask(task.id).status).not.toBe('stopped');
   },
 );
+
+test('a changed line that itself starts with dashes or pluses stays in the diff', { timeout: 60_000 }, async () => {
+  const { project } = openChat({}, { files: { 'q.sql': '-- drop old\nselect 1;\n' } });
+  git(project, 'init', '-q');
+  const versions = new GitVersions();
+  await versions.mark(project, 1, 'base');
+  fs.writeFileSync(path.join(project, 'q.sql'), '++ x\nselect 1;\n');
+  await versions.mark(project, 1, 'version-1');
+  const [diff] = await versions.diff(project, 1, 'base', 'version-1', ['q.sql']);
+  expect(diff.lines.filter((l) => l.kind === 'del' || l.kind === 'add')).toEqual([
+    { kind: 'del', text: '-- drop old' },
+    { kind: 'add', text: '++ x' },
+  ]);
+});
+
+test('an edit of the same size made right after a git add is in the version', { timeout: 60_000 }, async () => {
+  const { project } = openChat({}, { files: { 'a.txt': 'v0\n' } });
+  git(project, 'init', '-q');
+  const file = path.join(project, 'a.txt');
+  // The add and the edit share a second, and the version is taken in a later one
+  const then = new Date(Math.floor(Date.now() / 1000) * 1000 - 5000);
+  fs.utimesSync(file, then, then);
+  git(project, 'add', 'a.txt');
+  fs.writeFileSync(file, 'v1\n');
+  fs.utimesSync(file, then, then);
+  fs.utimesSync(path.join(project, '.git', 'index'), then, then);
+  await new GitVersions().mark(project, 1, 'base');
+  expect(git(project, 'show', 'refs/crew/task-1/base:a.txt')).toBe('v1');
+});

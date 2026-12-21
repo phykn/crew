@@ -9,6 +9,11 @@
   box-shadow: var(--shadow-float);
   list-style: none;
 }
+/* A long name wraps rather than run past the window */
+[data-radix-popper-content-wrapper] > .ui-menu {
+  max-width: min(var(--radix-select-content-available-width), var(--w-menu-max));
+  overflow-wrap: anywhere;
+}
 .ui-menu [data-radix-select-viewport] {
   max-height: calc(var(--radix-select-content-available-height) - 2 * (var(--sp-1) + var(--bw)));
 }

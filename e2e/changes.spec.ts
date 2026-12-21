@@ -93,8 +93,15 @@ test('notes on selected lines of the diff reopen the task with them', async () =
   await popup.locator('.diff-line[data-kind="add"]').click({ clickCount: 3 });
   await popup.getByRole('button', { name: '선택한 줄에 메모' }).click();
   await popup.getByRole('textbox').fill('대소문자 무시');
+  await expect(popup.locator('.diff-line[data-noted]')).toHaveCount(1);
+  // Escape leaves the box, not the popup, and the words are there on the way back
+  await popup.getByRole('textbox').press('Escape');
+  await expect(popup.getByRole('textbox')).toHaveCount(0);
+  await popup.locator('.diff-line[data-kind="add"]').click({ clickCount: 3 });
+  await popup.getByRole('button', { name: '선택한 줄에 메모' }).click();
+  await expect(popup.getByRole('textbox')).toHaveValue('대소문자 무시');
   await popup.getByRole('button', { name: '메모 추가' }).click();
-  await expect(popup.locator('.notes-item')).toContainText('search.js 1줄');
+  await expect(popup.locator('.diff-note')).toContainText('search.js 1줄');
   await popup.getByRole('button', { name: '메모 1개 보내기' }).click();
   await expect(popup).toHaveCount(0);
   await expect(page.getByText('메모를 반영했습니다.')).toBeVisible({ timeout: 15_000 });

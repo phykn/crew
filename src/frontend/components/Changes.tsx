@@ -106,7 +106,12 @@ export function Changes({
   }
 
   return (
-    <Dialog open={!!target} onClose={onClose} className="changes">
+    <Dialog
+      open={!!target}
+      // With words in the note box, leaves the box and keeps them, rather than lose them with the popup
+      onClose={() => (writing && text.trim() ? setWriting(null) : onClose())}
+      className="changes"
+    >
       <DialogHead>
         <div className="changes-name">
           <DialogTitle>
@@ -132,7 +137,14 @@ export function Changes({
         {change === null && <Empty>{t('diff.none')}</Empty>}
         {d?.binary && <Empty>{t('diff.binary')}</Empty>}
         {d?.lines.map((l, n) => (
-          <div key={n} className="diff-line" data-kind={l.kind} data-n={n}>
+          <div
+            key={n}
+            className="diff-line"
+            data-kind={l.kind}
+            data-n={n}
+            // The box takes the focus, and the selection with it, so the lines it is about stay marked
+            data-noted={(writing && n >= writing.from && n <= writing.to) || undefined}
+          >
             {l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : l.kind === 'same' ? ' ' : ''}
             {l.text}
           </div>
@@ -140,11 +152,11 @@ export function Changes({
         {d?.cut && <Empty>{t('diff.cut')}</Empty>}
       </div>
       {(mine.length > 0 || (d && !d.binary)) && (
-        <div className="notes">
+        <div className="diff-notes">
           {mine.map((note, n) => (
-            <div key={n} className="notes-item">
+            <div key={n} className="diff-note">
               <code>{t('notes.lines', { file: note.file, n: note.to - note.from + 1 })}</code>
-              <span className="notes-text">{note.text}</span>
+              <span className="diff-note-text">{note.text}</span>
               <Button
                 variant="link"
                 tone="muted"
@@ -158,10 +170,11 @@ export function Changes({
           {writing ? (
             <>
               <TextArea
-                className="notes-write"
+                className="diff-note-write"
                 autoFocus
                 rows={3}
                 value={text}
+                aria-label={t('notes.placeholder')}
                 placeholder={t('notes.placeholder')}
                 onChange={(e) => setText(e.target.value)}
               />
@@ -182,14 +195,17 @@ export function Changes({
           ) : (
             <DialogActions>
               {refused && <span className="muted">{t('notes.refused')}</span>}
+              {d && !d.binary && !picked && !refused && <span className="muted">{t('notes.hint')}</span>}
               {d && !d.binary && (
-                <Button disabled={!picked} title={t('notes.hint')} onClick={() => setWriting(picked)}>
+                <Button disabled={!picked} onClick={() => setWriting(picked)}>
                   {t('notes.pick')}
                 </Button>
               )}
-              <Button variant="primary" disabled={!mine.length} onClick={() => void send()}>
-                {t('notes.send', { n: mine.length })}
-              </Button>
+              {mine.length > 0 && (
+                <Button variant="primary" onClick={() => void send()}>
+                  {t('notes.send', { n: mine.length })}
+                </Button>
+              )}
             </DialogActions>
           )}
         </div>

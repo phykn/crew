@@ -26,14 +26,11 @@
   --sand-500: #b3a283;
   --wood-400: #c98a4b;
   --wood-500: #b8763b;
-  --wood-600: #94683f;
+  --wood-600: #7d5530;
   --wood-700: #8a4f22;
   --wood-800: #5c3213;
   --wood-900: #4a2a12;
   --green-100: #c9ebbb;
-  --green-300: #86c477;
-  --green-400: #79b86a;
-  --green-600: #4f8a44;
   --green-700: #3e7a33;
   --green-800: #2f5a28;
   --butter-100: #fff0b8;
@@ -46,7 +43,7 @@
   --red-800: #7a2416;
   --blue-100: #bfe1f2;
   --blue-400: #7fa9c4;
-  --blue-600: #3f78a8;
+  --blue-600: #336a98;
   /* The campfire logo; the app icon in assets/icon.ico uses the same colors */
   --flame-200: #fde68a;
   --flame-500: #f59e0b;
@@ -83,9 +80,10 @@
   --logo-flame: var(--flame-500);
   --logo-flame-core: var(--flame-200);
   /* Actions: green is go */
-  --action-primary-bg: var(--green-400);
-  --action-primary-bg-hover: var(--green-300);
-  --action-primary-edge: var(--green-600);
+  /* Dark enough for its white words to read (4.5:1 or more) */
+  --action-primary-bg: var(--green-700);
+  --action-primary-bg-hover: var(--green-800);
+  --action-primary-edge: var(--green-800);
   /* Pointing at something, and the picked row */
   --highlight: var(--butter-200);
   --control-off: var(--sand-300);
@@ -110,7 +108,7 @@
   /* Type */
   --font-ui: Galmuri11, 'Malgun Gothic', sans-serif;
   --font-text: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
-  --font-code: 'Cascadia Code', Consolas, monospace;
+  --font-code: 'Cascadia Code', Consolas, Menlo, monospace;
   --fs-xs: 12px;
   --fs-sm: 13px;
   --fs-md: 14px;
@@ -176,9 +174,13 @@
   /* A run count up to two digits, so every row's count starts at the same place */
   --w-tree-runs: 5em;
   --w-field-sm: 76px;
+  --w-menu-max: 420px;
+  /* Tasks still open take at most this much of the chat, and scroll past it */
+  --h-tasks-max: 35%;
   /* Narrow label and data columns, and the switch */
   --w-col: 40px;
   --w-answer: 280px;
+  --w-start: 340px;
   /* A picture waiting in the box, and one in a sent message */
   --w-thumb: 56px;
   --w-picture: 240px;
