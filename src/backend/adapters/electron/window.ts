@@ -1,4 +1,4 @@
-import { BrowserWindow, powerSaveBlocker, protocol } from 'electron';
+import { app, BrowserWindow, powerSaveBlocker, protocol } from 'electron';
 import path from 'node:path';
 import type { Feed } from '../../app/ports';
 import type { Store } from '../sqlite/store';
@@ -6,8 +6,17 @@ import { IMAGE_SCHEME } from '../../../shared';
 
 export let win: BrowserWindow | null = null;
 
+// Window tests run the app beside the user's own work, so it opens off the screen and takes no focus
+const UNSEEN = process.env.CREW_UNSEEN === '1';
+
+// Called before the app is ready: macOS brings a regular app to the front as it starts, and an accessory never
+export function stayUnseen() {
+  if (UNSEEN && process.platform === 'darwin') app.setActivationPolicy('accessory');
+}
+
 export function createWindow() {
   win = new BrowserWindow({
+    ...(UNSEEN && { x: -32000, y: -32000, show: false, skipTaskbar: true }),
     width: 1600,
     height: 900,
     // Narrow enough for the stacked layout, where the chat goes under the camp
@@ -21,6 +30,7 @@ export function createWindow() {
     titleBarOverlay: { color: '#fbe7bd', symbolColor: '#5c3213', height: 46 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
   });
+  if (UNSEEN) win.showInactive();
   win.on('closed', () => (win = null));
   // A file dropped anywhere but the chat input would otherwise replace the app with that file
   win.webContents.on('will-navigate', (e) => e.preventDefault());

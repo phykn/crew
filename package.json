@@ -1,7 +1,7 @@
 {
   "name": "crew",
   "productName": "crew",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "private": true,
   "description": "An AI dev team you can watch work: agents plan, build, review, and test your code in a pixel-art camp",
   "keywords": [
@@ -26,11 +26,11 @@
     "package:mac": "electron-forge make --platform darwin --arch arm64 --targets @electron-forge/maker-zip",
     "make:mac": "electron-forge make --platform darwin --arch arm64",
     "test": "vitest run --project unit",
-    "test:e2e": "electron-forge package && playwright test",
+    "test:e2e": "node scripts/build.mjs && playwright test",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint && oxfmt --check",
     "test:live": "vitest run --project live",
-    "demo": "electron-forge package && node demo/make.mjs"
+    "demo": "node scripts/build.mjs && node demo/make.mjs"
   },
   "devDependencies": {
     "@electron-forge/cli": "^8.0.1",

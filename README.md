@@ -4,8 +4,8 @@
 Ask for a change in one line. A crew of agents plans it, builds it, reviews it, sends it back, and tests it again, in a pixel-art camp on your desktop.</p>
 
 <p align="center">
-  <a href="assets/crew.mp4"><img src="assets/demo.webp" width="960" alt="A task typed in one line goes through plan, build, review, and tests in a pixel camp, and comes back as a report with its diff"></a><br>
-  <a href="assets/crew.mp4">Watch the full film, with sound (29 s)</a>
+  <a href="https://cdn.jsdelivr.net/gh/phykn/crew@main/assets/crew.mp4"><img src="assets/demo.webp" width="960" alt="A task typed in one line goes through plan, build, review, and tests in a pixel camp, and comes back as a report with its diff"></a><br>
+  <a href="https://cdn.jsdelivr.net/gh/phykn/crew@main/assets/crew.mp4">Watch the full film, with sound (29 s)</a>
 </p>
 
 <p align="center">

@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { bundleOpenCode } from './scripts/opencode.mjs';
+import { VITE } from './scripts/vite.mjs';
 
 const config: ForgeConfig = {
   outDir: 'build',
@@ -44,13 +45,7 @@ const config: ForgeConfig = {
   // The macOS app as a zip, which any computer can make, and as a .pkg installer, which only a Mac can make
   makers: [new MakerZIP({}, ['darwin']), new MakerPKG({}, ['darwin'])],
   plugins: [
-    new VitePlugin({
-      build: [
-        { entry: 'src/backend/index.ts', config: 'vite.main.config.mts', target: 'main' },
-        { entry: 'src/preload.ts', config: 'vite.preload.config.mts', target: 'preload' },
-      ],
-      renderer: [{ name: 'main_window', config: 'vite.renderer.config.mts' }],
-    }),
+    new VitePlugin(VITE),
     new FusesPlugin({
       version: FuseVersion.V1,
       [FuseV1Options.RunAsNode]: false,

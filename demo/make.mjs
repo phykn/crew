@@ -78,7 +78,7 @@ writeMusic(path.join(assets, 'music.wav'), LENGTH, BEATS, HITS);
 run('npx', ['--yes', 'hyperframes', 'lint'], project);
 if (has('no-render')) process.exit();
 run('npx', ['--yes', 'hyperframes', 'render', '-o', 'renders/crew.mp4', '-q', 'high'], project);
-// Small enough that GitHub plays it on its page, which it refuses for a file of 8 MB
+// GitHub shows no video from a repository, so the README links to jsDelivr, which plays files of up to 20 MB
 ffmpeg(
   '-i',
   path.join(project, 'renders', 'crew.mp4'),

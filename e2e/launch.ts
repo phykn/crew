@@ -26,7 +26,7 @@ export async function launchApp(
   more: Record<string, string> = {},
   args: string[] = [],
 ): Promise<ElectronApplication> {
-  const env = { ...process.env, CREW_DB: db, ...more } as Record<string, string>;
+  const env = { ...process.env, CREW_DB: db, CREW_UNSEEN: '1', ...more } as Record<string, string>;
   if (script) {
     env.CREW_SCRIPT = path.join(path.dirname(db), 'script.json');
     // Scripts name members as the screen does; the app reads them by key
@@ -40,10 +40,6 @@ export async function launchApp(
   // A first launch after a new package is slow, so the wait is long enough for the warm-up below
   const app = await electron.launch({ args: ['.', ...OFFSCREEN, ...args], env, timeout: 120_000 });
   await app.firstWindow();
-  // Off the screen, so the tests neither cover the user's work nor catch their clicks
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().forEach((w) => w.setPosition(-32000, -32000)),
-  );
   // An unfocused test window would pop real notifications; they are kept for the tests to read instead
   await app.evaluate(({ Notification }) => {
     const shown: string[] = [];

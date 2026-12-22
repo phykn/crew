@@ -8,7 +8,7 @@ import { loadSdk } from './adapters/claude/agent';
 import { scriptSdk } from './adapters/claude/script';
 import { createHandlers, registerHandlers } from './adapters/electron/ipc';
 import { SafeSecrets } from './adapters/electron/secrets';
-import { createWindow, registerImageScheme, serveImages, toWindow, win } from './adapters/electron/window';
+import { createWindow, registerImageScheme, serveImages, stayUnseen, toWindow, win } from './adapters/electron/window';
 
 // Puts the app together: the record, the crew, the SDK, and the window, handed to the adapters and use cases
 export function start(dbFile: string, crewDir: string, script: string | undefined) {
@@ -23,6 +23,7 @@ export function start(dbFile: string, crewDir: string, script: string | undefine
   });
   if (app.isPackaged && process.platform !== 'win32')
     withLoginEnv(process.env, loginEnv(process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh')));
+  stayUnseen();
   registerImageScheme();
   app.whenReady().then(() => {
     if (process.platform === 'win32') showNotifications();
