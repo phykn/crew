@@ -296,3 +296,24 @@ test.skipIf(process.platform === 'win32')(
     expect(writeTargets('((cd src) && rm a)')).toEqual(['a']);
   },
 );
+
+test('a project under a folder with a short or odd name can be written, but no such name inside it', () => {
+  const project = path.resolve('/Users/RUNNER~1/work');
+  const policy: Policy = {
+    key: 'coder',
+    role: 'coder',
+    tools: ['Write'],
+    write: 'project',
+    mcp: [],
+    project,
+    output: path.resolve('/out'),
+    protected: [path.join(project, '.crew')],
+    mode: 'manual',
+  };
+  const write = (file: string) => checkCall(policy, 'Write', { file_path: file }).kind;
+  expect(write(path.join(project, 'src', 'a.ts'))).toBe('allow');
+  expect(write(path.join(project, '.crew', 'a.md'))).toBe('deny');
+  expect(write(path.join(project, 'CREW~1', 'a.md'))).toBe('deny');
+  expect(write(path.join(project, 'a.md.'))).toBe('deny');
+  expect(write(path.resolve('/Users/RUNNER~1/other/a.ts'))).toBe('deny');
+});

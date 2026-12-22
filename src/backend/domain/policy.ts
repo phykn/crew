@@ -152,13 +152,10 @@ function checkShell(policy: Policy, tool: string, cmd: string): Verdict {
 }
 
 function checkWrite(policy: Policy, file: string): Verdict {
-  const { root } = path.parse(file);
-  if (
-    file
-      .slice(root.length)
-      .split(/[\\/]/)
-      .some((name) => name !== '.' && name !== '..' && ALIASED.test(name))
-  ) {
+  // The folder the user opened may itself lie under such a name; only what follows it is the member's own words
+  const home = [policy.project, policy.output].find((dir) => inside(file, dir));
+  const named = home ? path.relative(path.resolve(home), path.resolve(file)) : file.slice(path.parse(file).root.length);
+  if (named.split(/[\\/]/).some((name) => name !== '.' && name !== '..' && ALIASED.test(name))) {
     return { kind: 'deny', reason: `write ${file} without a trailing dot or space, a ~ short name, or a colon` };
   }
   if (policy.protected.some((p) => insideWrite(policy, file, p))) {

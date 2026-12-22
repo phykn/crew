@@ -78,21 +78,22 @@ writeMusic(path.join(assets, 'music.wav'), LENGTH, BEATS, HITS);
 run('npx', ['--yes', 'hyperframes', 'lint'], project);
 if (has('no-render')) process.exit();
 run('npx', ['--yes', 'hyperframes', 'render', '-o', 'renders/crew.mp4', '-q', 'high'], project);
+// Small enough that GitHub plays it on its page, which it refuses for a file of 8 MB
 ffmpeg(
   '-i',
   path.join(project, 'renders', 'crew.mp4'),
   '-c:v',
   'libx264',
   '-crf',
-  '21',
+  '26',
   '-preset',
-  'slow',
+  'veryslow',
   '-pix_fmt',
   'yuv420p',
   '-c:a',
   'aac',
   '-b:a',
-  '160k',
+  '128k',
   '-movflags',
   '+faststart',
   film,

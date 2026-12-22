@@ -45,6 +45,10 @@ Then pick a model in the **Connect** tab, open a project folder, and ask for som
 
 To make an app you can keep, run `npm run package`. It lands in `build/`: `crew.exe` on Windows, `crew.app` in its own folder on macOS.
 
+### Opening a downloaded build on macOS
+
+The app is not notarized by Apple, so macOS stops a downloaded copy the first time. Open it once, close the warning, then go to **System Settings → Privacy & Security** and choose **Open Anyway** beside crew. After that it opens as usual. An app you built yourself opens without this.
+
 ## Bring your own model
 
 | Connection     | What you need                                                                                                                                             |
@@ -52,7 +56,7 @@ To make an app you can keep, run `npm run package`. It lands in `build/`: `crew.
 | **OpenCode**   | Nothing to install: crew uses the [OpenCode](https://opencode.ai) you have, or the one it carries. Hosted and local models that can call tools both work. |
 | **Claude API** | An [Anthropic API key](https://platform.claude.com/), kept encrypted on your computer. Billed by use.                                                     |
 
-crew also finds a [Claude Code](https://code.claude.com/docs/en/overview) login on your computer. Anthropic [asks apps built on its Agent SDK to use an API key](https://code.claude.com/docs/en/agent-sdk/overview) unless it has approved them, and crew has no such approval, so use a key.
+crew also runs on a [Claude Code](https://code.claude.com/docs/en/overview) login already on your computer, within your own plan's limits. For apps built on its Agent SDK, Anthropic [points to API keys](https://code.claude.com/docs/en/agent-sdk/overview), so a key is the safer choice.
 
 Prompts and attachments go to the provider of the model you pick. How crew runs OpenCode, and what its guard checks there, is in [docs/opencode.md](docs/opencode.md).
 
