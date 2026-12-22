@@ -1,8 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { launchApp, makeScratch, openProject } from '../e2e/launch';
-import { ASSETS, readStages, record, watchStages } from './record';
+import { ASSETS, record, seen, SHARP, watch } from './record';
 
 // The quest the user drops, in their own words
 const QUEST = 'Fix double charges at checkout. Add a regression test.';
@@ -189,6 +189,41 @@ function commitAll(project: string) {
   }
 }
 
+// A member that reaches for a tool outside its role, for the picture of the card that asks
+const ASKS = {
+  interpreter: [
+    {
+      call: {
+        name: 'start_task',
+        input: { original: 'x', title: 'Update the payment client', request: 'Match the gateway docs.' },
+      },
+      text: 'On it. The conductor takes it from here.',
+    },
+  ],
+  conductor: [{ structured: { summary: 'One coder', body: '', kind: 'code' } }, hb('Read the docs, then change it')],
+  reviewer: [pass('The plan holds')],
+  coder: [{ tool: { name: 'WebFetch', input: { url: 'https://docs.example.com/payments' } }, ...hb('Done') }],
+};
+
+const still = (page: Page, name: string, of?: Locator) =>
+  (of ?? page).screenshot({ path: path.join(ASSETS, `${name}.png`), animations: 'disabled', scale: 'device' });
+
+// A canvas is mostly empty, so its picture is cut round what it holds, without its zoom buttons
+async function around(page: Page, name: string, things: Locator) {
+  await page.addStyleTag({ content: '.react-flow__controls { display: none !important; }' });
+  const boxes = await Promise.all((await things.all()).map(async (thing) => (await thing.boundingBox())!));
+  const left = Math.min(...boxes.map((b) => b.x)) - 18;
+  const top = Math.min(...boxes.map((b) => b.y)) - 18;
+  const width = Math.max(...boxes.map((b) => b.x + b.width)) + 18 - left;
+  const height = Math.max(...boxes.map((b) => b.y + b.height)) + 18 - top;
+  await page.screenshot({
+    path: path.join(ASSETS, `${name}.png`),
+    animations: 'disabled',
+    scale: 'device',
+    clip: { x: left, y: top, width, height },
+  });
+}
+
 test('record the English demo', async () => {
   const scratch = makeScratch(FILES);
   commitAll(scratch.project);
@@ -197,92 +232,62 @@ test('record the English demo', async () => {
   await (await first.firstWindow()).getByRole('button', { name: 'ENG' }).click();
   await first.close();
 
-  const app = await launchApp(scratch.db, SCRIPT);
+  const app = await launchApp(scratch.db, SCRIPT, {}, SHARP);
   const page = await app.firstWindow();
   await openProject(app, scratch.project, { project: 'Project', openMore: 'Open folder…' });
-  const legend = page.locator('.legend .ui-fold-head');
-  await expect(legend).toBeVisible();
-  if ((await legend.getAttribute('aria-expanded')) === 'true') await legend.click();
-  await expect(legend).toHaveAttribute('aria-expanded', 'false');
+  // The camp alone is filmed, so the crew list that floats over its corner is taken away
+  await page.addStyleTag({ content: '.legend { display: none !important; }' });
 
   const take = await record(page);
-  const still = (name: string) =>
-    page.screenshot({ path: path.join(ASSETS, `${name}.png`), animations: 'disabled', scale: 'css' });
-  await watchStages(page);
+  await watch(page, ['interpreter', 'conductor', 'coder', 'reviewer', 'tester', 'librarian']);
   take.mark('open');
   // The crew walks in from beyond the edges of the camp
-  await page.waitForTimeout(4200);
-  take.mark('ask');
-  await page.getByLabel('Message').pressSequentially(QUEST, { delay: 34 });
-  await page.waitForTimeout(550);
+  await page.waitForTimeout(6000);
+  await page.getByLabel('Message').fill(QUEST);
   take.mark('sent');
   await page.getByLabel('Message').press('Enter');
   const report = page.getByText('Fixed the double charge.', { exact: false });
   await expect(report).toBeVisible({ timeout: 120_000 });
   take.mark('done');
+  await page.waitForTimeout(4000);
+  Object.assign(take.marks, await seen(page));
+  expect(take.marks.stages!.map(({ text }) => text).join('\n')).toMatch(
+    /(?:^|\n)Develop\nCode review\nFixing\nCode review(?:\n|$)/,
+  );
+  await take.stop();
+
   const changedFile = page.locator('.report-files').getByRole('button', { name: 'src/checkout.js', exact: true });
   await expect(changedFile).toBeVisible();
-  await still('report');
+  await still(page, 'report', page.locator('.bubble').last());
 
   await changedFile.click();
   const diff = page.getByRole('dialog');
-  await expect(diff.getByRole('heading', { name: 'src/checkout.js', exact: true })).toBeVisible();
   await expect(diff.locator('.diff-line[data-kind="add"]').first()).toBeVisible();
-  await still('diff');
+  await still(page, 'diff', diff);
   await page.keyboard.press('Escape');
 
-  await page.getByRole('tab', { name: 'Log' }).click();
-  const testRun = page
-    .getByLabel('Task log')
-    .getByRole('button', { name: /Test done/ })
-    .first();
-  await testRun.scrollIntoViewIfNeeded();
-  await testRun.click();
-  const checks = page.getByText('npm test → 6 passed', { exact: false }).last();
-  await expect(checks).toBeVisible();
-  await checks.scrollIntoViewIfNeeded();
-  await still('log');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await still(page, 'undo', page.getByRole('alertdialog'));
+  await page.keyboard.press('Escape');
 
   await page.getByRole('tab', { name: 'Memory' }).click();
   await page.getByRole('button', { name: 'Graph', exact: true }).click();
-  const paymentRetries = page.getByLabel('Document Payment retries', { exact: true });
-  await expect(paymentRetries).toBeVisible();
   await expect(page.getByLabel('Wiki graph').getByLabel(/^Document /)).toHaveCount(8);
   await page.waitForTimeout(600);
-  await still('wiki');
-  await paymentRetries.click();
-  await expect(page.getByLabel('Wiki document').getByRole('heading', { name: 'Payment retries' })).toBeVisible();
-  await still('wiki-doc');
+  await around(page, 'wiki', page.locator('.wiki-dot'));
 
   await page.getByRole('tab', { name: 'Workflow' }).click();
-  const review = page.getByLabel('Step Code review', { exact: true });
-  await expect(review).toBeVisible();
+  await expect(page.getByLabel('Step Code review', { exact: true })).toBeVisible();
   await page.waitForTimeout(400);
-  await still('workflow');
-  await review.click();
-  await page.getByLabel('Owner role', { exact: true }).click();
-  await expect(page.getByRole('option', { name: /^Tester / })).toBeVisible();
-  await still('workflow-owner');
-  await page.keyboard.press('Escape');
-
-  await page.getByRole('tab', { name: 'Chat' }).click();
-  const session = page.getByLabel('Session', { exact: true });
-  await session.click();
-  await page.getByRole('option', { name: 'New session', exact: true }).click();
-  await expect(report).toHaveCount(0);
-  await session.click();
-  const previous = page.getByRole('option', { name: /^Fix double charges/ });
-  await expect(previous).toBeVisible();
-  await still('history');
-  await previous.click();
-  await expect(report).toBeVisible();
-  await expect(changedFile).toBeVisible();
-  await still('history-chat');
-
-  const stages = await readStages(page);
-  expect(stages.map(({ text }) => text).join('\n')).toMatch(
-    /(?:^|\n)Develop\nCode review\nFixing\nCode review(?:\n|$)/,
-  );
-  take.marks.stages = stages;
+  await around(page, 'workflow', page.locator('.workflow-node'));
   await take.finish(app);
+
+  const asking = await launchApp(scratch.db, ASKS, {}, SHARP);
+  const ask = await asking.firstWindow();
+  await ask.getByLabel('Message').fill('Update the payment client');
+  await ask.getByLabel('Message').press('Enter');
+  await expect(ask.getByRole('button', { name: 'Allow', exact: true })).toBeVisible({ timeout: 30_000 });
+  await still(ask, 'ask', ask.locator('.answer-card'));
+  await asking.close();
 });

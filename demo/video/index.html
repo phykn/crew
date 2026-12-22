@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <title>crew</title>
     <style>
       @font-face {
         font-family: Galmuri11;
@@ -13,423 +14,556 @@
         font-weight: 700;
         src: url('assets/Galmuri11-Bold.woff2') format('woff2');
       }
-      /* The window's own palette, so the film and the app read as one thing */
+      /* The window's own palette, so the film and the app read as one thing. Type sizes are multiples of the pixel
+         font's 12, so its squares stay square */
       :root {
+        --night: #0c0a08;
         --ink: #4a2a12;
         --wood: #5c3213;
-        --rim: #8a4f22;
+        --rim: #b8763b;
         --paper: #fff9e8;
         --butter: #fbe39a;
+        --flame: #ffb03a;
         --green: #3e7a33;
-        --green-2: #86c477;
+        --leaf: #a5dd8f;
+        --red: #b8432f;
+        --sky: #bfe1f2;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
       }
       body {
-        margin: 0;
-        background: #1a120b;
+        background: var(--night);
       }
       #root {
         position: relative;
-        width: 1280px;
-        height: 720px;
+        width: 1920px;
+        height: 1080px;
         overflow: hidden;
-        background: #1a120b;
-        font-family: Galmuri11, sans-serif;
+        background: var(--night);
+        font-family: Galmuri11, monospace;
         color: var(--paper);
       }
-      #footage {
+      .full {
         position: absolute;
         inset: 0;
         overflow: hidden;
       }
-      #footage :is(video, img) {
+
+      /* Hook: one line, typed */
+      #hook {
+        z-index: 1;
+      }
+      #line {
+        position: absolute;
+        top: 468px;
+        left: 0;
+        width: 100%;
+        text-align: center;
+        font-size: 84px;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: pre;
+      }
+      #line b {
+        color: var(--flame);
+      }
+      #cursor {
+        display: inline-block;
+        width: 42px;
+        height: 78px;
+        margin-left: 12px;
+        background: var(--flame);
+        vertical-align: -10px;
+      }
+      #spark {
+        position: absolute;
+        top: 520px;
+        left: 948px;
+        width: 24px;
+        height: 24px;
+        background: var(--flame);
+        box-shadow:
+          0 0 60px 20px rgba(255, 176, 58, 0.7),
+          0 0 160px 60px rgba(255, 120, 30, 0.4);
+        opacity: 0;
+      }
+
+      /* Camp: the footage is larger than the frame, and the camera moves over it */
+      #camp {
+        z-index: 2;
+        background: var(--night);
+      }
+      .cam {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 2036px;
+        height: 1700px;
+        transform-origin: 0 0;
+      }
+      .cam video {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
-        object-fit: contain;
       }
-      /* The camp fills the left side of the app. Keep its crop fixed across the work scenes. */
-      #footage .camp-shot {
-        top: -21%;
-        width: 164%;
-        height: 164%;
-      }
-      /* The selected panel fills each feature shot at a fixed scale. */
-      #footage .panel-shot {
-        left: auto;
-        bottom: auto;
-        width: 230%;
-        height: 230%;
-      }
-      #footage .ask-shot {
-        top: auto;
-        bottom: 10%;
-      }
-      #footage .summary-shot {
-        top: -12%;
-      }
-      #footage .diff-shot {
-        top: -19%;
-        left: -42.5%;
-        width: 185%;
-        height: 185%;
-      }
-      #footage .log-shot {
-        top: -129%;
-      }
-      #footage .wiki-shot,
-      #footage .settings-shot {
-        width: 190%;
-        height: 190%;
-      }
-      #footage .wiki-shot {
-        top: -44%;
-      }
-      #footage #v-wiki {
-        top: -64%;
-      }
-      #footage .settings-shot {
-        top: -72%;
-      }
-
-      /* A line of the story: outlined so it reads over grass, parchment, or code alike */
-      .caption {
-        position: absolute;
-        left: 46px;
-        bottom: 38px;
-        max-width: 780px;
-        font-size: 31px;
-        font-weight: 700;
-        line-height: 1.15;
-        letter-spacing: 0.5px;
-        color: var(--paper);
-        text-shadow:
-          2px 0 var(--wood),
-          -2px 0 var(--wood),
-          0 2px var(--wood),
-          0 -2px var(--wood),
-          2px 2px var(--wood),
-          -2px 2px var(--wood),
-          2px -2px var(--wood),
-          -2px -2px var(--wood),
-          0 5px 0 rgba(20, 12, 6, 0.45);
-        z-index: 10;
-      }
-      .panel-caption {
-        right: 0;
-        bottom: 0;
-        left: 0;
-        max-width: none;
-        padding: 16px 46px;
-        background: #21150c;
-        border-top: 2px solid var(--wood);
-        text-shadow: none;
-      }
-      /* Who is at work, in the party's own words */
-      .badge {
-        position: absolute;
-        right: 40px;
-        bottom: 36px;
-        padding: 9px 16px 10px;
-        background: var(--paper);
-        color: var(--ink);
-        border: 3px solid var(--rim);
-        box-shadow: 0 5px 0 var(--wood);
-        font-size: 19px;
-        font-weight: 700;
-        letter-spacing: 0.4px;
-        white-space: nowrap;
-        z-index: 11;
-      }
-      .badge b {
-        color: var(--rim);
-        margin-right: 8px;
-      }
-      #stamp {
-        position: absolute;
-        right: 40px;
-        bottom: 12px;
-        padding: 10px 18px 12px;
-        background: var(--paper);
-        color: var(--green);
-        border: 3px solid var(--green);
-        box-shadow: 0 5px 0 #2f5a28;
-        font-size: 25px;
-        font-weight: 700;
-        letter-spacing: 1px;
-        white-space: nowrap;
-        transform: rotate(-3deg);
-        z-index: 12;
-      }
-
-      /* The title cards: a wordmark, a line under it, and the app's own flame */
-      .card {
+      #shade {
         position: absolute;
         inset: 0;
+        z-index: 3;
+        background:
+          linear-gradient(to top, rgba(12, 10, 8, 0.94) 0%, rgba(12, 10, 8, 0.6) 24%, rgba(12, 10, 8, 0) 46%),
+          linear-gradient(to bottom, rgba(12, 10, 8, 0.96) 0%, rgba(12, 10, 8, 0.85) 12%, rgba(12, 10, 8, 0) 24%);
+      }
+      #dim {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        background: rgba(12, 10, 8, 0.62);
+      }
+
+      .logo {
+        font-size: 264px;
+        font-weight: 700;
+        line-height: 1;
+        color: var(--butter);
+        text-shadow: 0 18px 0 var(--wood);
+      }
+      .tagline {
+        font-size: 60px;
+        font-weight: 700;
+        line-height: 1.3;
+        text-shadow: 0 6px 0 rgba(12, 10, 8, 0.8);
+      }
+      .title {
+        position: absolute;
+        inset: 0;
+        z-index: 5;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 20px;
-        background:
-          radial-gradient(70% 70% at 50% 50%, rgba(12, 7, 3, 0.22) 0%, rgba(12, 7, 3, 0.5) 100%), rgba(12, 7, 3, 0.6);
+        gap: 48px;
         text-align: center;
-        z-index: 20;
       }
-      /* A short rule under the wordmark keeps the lockup from floating in the picture */
-      .card .rule {
-        width: 210px;
-        height: 6px;
-        background: var(--butter);
-        opacity: 0.9;
+
+      /* The quest: where the task stands, over every work shot */
+      #quest {
+        position: absolute;
+        top: 54px;
+        left: 0;
+        z-index: 6;
+        display: flex;
+        justify-content: center;
+        gap: 18px;
+        width: 100%;
       }
-      .card h1 {
-        margin: 0;
-        font-size: 112px;
-        line-height: 1;
-        letter-spacing: 2px;
-        color: var(--butter);
-        text-shadow: 0 8px 0 var(--wood);
-      }
-      .card p {
-        margin: 0;
-        font-size: 30px;
+      .step {
+        width: 216px;
+        padding: 15px 0 18px;
+        background: #0c0a08;
+        border: 6px solid var(--wood);
+        color: var(--rim);
+        font-size: 36px;
         font-weight: 700;
-        letter-spacing: 0.5px;
+        line-height: 1;
+        text-align: center;
+      }
+
+      .beat {
+        position: absolute;
+        bottom: 72px;
+        left: 96px;
+        z-index: 5;
+      }
+      .beat h2 {
+        font-size: 204px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -6px;
+        color: var(--butter);
+        text-shadow: 0 12px 0 var(--wood);
+      }
+      .beat p {
+        margin-top: 24px;
+        font-size: 48px;
+        font-weight: 700;
+        line-height: 1.2;
+      }
+      .stamp {
+        position: absolute;
+        right: 108px;
+        bottom: 96px;
+        z-index: 7;
+        padding: 24px 42px 30px;
+        border: 12px solid;
+        background: var(--paper);
+        font-size: 84px;
+        font-weight: 700;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      #sent-back {
+        color: var(--red);
+      }
+      #passed {
+        color: var(--green);
+      }
+
+      /* What comes back, and what else it does: the app's real screens as cards */
+      .card {
+        position: absolute;
+        overflow: hidden;
+        border: 9px solid var(--wood);
+        background: var(--paper);
+        box-shadow: 0 24px 0 rgba(12, 10, 8, 0.45);
+      }
+      .card img {
+        display: block;
+        width: 100%;
+      }
+      #proof {
+        z-index: 5;
+      }
+      #proof h2 {
+        position: absolute;
+        top: 72px;
+        left: 0;
+        width: 100%;
+        font-size: 96px;
+        font-weight: 700;
+        line-height: 1.15;
+        text-align: center;
+        color: var(--butter);
+        text-shadow: 0 9px 0 var(--wood);
+      }
+      #card-report {
+        top: 420px;
+        left: 330px;
+        width: 1260px;
+      }
+      #card-diff {
+        top: 252px;
+        left: 330px;
+        width: 1260px;
+        height: 900px;
+      }
+      .feature {
+        z-index: 8;
+      }
+      .feature h2 {
+        position: absolute;
+        top: 50%;
+        left: 108px;
+        width: 860px;
+        font-size: 108px;
+        font-weight: 700;
+        line-height: 1.12;
+        letter-spacing: -2px;
+      }
+      #f-ask {
+        background: var(--butter);
+        color: var(--ink);
+      }
+      #f-undo {
+        background: var(--red);
         color: var(--paper);
+      }
+      #f-workflow {
+        background: var(--green);
+        color: var(--paper);
+      }
+      #f-wiki {
+        background: var(--sky);
+        color: var(--ink);
+      }
+      #f-ask .card {
+        top: 210px;
+        right: 96px;
+        width: 860px;
+      }
+      #f-undo .card {
+        top: 330px;
+        right: 96px;
+        width: 860px;
+      }
+      #f-workflow .card {
+        top: 72px;
+        right: 150px;
+        width: 720px;
+      }
+      #f-wiki .card {
+        top: 222px;
+        right: 96px;
+        width: 900px;
+      }
+
+      #ending {
+        gap: 42px;
+      }
+      #ending .models {
+        font-size: 36px;
+        color: var(--butter);
+      }
+      #ending .url {
+        padding: 21px 36px 27px;
+        background: var(--butter);
+        color: var(--ink);
+        font-size: 48px;
+        font-weight: 700;
+        line-height: 1;
+        box-shadow: 0 12px 0 var(--wood);
+      }
+      #black {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        background: var(--night);
+        opacity: 0;
       }
     </style>
   </head>
   <body>
-    <div
-      id="root"
-      data-composition-id="main"
-      data-no-timeline
-      data-start="0"
-      data-width="1280"
-      data-height="720"
-      data-duration="62.5"
-      data-fps="30"
-    >
-      <div id="footage">
-        <video
-          id="v-intro"
-          class="clip camp-shot"
-          src="assets/intro.mp4"
-          muted
-          data-start="0"
-          data-duration="2.5"
-          data-track-index="0"
-        ></video>
-        <video
-          id="v-ask"
-          class="clip panel-shot ask-shot"
-          src="assets/ask.mp4"
-          muted
-          data-start="2.5"
-          data-duration="4.5"
-          data-track-index="0"
-        ></video>
-        <video
-          id="v-plan"
-          class="clip camp-shot"
-          src="assets/plan.mp4"
-          muted
-          data-start="7.0"
-          data-duration="3"
-          data-track-index="0"
-        ></video>
-        <video
-          id="v-build"
-          class="clip camp-shot"
-          src="assets/build.mp4"
-          muted
-          data-start="10.0"
-          data-duration="3"
-          data-track-index="0"
-        ></video>
-        <video
-          id="v-bounce"
-          class="clip camp-shot"
-          src="assets/bounce.mp4"
-          muted
-          data-start="13.0"
-          data-duration="3"
-          data-track-index="0"
-        ></video>
-        <video
-          id="v-fix"
-          class="clip camp-shot"
-          src="assets/fix.mp4"
-          muted
-          data-start="16.0"
-          data-duration="3"
-          data-track-index="0"
-        ></video>
-        <video
-          id="v-test"
-          class="clip camp-shot"
-          src="assets/test.mp4"
-          muted
-          data-start="19.0"
-          data-duration="3"
-          data-track-index="0"
-        ></video>
-        <img
-          id="v-report"
-          class="clip panel-shot summary-shot"
-          src="assets/report.png"
-          alt=""
-          data-start="22.0"
-          data-duration="5"
-          data-track-index="0"
-        />
-        <img
-          id="v-diff"
-          class="clip diff-shot"
-          src="assets/diff.png"
-          alt=""
-          data-start="27.0"
-          data-duration="5"
-          data-track-index="0"
-        />
-        <img
-          id="v-log"
-          class="clip panel-shot log-shot"
-          src="assets/log.png"
-          alt=""
-          data-start="32.0"
-          data-duration="4.5"
-          data-track-index="0"
-        />
-        <img
-          id="v-wiki"
-          class="clip panel-shot wiki-shot"
-          src="assets/wiki.png"
-          alt=""
-          data-start="36.5"
-          data-duration="4"
-          data-track-index="0"
-        />
-        <img
-          id="v-wiki-doc"
-          class="clip panel-shot wiki-shot"
-          src="assets/wiki-doc.png"
-          alt=""
-          data-start="40.5"
-          data-duration="6"
-          data-track-index="0"
-        />
-        <img
-          id="v-workflow"
-          class="clip panel-shot settings-shot"
-          src="assets/workflow.png"
-          alt=""
-          data-start="46.5"
-          data-duration="3"
-          data-track-index="0"
-        />
-        <img
-          id="v-workflow-owner"
-          class="clip panel-shot settings-shot"
-          src="assets/workflow-owner.png"
-          alt=""
-          data-start="49.5"
-          data-duration="4"
-          data-track-index="0"
-        />
-        <img
-          id="v-history"
-          class="clip panel-shot summary-shot"
-          src="assets/history.png"
-          alt=""
-          data-start="53.5"
-          data-duration="2.5"
-          data-track-index="0"
-        />
-        <img
-          id="v-history-chat"
-          class="clip panel-shot summary-shot"
-          src="assets/history-chat.png"
-          alt=""
-          data-start="56.0"
-          data-duration="4"
-          data-track-index="0"
-        />
-        <video
-          id="v-end"
-          class="clip camp-shot"
-          src="assets/end.mp4"
-          muted
-          data-start="60.0"
-          data-duration="2.5"
-          data-track-index="0"
-        ></video>
+    <!-- prettier-ignore -->
+    <div id="root" data-composition-id="main" data-start="0" data-width="1920" data-height="1080" data-duration="29" data-fps="30">
+      <div id="hook" class="full clip" data-start="0" data-duration="3.4" data-track-index="0">
+        <div id="line"></div>
+        <div id="spark"></div>
       </div>
 
-      <div id="c-ask" class="caption clip" data-start="2.5" data-duration="4.5" data-track-index="1">
-        Give the crew a task.
-      </div>
-      <div id="c-plan" class="caption clip" data-start="7.0" data-duration="3" data-track-index="1">
-        A conductor plans the work.
-      </div>
-      <div id="c-build" class="caption clip" data-start="10.0" data-duration="3" data-track-index="1">
-        Hand the fix to a coder.
-      </div>
-      <div id="c-bounce" class="caption clip" data-start="13.0" data-duration="3" data-track-index="1">
-        Review and tests catch the bug.
-      </div>
-      <div id="c-fix" class="caption clip" data-start="16.0" data-duration="3" data-track-index="1">
-        Send it back with concrete notes.
-      </div>
-      <div id="c-test" class="caption clip" data-start="19.0" data-duration="3" data-track-index="1">
-        Run the checks again.
-      </div>
-      <div id="c-report" class="caption clip panel-caption" data-start="22.0" data-duration="5" data-track-index="1">
-        See what changed.
-      </div>
-      <div id="c-diff" class="caption clip panel-caption" data-start="27.0" data-duration="5" data-track-index="1">
-        Inspect the code diff.
-      </div>
-      <div id="c-log" class="caption clip panel-caption" data-start="32.0" data-duration="4.5" data-track-index="1">
-        Open the test log.
-      </div>
-      <div id="c-wiki" class="caption clip panel-caption" data-start="36.5" data-duration="4" data-track-index="1">
-        Explore connected project knowledge.
-      </div>
-      <div id="c-wiki-doc" class="caption clip panel-caption" data-start="40.5" data-duration="6" data-track-index="1">
-        Read decisions and recovery steps.
-      </div>
-      <div id="c-workflow" class="caption clip panel-caption" data-start="46.5" data-duration="7" data-track-index="1">
-        Choose a step owner.
-      </div>
-      <div id="c-history" class="caption clip panel-caption" data-start="53.5" data-duration="6.5" data-track-index="1">
-        Reopen an earlier chat.
+      <div id="camp" class="full">
+        <div class="cam" id="cam-reveal"><video id="v-reveal" src="assets/reveal.mp4" muted data-start="2.5" data-duration="3.5" data-track-index="1"></video></div>
+        <div class="cam" id="cam-plan"><video id="v-plan" src="assets/plan.mp4" muted data-start="6" data-duration="2" data-track-index="1"></video></div>
+        <div class="cam" id="cam-build"><video id="v-build" src="assets/build.mp4" muted data-start="8" data-duration="2" data-track-index="1"></video></div>
+        <div class="cam" id="cam-review"><video id="v-review" src="assets/review.mp4" muted data-start="10" data-duration="2" data-track-index="1"></video></div>
+        <div class="cam" id="cam-fix"><video id="v-fix" src="assets/fix.mp4" muted data-start="12" data-duration="2" data-track-index="1"></video></div>
+        <div class="cam" id="cam-test"><video id="v-test" src="assets/test.mp4" muted data-start="14" data-duration="2" data-track-index="1"></video></div>
+        <div class="cam" id="cam-behind"><video id="v-behind" src="assets/behind.mp4" muted data-start="16" data-duration="3.5" data-track-index="1"></video></div>
+        <div class="cam" id="cam-end"><video id="v-end" src="assets/end.mp4" muted data-start="25.5" data-duration="3.5" data-track-index="1"></video></div>
+        <div id="shade" class="clip" data-start="6" data-duration="10" data-track-index="2"></div>
+        <div id="dim"></div>
       </div>
 
-      <div id="b-plan" class="badge clip" data-start="7.0" data-duration="3" data-track-index="2">
-        <b>PLAN</b>Conductor
-      </div>
-      <div id="b-build" class="badge clip" data-start="10.0" data-duration="3" data-track-index="2">
-        <b>BUILD</b>Coder
-      </div>
-      <div id="b-bounce" class="badge clip" data-start="13.0" data-duration="3" data-track-index="2">
-        <b>REVIEW</b>Reviewer
-      </div>
-      <div id="b-fix" class="badge clip" data-start="16.0" data-duration="3" data-track-index="2"><b>FIX</b>Coder</div>
-      <div id="stamp" class="clip" data-start="22.0" data-duration="5" data-track-index="2">✓ 6 TESTS PASSED</div>
-
-      <div id="intro" class="card clip" data-start="0" data-duration="2.5" data-track-index="3">
-        <h1>crew</h1>
-        <div class="rule"></div>
-        <p>A dev crew for your codebase.</p>
+      <div id="opening" class="title clip" data-start="3.5" data-duration="2.5" data-track-index="3">
+        <div class="logo">crew</div>
+        <div class="tagline">An AI dev team you can watch work.</div>
       </div>
 
-      <div id="end" class="card clip" data-start="60.0" data-duration="2.5" data-track-index="3">
-        <h1>crew</h1>
-        <div class="rule"></div>
-        <p>Ask. Build. Review.</p>
+      <div id="quest" class="clip" data-start="6" data-duration="10" data-track-index="4">
+        <div class="step">Plan</div>
+        <div class="step">Build</div>
+        <div class="step">Review</div>
+        <div class="step">Done</div>
       </div>
+      <div id="b-plan" class="beat clip" data-start="6" data-duration="2" data-track-index="3"><h2>Plan</h2><p>The conductor maps out the work.</p></div>
+      <div id="b-build" class="beat clip" data-start="8" data-duration="2" data-track-index="3"><h2>Build</h2><p>The coder writes the fix.</p></div>
+      <div id="b-review" class="beat clip" data-start="10" data-duration="2" data-track-index="3"><h2>Review</h2><p>Two others try to break it.</p></div>
+      <div id="b-fix" class="beat clip" data-start="12" data-duration="2" data-track-index="3"><h2>Fix</h2><p>Back to the coder, with notes.</p></div>
+      <div id="b-test" class="beat clip" data-start="14" data-duration="2" data-track-index="3"><h2>Retest</h2><p>Nobody ships on a promise.</p></div>
+      <div id="sent-back" class="stamp clip" data-start="11" data-duration="1" data-track-index="5">SENT BACK</div>
+      <div id="passed" class="stamp clip" data-start="15" data-duration="1" data-track-index="5">6 TESTS PASS</div>
+
+      <div id="proof" class="full clip" data-start="16" data-duration="3.5" data-track-index="3">
+        <h2 id="h-report">You get a report.</h2>
+        <h2 id="h-diff">And every line that changed.</h2>
+        <div class="card" id="card-report"><img src="assets/report.png" alt="" /></div>
+        <div class="card" id="card-diff"><img src="assets/diff.png" alt="" /></div>
+      </div>
+
+      <div id="f-ask" class="feature full clip" data-start="19.5" data-duration="1.5" data-track-index="3"><h2>Asks before anything unusual.</h2><div class="card"><img src="assets/ask.png" alt="" /></div></div>
+      <div id="f-undo" class="feature full clip" data-start="21" data-duration="1.5" data-track-index="3"><h2>Undo a whole task.</h2><div class="card"><img src="assets/undo.png" alt="" /></div></div>
+      <div id="f-workflow" class="feature full clip" data-start="22.5" data-duration="1.5" data-track-index="3"><h2>Redraw how they work.</h2><div class="card"><img src="assets/workflow.png" alt="" /></div></div>
+      <div id="f-wiki" class="feature full clip" data-start="24" data-duration="1.5" data-track-index="3"><h2>Remembers your project.</h2><div class="card"><img src="assets/wiki.png" alt="" /></div></div>
+
+      <div id="ending" class="title clip" data-start="25.5" data-duration="3.5" data-track-index="3">
+        <div class="logo">crew</div>
+        <div class="tagline">Your code. Your rules. Their night shift.</div>
+        <div class="url">github.com/phykn/crew</div>
+        <div class="models">Runs on OpenCode, the Claude API, or a local model</div>
+      </div>
+      <div id="black"></div>
+      <audio id="music" src="assets/music.wav" data-start="0" data-duration="29" data-track-index="9" data-volume="0.8"></audio>
     </div>
+
+    <script src="assets/gsap.min.js"></script>
+    <script src="assets/film.js"></script>
+    <script>
+      const { typed, camp, shots } = window.FILM;
+      const tl = gsap.timeline({ paused: true });
+
+      // One line, typed a letter at a time
+      const line = document.getElementById('line');
+      const words = 'Fix double charges at checkout.';
+      line.innerHTML =
+        '<b>&gt; </b>' +
+        [...words].map((c) => `<i style="font-style:normal">${c}</i>`).join('') +
+        '<span id="cursor"></span>';
+      const letters = [...line.querySelectorAll('i')];
+      tl.set(letters, { display: 'none' }, 0);
+      letters.forEach((letter, i) =>
+        tl.set(letter, { display: 'inline' }, typed.from + ((typed.to - typed.from) * i) / letters.length),
+      );
+      // Enter: the line falls into a spark, and the spark lights the camp
+      tl.to(line, { scaleX: 0, scaleY: 0.1, duration: 0.22, ease: 'power3.in' }, typed.enter);
+      tl.set('#spark', { opacity: 1 }, typed.enter + 0.2);
+      tl.fromTo('#spark', { scale: 2.4 }, { scale: 1, duration: 0.2 }, typed.enter + 0.2);
+      tl.fromTo(
+        '#camp',
+        { clipPath: 'circle(0px at 960px 540px)' },
+        { clipPath: 'circle(1160px at 960px 540px)', duration: 0.9, ease: 'steps(12)' },
+        2.5,
+      );
+
+      // The camera: which point of the footage sits where in the frame, never past the footage's edge
+      const view = (scale, x, y, atX = 960, atY = 540) => ({
+        scale,
+        x: Math.min(0, Math.max(1920 - camp.w * scale, atX - x * scale)),
+        y: Math.min(0, Math.max(1080 - camp.h * scale, atY - y * scale)),
+      });
+      const FIRE = [1018, 940];
+      const WIDE = view(0.96, 1018, 800);
+      tl.fromTo('#cam-reveal', view(3.4, ...FIRE), { ...WIDE, duration: 3.2, ease: 'power3.out' }, 2.5);
+      for (const shot of shots) {
+        if (!shot.look) continue;
+        const { x, y } = shot.look;
+        // Those at work stand right of the words, with room over their heads for their name tags
+        const near = view(1.72, x, y - 90, 1180, 520);
+        const nearer = view(1.9, x, y - 90, 1180, 520);
+        tl.fromTo(`#cam-${shot.id}`, near, { ...nearer, duration: shot.length, ease: 'none' }, shot.at);
+      }
+      tl.fromTo('#cam-behind', view(1.2, ...FIRE), { ...view(1.3, ...FIRE), duration: 3.5, ease: 'none' }, 16);
+      tl.fromTo('#cam-end', view(1.35, ...FIRE), { ...WIDE, duration: 3.5, ease: 'power2.out' }, 25.5);
+
+      // Words read against the night, so the camp darkens behind a title and clears for the work
+      tl.set('#dim', { opacity: 0 }, 0);
+      tl.to('#dim', { opacity: 1, duration: 0.4 }, 3.4);
+      tl.set('#dim', { opacity: 0 }, 6);
+      tl.set('#dim', { opacity: 1 }, 16);
+
+      const slam = (what, at, from = 1.6) =>
+        tl.fromTo(
+          what,
+          { scale: from, opacity: 0 },
+          { scale: 1, opacity: 1, duration: 0.26, ease: 'back.out(2.2)' },
+          at,
+        );
+      const rise = (what, at) =>
+        tl.fromTo(what, { y: 60, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'power3.out' }, at);
+
+      slam('#opening .logo', 3.5);
+      rise('#opening .tagline', 4);
+
+      // The quest goes forward, back when the review sends it back, and forward again
+      const steps = [...document.querySelectorAll('.step')];
+      const LOOK = {
+        next: { backgroundColor: '#0c0a08', borderColor: '#5c3213', color: '#b8763b' },
+        now: { backgroundColor: '#fbe39a', borderColor: '#5c3213', color: '#4a2a12' },
+        done: { backgroundColor: '#3e7a33', borderColor: '#a5dd8f', color: '#fff9e8' },
+        back: { backgroundColor: '#b8432f', borderColor: '#f4b9a8', color: '#fff9e8' },
+      };
+      const quest = (at, looks) => {
+        looks.forEach((look, i) => tl.set(steps[i], LOOK[look], at));
+        const now = looks.findIndex((look) => look === 'now' || look === 'back');
+        if (now >= 0)
+          tl.fromTo(
+            steps[now],
+            { scale: 1.18 },
+            { scale: 1, duration: 0.3, ease: 'back.out(2)', immediateRender: false },
+            at,
+          );
+      };
+      quest(6, ['now', 'next', 'next', 'next']);
+      quest(8, ['done', 'now', 'next', 'next']);
+      quest(10, ['done', 'done', 'now', 'next']);
+      quest(11, ['done', 'done', 'back', 'next']);
+      quest(12, ['done', 'now', 'next', 'next']);
+      quest(14, ['done', 'done', 'now', 'next']);
+      quest(15, ['done', 'done', 'done', 'done']);
+
+      for (const [id, at] of [
+        ['plan', 6],
+        ['build', 8],
+        ['review', 10],
+        ['fix', 12],
+        ['test', 14],
+      ]) {
+        tl.fromTo(`#b-${id} h2`, { x: -260, opacity: 0 }, { x: 0, opacity: 1, duration: 0.28, ease: 'power4.out' }, at);
+        rise(`#b-${id} p`, at + 0.18);
+      }
+      for (const [id, at] of [
+        ['#sent-back', 11],
+        ['#passed', 15],
+      ])
+        tl.fromTo(
+          id,
+          { scale: 2.6, rotation: 5, opacity: 0 },
+          { scale: 1, rotation: -5, opacity: 1, duration: 0.18, ease: 'power4.in' },
+          at,
+        );
+      // The stamp lands and the camp feels it
+      for (const at of [11.18, 15.18])
+        tl.fromTo(
+          '#camp',
+          { y: 14 },
+          { y: 0, duration: 0.3, ease: 'elastic.out(1.4, 0.25)', immediateRender: false },
+          at,
+        );
+
+      tl.set('#cam-behind', { filter: 'blur(9px)' }, 0);
+      tl.set('#cam-end', { filter: 'blur(4px)' }, 0);
+      tl.set(['#h-diff', '#card-diff'], { opacity: 0 }, 0);
+      rise('#h-report', 16.05);
+      tl.fromTo(
+        '#card-report',
+        { y: 700, rotation: 4 },
+        { y: 0, rotation: -1.5, duration: 0.45, ease: 'back.out(1.3)' },
+        16,
+      );
+      tl.set('#h-report', { opacity: 0 }, 17.5);
+      tl.to('#card-report', { y: -1100, rotation: -6, duration: 0.3, ease: 'power3.in' }, 17.35);
+      rise('#h-diff', 17.55);
+      tl.set('#card-diff', { opacity: 1 }, 17.5);
+      tl.fromTo('#card-diff', { y: 900 }, { y: 0, duration: 0.45, ease: 'power4.out' }, 17.5);
+      tl.to('#card-diff', { y: -18, duration: 1.5, ease: 'none' }, 17.95);
+
+      // Each color wipes over the last on the beat
+      for (const [id, at, tilt] of [
+        ['ask', 19.5, 2],
+        ['undo', 21, -2.5],
+        ['workflow', 22.5, 2],
+        ['wiki', 24, -2],
+      ]) {
+        gsap.set(`#f-${id} h2`, { yPercent: -50 });
+        tl.fromTo(
+          `#f-${id}`,
+          { clipPath: 'inset(0 0 0 100%)' },
+          { clipPath: 'inset(0 0 0 0%)', duration: 0.24, ease: 'steps(6)' },
+          at,
+        );
+        tl.fromTo(
+          `#f-${id} h2`,
+          { x: 160, opacity: 0 },
+          { x: 0, opacity: 1, duration: 0.32, ease: 'power4.out' },
+          at + 0.06,
+        );
+        tl.fromTo(
+          `#f-${id} .card`,
+          { x: 900, rotation: tilt * 5 },
+          { x: 0, rotation: tilt, duration: 0.42, ease: 'back.out(1.4)' },
+          at + 0.08,
+        );
+      }
+
+      slam('#ending .logo', 25.6);
+      rise('#ending .tagline', 26);
+      rise('#ending .url', 26.5);
+      rise('#ending .models', 27);
+      tl.to('#black', { opacity: 1, duration: 0.35 }, 28.65);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines.main = tl;
+    </script>
   </body>
 </html>

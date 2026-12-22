@@ -24,6 +24,7 @@ export async function launchApp(
   db: string,
   script?: unknown,
   more: Record<string, string> = {},
+  args: string[] = [],
 ): Promise<ElectronApplication> {
   const env = { ...process.env, CREW_DB: db, ...more } as Record<string, string>;
   if (script) {
@@ -37,7 +38,7 @@ export async function launchApp(
   // Set by editors that host Node in Electron; it would start Electron as plain Node
   delete env.ELECTRON_RUN_AS_NODE;
   // A first launch after a new package is slow, so the wait is long enough for the warm-up below
-  const app = await electron.launch({ args: ['.', ...OFFSCREEN], env, timeout: 120_000 });
+  const app = await electron.launch({ args: ['.', ...OFFSCREEN, ...args], env, timeout: 120_000 });
   await app.firstWindow();
   // Off the screen, so the tests neither cover the user's work nor catch their clicks
   await app.evaluate(({ BrowserWindow }) =>

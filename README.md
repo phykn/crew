@@ -1,56 +1,72 @@
 <h1 align="center">crew</h1>
 
-<p align="center"><b>Tell one interpreter what you need. A team of AI agents does the work, and you watch them in a pixel camp.</b></p>
+<p align="center"><b>An AI dev team you can watch work.</b><br>
+Ask for a change in one line. A crew of agents plans it, builds it, reviews it, sends it back, and tests it again, in a pixel-art camp on your desktop.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Electron-45-47848F" alt="Electron">
-  <img src="https://img.shields.io/badge/React-19-61DAFB" alt="React">
-  <img src="https://img.shields.io/badge/Claude_Agent_SDK-0.3-D97757" alt="Claude Agent SDK">
-  <img src="https://img.shields.io/badge/PixiJS-8-E72264" alt="PixiJS">
-  <img src="https://img.shields.io/badge/node:sqlite-builtin-003B57" alt="SQLite">
+  <a href="assets/crew.mp4"><img src="assets/demo.webp" width="960" alt="A task typed in one line goes through plan, build, review, and tests in a pixel camp, and comes back as a report with its diff"></a><br>
+  <a href="assets/crew.mp4">Watch the full film, with sound (29 s)</a>
 </p>
 
-<p align="center"><img src="assets/demo.gif" alt="English crew demo: agent teamwork, reports, wiki, and workflows"></p>
+<p align="center">
+  <a href="#get-started">Get started</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#bring-your-own-model">Models</a> ·
+  <a href="docs/agents.md">Meet the crew</a>
+</p>
 
-## Features
+## Why crew
 
-- **One chat**: ask in plain words and attach pictures; a conductor assigns the work, and you get a report once review and tests pass
-- **Copies on demand**: a member needed twice at once works through a copy that leaves when the task ends
-- **Guarded tools**: dangerous commands and writes outside a member's scope are blocked, and anything unusual is asked on a card
-- **Your rules**: change each member's nickname, model, tools, skills, and MCP access, and edit the workflow
-- **Memory**: what the crew learns goes into a project wiki, and every step leaves a log
-- **The camp**: members walk, sit by the fire, and cast spells while they work; click one to open its log
-- **Model connections**: use a [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) login, an encrypted Anthropic API key, or a model from OpenCode
+One agent that writes code also grades its own homework. In crew, the one who writes the change never signs it off: a reviewer and a tester do, and they send it back with notes until it holds. You talk to one interpreter, and read one report at the end.
 
-## Install
+And you can see it happen. Whoever is working is casting a spell by the fire; click them to read what they are doing.
 
-You need Node.js 24+.
+## What it does
 
-```bat
+- **Reviews its own work.** Plan, build, review, and test are separate members. Failed work goes back with concrete points, not a shrug.
+- **Asks before anything unusual.** Commands such as `git push` and `rm -r`, and writes outside a member's scope, are blocked. A tool outside a member's role comes to you as a card.
+- **Shows every line, and takes it back.** Open the diff of each file, drag across lines to leave notes, or undo the whole task. In a git project your branch, index, and HEAD stay untouched.
+- **Remembers your project.** What the crew learns goes into a wiki in the project's `.crew` folder, as plain Markdown.
+- **Works the way you say.** Redraw the workflow, and change each member's name, model, tools, skills, and MCP servers.
+- **Handles more than one thing.** Steps that can run side by side do, and a member needed twice sends a copy.
+
+## Get started
+
+You need [Node.js](https://nodejs.org) 24 or later, on macOS or Windows.
+
+```sh
+git clone https://github.com/phykn/crew
+cd crew
 npm install
-git config core.hooksPath scripts/hooks
-```
-
-The hooks bump the version on each commit.
-
-## Run
-
-```bat
 npm start
 ```
 
-crew runs on the [OpenCode](https://opencode.ai) you already use, 1.18, 1.19, or 2.2 (2.x is not on Windows), with your own config: its providers, logins, skills, MCP servers, and plugins. crew finds the program on its own, or takes the path you enter in **Connect → OpenCode**; with no OpenCode installed, it uses the OpenCode 1 it carries. There, select a tool-capable model and choose **Use this**. The list shows the provider and image support. Local models appear first. Selecting a hosted model sends its prompts and attachments to its provider. Every tool call OpenCode makes for a member, its own tools and your MCP servers alike, goes through crew's guard first. OpenCode 1 does not ask about a shell command that only changes folder (such as `cd . > file`) or about a custom tool, so crew adds a plugin that brings those to the guard too. OpenCode 2 has no such hook, so there crew offers only the tools known to ask and gives members its own shell, which brings every command to the guard; it will not run where you saved "always allow" answers for the project in OpenCode 2, since those come before the guard. crew takes only the OpenCode versions it was checked against, and if the one you installed is another, it uses the one it carries. MCP servers and skills you set up in OpenCode or OpenWork show in each member's permissions, off until you turn them on: a member calls only the servers it holds and gets only its own skills. crew's runs are removed from your OpenCode history when you delete their session. A project's own OpenCode config is not read. The first time, OpenCode may take a few minutes to get ready.
+Then pick a model in the **Connect** tab, open a project folder, and ask for something. The window speaks English and Korean; the switch is at its top right.
 
-## Build
+To make an app you can keep, run `npm run package`. It lands in `build/`: `crew.exe` on Windows, `crew.app` in its own folder on macOS.
 
-```bat
-npm run package
+## Bring your own model
+
+| Connection     | What you need                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **OpenCode**   | Nothing to install: crew uses the [OpenCode](https://opencode.ai) you have, or the one it carries. Hosted and local models that can call tools both work. |
+| **Claude API** | An [Anthropic API key](https://platform.claude.com/), kept encrypted on your computer. Billed by use.                                                     |
+
+crew also finds a [Claude Code](https://code.claude.com/docs/en/overview) login on your computer. Anthropic [asks apps built on its Agent SDK to use an API key](https://code.claude.com/docs/en/agent-sdk/overview) unless it has approved them, and crew has no such approval, so use a key.
+
+Prompts and attachments go to the provider of the model you pick. How crew runs OpenCode, and what its guard checks there, is in [docs/opencode.md](docs/opencode.md).
+
+## Develop
+
+```sh
+git config core.hooksPath scripts/hooks   # bumps the version on each commit
+npm test                                  # unit tests
+npm run test:e2e                          # packages the app and tests its window
+npm run demo                              # films the app and renders the video above; needs ffmpeg and img2webp
 ```
 
-The app lands at `build/crew.exe`.
+[CLAUDE.md](CLAUDE.md) is the map of the code, and [docs/agents.md](docs/agents.md) explains how the crew is designed. The video is made with [HyperFrames](https://www.npmjs.com/package/hyperframes) from footage of the real app, answered by a script instead of a model.
 
-## Test
+## License
 
-```bat
-npm test
-```
+[MIT](LICENSE). The pixel font is [Galmuri](https://github.com/quiple/galmuri), under the SIL Open Font License. The Claude Agent SDK that crew depends on has [its own terms](https://code.claude.com/docs/en/legal-and-compliance).

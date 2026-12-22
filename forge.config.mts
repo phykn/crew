@@ -4,6 +4,7 @@ import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { MakerZIP } from '@electron-forge/maker-zip';
 import { MakerPKG } from '@electron-forge/maker-pkg';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { bundleOpenCode } from './scripts/opencode.mjs';
@@ -25,6 +26,11 @@ const config: ForgeConfig = {
     // Windows packages one folder, so its contents are lifted into build itself and the app is build/crew.exe; the macOS
     // package stays in its folder, where its makers look for it
     postPackage: async (_config, { platform, outputPaths }) => {
+      // Packaging changes the app after Electron signed it, and macOS calls a downloaded app with a broken signature
+      // damaged; a plain signature of its own lets the user open it from the privacy settings
+      if (platform === 'darwin' && process.platform === 'darwin')
+        for (const dir of outputPaths)
+          execFileSync('codesign', ['--force', '--deep', '--sign', '-', path.join(dir, 'crew.app')], { stdio: 'pipe' });
       if (platform !== 'win32') return;
       for (const dir of outputPaths) {
         const build = path.dirname(dir);

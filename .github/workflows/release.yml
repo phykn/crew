@@ -1,0 +1,39 @@
+# Started by hand: builds the app for macOS and Windows and leaves them on a draft release for a person to publish
+name: release
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - if: runner.os == 'macOS'
+        run: npm run package:mac && mkdir out && cp build/make/zip/darwin/arm64/*.zip out/crew-macos-arm64.zip
+      - if: runner.os == 'Windows'
+        run: npm run package; mkdir out; Compress-Archive -Path build/* -DestinationPath out/crew-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          path: out
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$(node -p "require('./package.json').version")" out/*.zip --draft --generate-notes --target "$GITHUB_SHA"

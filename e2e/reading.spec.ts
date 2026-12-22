@@ -107,6 +107,8 @@ test('the keyboard opens a workflow step and a member, and the open tasks never 
 
   await page.getByRole('tab', { name: '워크플로우' }).click();
   const node = page.locator('.react-flow__node').first();
+  // The canvas hides its steps until it has measured them, and a hidden one takes no focus
+  await expect(node).toBeVisible();
   await node.focus();
   await page.keyboard.press('Enter');
   await expect(node).toHaveClass(/selected/);
