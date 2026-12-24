@@ -1,7 +1,7 @@
 {
   "name": "crew",
   "productName": "crew",
-  "version": "2.6.3",
+  "version": "2.6.4",
   "private": true,
   "description": "An AI dev team you can watch work: agents plan, build, review, and test your code in a pixel-art camp",
   "keywords": [

@@ -101,7 +101,7 @@ test('a document and a member’s notes are found by title and member, and never
   chat.wiki.write(p.id, '배포', 'npm run make', user);
   const coder = store.readMember(p.id, 'coder').id;
   chat.wiki.remember(p.id, coder, '- 검사는 한곳에');
-  const root = fs.realpathSync(path.join(p.path, '.crew'));
+  const root = fs.realpathSync.native(path.join(p.path, '.crew'));
   expect(chat.wiki.docFile(p.id, '배포')).toBe(path.join(root, 'wiki', '배포.md'));
   expect(chat.wiki.notesFile(p.id, coder)).toBe(path.join(root, 'memory', 'coder.md'));
 

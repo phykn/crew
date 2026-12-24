@@ -659,11 +659,12 @@ test('a file a member who writes the project only claims is not among its files,
 
 test('a step that ends first leaves the write reservation of the step still at work beside it', async () => {
   let finish = () => {};
+  const finished = new Promise<void>((r) => (finish = r));
   const write: Turn = async (prompt, options) => {
     await options.canUseTool!('Write', { file_path: path.join(project, 'a.js'), content: 'v1' }, {
       signal: new AbortController().signal,
     } as never);
-    await new Promise<void>((r) => (finish = r));
+    await finished;
     return handback('c', { summary: '수정' })(prompt, options);
   };
   const { store, chat, p, s, project } = openChat(

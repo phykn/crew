@@ -268,7 +268,9 @@ test('record the English demo', async () => {
   await changedFile.click();
   const diff = page.getByRole('dialog');
   await expect(diff.locator('.diff-line[data-kind="add"]').first()).toBeVisible();
-  await still(page, 'diff', diff);
+  // The window is as wide as a screen, so the film shows only its lines, in a column narrow enough to read
+  await page.addStyleTag({ content: '.changes .diff { flex: none; width: 640px; }' });
+  await still(page, 'diff', diff.getByRole('region'));
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
