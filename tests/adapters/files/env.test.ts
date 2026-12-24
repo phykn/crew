@@ -16,7 +16,7 @@ test.skipIf(process.platform === 'win32')(
         `#!/bin/sh\necho welcome\necho "$2" > "$0.asked"\nexport CREW_SHELL_KEY=from-shell CREW_LINES='a=1\nb' PATH=/shell/bin:/usr/bin:/bin\nexec /bin/sh -c "$2"\n`,
       );
       await chmod(shell, 0o755);
-      const login = loginEnv(shell);
+      const login = await loginEnv(shell);
       expect(login).toMatchObject({
         CREW_SHELL_KEY: 'from-shell',
         PATH: '/shell/bin:/usr/bin:/bin',
@@ -32,7 +32,30 @@ test.skipIf(process.platform === 'win32')(
         CREW_SHELL_KEY: 'from-shell',
       });
       // A shell that cannot run gives nothing rather than failing the start
-      expect(loginEnv(path.join(dir, 'absent'))).toEqual({});
+      expect(await loginEnv(path.join(dir, 'absent'))).toEqual({});
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a login shell that hangs is given up, even one that shrugs off the polite signal, and one that leaves something running is not waited for',
+  async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'crew-env-'));
+    try {
+      const shell = async (name: string, text: string) => {
+        const file = path.join(dir, name);
+        await writeFile(file, `#!/bin/sh\n${text}\n`);
+        await chmod(file, 0o755);
+        return file;
+      };
+      const since = Date.now();
+      expect(await loginEnv(await shell('hangs', `trap '' TERM\nwhile :; do sleep 1; done`), 300)).toEqual({});
+      expect(Date.now() - since).toBeLessThan(2000);
+      const agent = await shell('agent', 'sleep 4 &\nexport CREW_SHELL_KEY=kept\nexec /bin/sh -c "$2"');
+      expect(await loginEnv(agent)).toMatchObject({ CREW_SHELL_KEY: 'kept' });
+      expect(Date.now() - since).toBeLessThan(3000);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

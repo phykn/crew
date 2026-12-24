@@ -65,3 +65,39 @@ test('rule versions: broken or stale saves are refused, and each scope reaches o
   expect(save(base.rules, { scope: 'current', taskId: running.id })).toEqual({ ok: true, version: 2 });
   expect(ids(running.id)).toContain('plan_review');
 });
+
+test('a step that says nothing to do is refused by name, while a version saved with one before still reads', () => {
+  const { store, chat, p } = openChat();
+  const { rules } = chat.workflows.current(p.id, 'code');
+  const blank = { ...rules, steps: rules.steps.map((x) => (x.id === 'test' ? { ...x, does: ' \n' } : x)) };
+  const save = (rules: unknown, base: number) =>
+    chat.workflows.save({ projectId: p.id, kind: 'code', base, rules, by: { name: 'test' }, scope: 'future' });
+  expect(save(blank, 0)).toEqual({ ok: false, problems: [{ code: 'wf.noDoes', id: 'test', step: '시험' }] });
+
+  store.addWorkflowVersion(p.id, 'code', 0, blank, null, 'test');
+  expect(chat.workflows.current(p.id, 'code')).toMatchObject({ version: 1, rules: blank });
+  expect(save(blank, 1).ok).toBe(false);
+  expect(save(rules, 1)).toEqual({ ok: true, version: 2 });
+});
+
+test('the shipped rules come along while the saved ones differ, so they can be put back as a version of their own', () => {
+  const { chat, p } = openChat();
+  const read = () => chat.workflows.read(p.id, 'code');
+  expect(read()).toMatchObject({ version: 0, shipped: null });
+  const { rules } = read();
+  const changed = { ...rules, steps: rules.steps.map((x) => (x.id === 'test' ? { ...x, loops: 5 } : x)) };
+  const save = (rules: unknown, reason?: string) =>
+    chat.workflows.save({
+      projectId: p.id,
+      kind: 'code',
+      base: read().version,
+      rules,
+      by: { name: 'test' },
+      scope: 'future',
+      reason,
+    });
+  save(changed);
+  expect(read()).toMatchObject({ version: 1, shipped: rules });
+  expect(save(read().shipped, '되돌림')).toEqual({ ok: true, version: 2 });
+  expect(read()).toMatchObject({ version: 2, shipped: null, rules });
+});

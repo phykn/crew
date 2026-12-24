@@ -1,5 +1,6 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Account } from '../../backend/domain/providers';
+import type { Say } from '../../shared';
 import { call, follow } from '../api';
 import { modelLabel, providerName, say } from '../locale';
 import { Badge } from '../ui/Badge';
@@ -7,9 +8,13 @@ import { Button } from '../ui/Button';
 import { Confirm } from '../ui/Confirm';
 import { Choice } from '../ui/Choice';
 import { Input, Label } from '../ui/Field';
+import { Fold } from '../ui/Fold';
 import { t } from '../lang';
 
 type Provider = Awaited<ReturnType<typeof call<'connections.list'>>>[number];
+type Catalog = Awaited<ReturnType<typeof call<'connections.openCodeModels'>>>;
+
+const KEYS_PAGE = 'https://platform.claude.com/settings/keys';
 
 // The connections tab: each service the app can run the crew on, for every project, and the one it runs on now
 export function Connections() {
@@ -25,61 +30,290 @@ export function Connections() {
   );
   return (
     <div className="connections">
+      {providers.length > 0 && <p className="connections-intro">{t('connect.intro')}</p>}
       {providers.map((p) =>
         p.id === 'opencode-local' ? (
-          <OpenCodeConnection key={p.id} active={p.active} model={p.model} path={p.path} />
+          <OpenCodeConnection key={p.id} provider={p} />
+        ) : 'key' in p ? (
+          <KeyConnection key={p.id} provider={p} />
         ) : (
-          <Connection key={p.id} provider={p} />
+          <LoginConnection key={p.id} provider={p} />
         ),
       )}
     </div>
   );
 }
 
-function OpenCodeConnection({ active, model, path }: { active: boolean; model: string | null; path: string | null }) {
+// One service: its name and state, who should pick it, and what to do with it now. The status keeps its line while
+// there is nothing to say, so nothing moves when there is
+function Card({
+  provider: p,
+  label,
+  busy,
+  status,
+  children,
+}: {
+  provider: Provider;
+  label: string;
+  busy: boolean;
+  status: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="connection" aria-label={label} data-active={p.active || undefined}>
+      <header className="connection-head">
+        <h3>{label}</h3>
+        {p.active && <Badge>{t('connect.inUse')}</Badge>}
+        {busy ? (
+          <Badge tone="wait">{t('connect.checking')}</Badge>
+        ) : p.state ? (
+          <Badge tone={p.state}>{t(p.state === 'ok' ? 'connect.ok' : 'connect.notOk')}</Badge>
+        ) : null}
+      </header>
+      <p className="connection-how">{t(`connect.for.${p.id}`)}</p>
+      <p className={`connection-status${!busy && p.state === 'bad' ? ' bad' : ''}`} role="status">
+        {status}
+      </p>
+      {children}
+    </section>
+  );
+}
+
+// The one check behind both: the service in use is checked where it stands, and another is taken up only once it
+// answers, so the crew never leaves a connection that works for one that does not
+function useCheck(p: Provider) {
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<Extract<Account, { ok: true }> | null>(null);
+  const run = async (use: boolean) => {
+    setBusy(true);
+    try {
+      const account = await call('connections.check', { id: p.id });
+      setFound(account.ok ? account : null);
+      if (account.ok && use) await call('connections.use', { id: p.id });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, found: p.state === 'ok' ? found : null, run };
+}
+
+function CheckButton({ provider: p, busy, onClick }: { provider: Provider; busy: boolean; onClick: () => void }) {
+  return (
+    <Button
+      // Green while it is the thing to do next: what is in use is not known to work yet
+      variant={p.state === 'ok' ? 'secondary' : 'primary'}
+      disabled={busy}
+      onClick={onClick}
+    >
+      {t('connect.check')}
+    </Button>
+  );
+}
+
+const why = (p: Provider) => (p.why ? say(p.why as Say) : '');
+
+function LoginConnection({ provider: p }: { provider: Provider }) {
+  const { busy, found, run } = useCheck(p);
+  const names = providerName(p.id);
+  const plan = found?.plan ? t('connect.plan', { plan: `${found.plan[0].toUpperCase()}${found.plan.slice(1)}` }) : '';
+  const about = [found?.who, plan].filter(Boolean).join(', ');
+  const status = busy
+    ? t('connect.checkingLogin')
+    : p.state === 'bad'
+      ? why(p)
+      : found
+        ? t('connect.connected', { means: names.means, about: about ? ` (${about})` : '' })
+        : p.state === 'ok'
+          ? t('connect.works')
+          : p.active
+            ? t('connect.unchecked')
+            : '';
+  return (
+    <Card provider={p} label={names.label} busy={busy} status={status}>
+      <div className="connection-act">
+        {p.active ? (
+          <CheckButton provider={p} busy={busy} onClick={() => void run(false)} />
+        ) : (
+          <Button variant="primary" disabled={busy} onClick={() => void run(true)}>
+            {t('connect.use')}
+          </Button>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function KeyConnection({ provider: p }: { provider: Provider }) {
+  const [key, setKey] = useState('');
+  const [replacing, setReplacing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const { busy, found, run } = useCheck(p);
+  const names = providerName(p.id);
+  // A key known to be wrong has nothing left to do but be replaced
+  const wrong = (p.why as Say | null)?.code === 'account.badKey';
+  const typing = !p.saved || replacing || wrong;
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    await call('connections.saveKey', { id: p.id, key });
+    setKey('');
+    setReplacing(false);
+    await run(!p.active);
+  };
+  const status = busy
+    ? t('connect.checkingKey')
+    : p.state === 'bad'
+      ? why(p)
+      : found
+        ? t('connect.keyOk')
+        : p.state === 'ok'
+          ? t('connect.works')
+          : p.saved
+            ? t('connect.savedKey')
+            : t('connect.noKey');
+  return (
+    <Card provider={p} label={names.label} busy={busy} status={status}>
+      {typing ? (
+        <form className="connection-act" onSubmit={save}>
+          <Input
+            type="password"
+            size="md"
+            className="connection-input"
+            aria-label={names.means}
+            placeholder={p.saved ? t('connect.newKey') : names.means}
+            value={key}
+            autoFocus={replacing}
+            autoComplete="off"
+            onChange={(e) => setKey(e.target.value)}
+          />
+          <Button type="submit" variant="primary" disabled={busy || !key.trim()}>
+            {t(p.active ? 'action.save' : 'connect.saveUse')}
+          </Button>
+        </form>
+      ) : (
+        <div className="connection-act">
+          {p.active ? (
+            <CheckButton provider={p} busy={busy} onClick={() => void run(false)} />
+          ) : (
+            <Button variant="primary" disabled={busy} onClick={() => void run(true)}>
+              {t('connect.use')}
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="connection-more">
+        {typing && (
+          <Button variant="link" onClick={() => void call('link.open', { url: KEYS_PAGE })}>
+            {t('connect.getKey')}
+          </Button>
+        )}
+        {p.saved && (
+          <>
+            {!wrong && (
+              <Button variant="link" onClick={() => setReplacing(!replacing)}>
+                {t(replacing ? 'connect.keepKey' : 'connect.newKey')}
+              </Button>
+            )}
+            <Button variant="link" tone="danger" onClick={() => setAsking(true)}>
+              {t('connect.removeKey')}
+            </Button>
+          </>
+        )}
+      </div>
+      {asking && (
+        <Confirm
+          label={t('connect.removeKey')}
+          text={t('connect.removeText', { means: names.means }) + (p.active ? t('connect.fallback') : '')}
+          actions={[
+            {
+              label: t('action.remove'),
+              danger: true,
+              run: () => {
+                setAsking(false);
+                setReplacing(false);
+                void call('connections.removeKey', { id: p.id });
+              },
+            },
+          ]}
+          onCancel={() => setAsking(false)}
+        />
+      )}
+    </Card>
+  );
+}
+
+// Reading the models starts OpenCode, for minutes the first time, so one reading is kept while the window is open, also
+// one still under way when the user looks at another tab
+let reading: Promise<Catalog> | null = null;
+let kept: Catalog | null = null;
+function readModels() {
+  const now = (reading ??= call('connections.openCodeModels').catch(
+    (): Catalog => ({ ok: false, error: { code: 'connect.opencodeFailed' } }),
+  ));
+  // A failure is read again the next time
+  void now.then((got) => {
+    if (reading !== now) return;
+    if (got.ok) kept = got;
+    else reading = null;
+  });
+  return now;
+}
+// What stands in the way when the program itself is at fault, which naming another one puts right
+const WRONG_PROGRAM = ['connect.opencodeMissing', 'connect.opencodeExe', 'connect.opencodeVersion'];
+
+function OpenCodeConnection({ provider: p }: { provider: Provider }) {
+  const { active, model, path } = p;
   const [file, setFile] = useState(path ?? '');
-  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof call<'connections.openCodeModels'>>> | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | 'reading' | null>(kept ?? (reading && 'reading'));
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
-  const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<Account | null>(null);
+  const [placing, setPlacing] = useState(false);
   const label = t('connect.opencode');
 
+  // Only for whoever runs on it: opening the tab must not start a program the user may never use
   useEffect(() => {
-    let current = true;
-    call('connections.openCodeModels')
-      .catch(() => ({ ok: false, error: { code: 'connect.opencodeFailed' } }) as const)
-      .then((catalog) => {
-        if (current) setCatalog(catalog);
-      });
-    return () => {
-      current = false;
-    };
-  }, [refresh]);
+    if (!kept && (active || reading)) return show();
+  }, [active]);
 
-  const models = catalog?.ok ? catalog.models : [];
+  // Naming another program while one is still being read leaves the first one's answer behind
+  const latest = useRef<Promise<Catalog> | null>(null);
+  function show() {
+    const now = readModels();
+    latest.current = now;
+    setCatalog('reading');
+    void now.then((got) => {
+      if (latest.current !== now) return;
+      setCatalog(got);
+      if (!got.ok && WRONG_PROGRAM.includes(got.error.code)) setPlacing(true);
+    });
+    return () => {
+      latest.current = null;
+    };
+  }
+  const reload = () => {
+    reading = kept = null;
+    setResult(null);
+    show();
+  };
+
+  const got = catalog === 'reading' ? null : catalog;
+  const models = got?.ok ? got.models : [];
   const choice = models.find(({ id }) => id === (selected || model));
   const act = async (use: boolean) => {
     if (!choice) return;
     setBusy(true);
+    setResult(null);
     try {
       if (use) {
-        const result = await call('connections.useOpenCode', { model: choice.id });
-        setResult(result.ok ? null : result);
-      } else {
-        setResult(await call('connections.checkOpenCode', { model: choice.id }));
-      }
+        const used = await call('connections.useOpenCode', { model: choice.id });
+        if (!used.ok) setResult(used);
+      } else setResult(await call('connections.checkOpenCode', { model: choice.id }));
     } catch {
       setResult({ ok: false, error: { code: 'connect.opencodeFailed' } });
     } finally {
       setBusy(false);
     }
-  };
-
-  const reload = () => {
-    setCatalog(null);
-    setResult(null);
-    setRefresh((n) => n + 1);
   };
   // An empty field goes back to looking in the usual places
   const savePath = async (e: FormEvent) => {
@@ -92,55 +326,29 @@ function OpenCodeConnection({ active, model, path }: { active: boolean; model: s
     }
   };
 
-  return (
-    <section className="connection" aria-label={label} data-active={active || undefined}>
-      <header className="connection-head">
-        <h3>{label}</h3>
-        {active && <Badge tone="ok">{t('connect.inUse')}</Badge>}
-        {(!catalog || busy) && <Badge tone="wait">{t('connect.checking')}</Badge>}
-        {!result && catalog && !catalog.ok && <Badge tone="bad">{t('connect.notOk')}</Badge>}
-        {result && <Badge tone={result.ok ? 'ok' : 'bad'}>{t(result.ok ? 'connect.ok' : 'connect.notOk')}</Badge>}
-        <span className="connection-actions">
-          <Button disabled={!catalog || busy} onClick={reload}>
-            {t('connect.opencodeRefresh')}
-          </Button>
-          <Button disabled={!choice || busy} onClick={() => void act(false)}>
-            {t('connect.check')}
-          </Button>
-        </span>
-      </header>
-      <p className="connection-how" role="status">
-        {result
-          ? result.ok
+  const failed = result && !result.ok ? result.error : got && !got.ok ? got.error : (p.why as Say | null);
+  const inUse = active && choice?.id === model;
+  const status =
+    catalog === 'reading'
+      ? t('connect.opencodePreparing')
+      : busy
+        ? t('connect.opencodeAsking')
+        : failed
+          ? say(failed)
+          : result?.ok
             ? t('connect.opencodeOk', { name: modelLabel(result.who) })
-            : say(result.error)
-          : !catalog
-            ? t('connect.opencodePreparing')
-            : !catalog.ok
-              ? say(catalog.error)
-              : active && model
-                ? t('connect.opencodeActive', { name: model })
-                : t('connect.opencodeHow')}
-      </p>
-      {catalog?.ok && catalog.plugins.length > 0 && (
-        <p className="connection-how">{t('connect.opencodePlugins', { names: catalog.plugins.join(', ') })}</p>
-      )}
-      <form className="connection-key" onSubmit={savePath}>
-        <Label text={t('connect.opencodePath')} className="connection-input">
-          <Input
-            size="md"
-            placeholder={catalog?.ok ? catalog.binary : t('connect.opencodePathAuto')}
-            value={file}
-            spellCheck={false}
-            onChange={(e) => setFile(e.target.value)}
-          />
-        </Label>
-        <Button type="submit" disabled={busy || file.trim() === (path ?? '')}>
-          {t('action.save')}
-        </Button>
-      </form>
-      {models.length > 0 && (
-        <div className="connection-key">
+            : active && model
+              ? t('connect.opencodeActive', { name: choice?.name ?? model })
+              : t(got ? 'connect.opencodeHow' : 'connect.opencodeShowHow');
+  return (
+    <Card
+      provider={{ ...p, state: failed ? 'bad' : p.state }}
+      label={label}
+      busy={busy || catalog === 'reading'}
+      status={status}
+    >
+      {catalog === 'reading' || models.length > 0 ? (
+        <fieldset className="connection-act" disabled={busy || !got}>
           <Choice
             value={choice?.id ?? ''}
             onChange={(value) => {
@@ -153,122 +361,50 @@ function OpenCodeConnection({ active, model, path }: { active: boolean; model: s
               hint: t(vision ? 'connect.opencodeVision' : 'connect.opencodeText'),
             }))}
             label={t('connect.opencodeModel')}
-            placeholder={t('connect.opencodeChoose')}
+            placeholder={t(got ? 'connect.opencodeChoose' : 'connect.opencodeReading')}
           />
-          <Button
-            variant="primary"
-            disabled={!choice || busy || (active && choice.id === model)}
-            onClick={() => void act(true)}
-          >
-            {t('connect.use')}
-          </Button>
-        </div>
-      )}
-    </section>
-  );
-}
-
-// What a check found, in a line: who answers, and on which plan for a subscription
-function found(account: Extract<Account, { ok: true }>, p: Provider) {
-  if ('key' in p) return t('connect.keyOk');
-  const plan = account.plan
-    ? t('connect.plan', { plan: `${account.plan[0].toUpperCase()}${account.plan.slice(1)}` })
-    : '';
-  const about = [account.who, plan].filter(Boolean).join(', ');
-  return t('connect.connected', { means: providerName(p.id).means, about: about ? ` (${about})` : '' });
-}
-
-function Connection({ provider: p }: { provider: Provider }) {
-  const [key, setKey] = useState('');
-  const [account, setAccount] = useState<Account | 'checking' | null>(null);
-  const [asking, setAsking] = useState(false);
-  const names = providerName(p.id);
-  // A check made with a key that is gone says nothing about the connection now
-  useEffect(() => setAccount(null), [p.saved]);
-
-  const check = async () => {
-    setAccount('checking');
-    setAccount(await call('connections.check', { id: p.id }));
-  };
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    await call('connections.saveKey', { id: p.id, key });
-    setKey('');
-    // A check made with the old key says nothing about the new one
-    setAccount(null);
-  };
-  const needsKey = 'key' in p && !p.saved;
-
-  return (
-    <section className="connection" aria-label={names.label} data-active={p.active || undefined}>
-      <header className="connection-head">
-        <h3>{names.label}</h3>
-        {p.active && <Badge tone="ok">{t('connect.inUse')}</Badge>}
-        {account === 'checking' && <Badge tone="wait">{t('connect.checking')}</Badge>}
-        {account && account !== 'checking' && (
-          <Badge tone={account.ok ? 'ok' : 'bad'}>{account.ok ? t('connect.ok') : t('connect.notOk')}</Badge>
-        )}
-        <span className="connection-actions">
-          {!p.active && (
-            <Button disabled={needsKey} onClick={() => void call('connections.use', { id: p.id })}>
+          {inUse ? (
+            <CheckButton provider={p} busy={busy} onClick={() => void act(false)} />
+          ) : (
+            <Button variant="primary" disabled={!choice} onClick={() => void act(true)}>
               {t('connect.use')}
             </Button>
           )}
-          <Button disabled={account === 'checking' || needsKey} onClick={check}>
-            {t('connect.check')}
+        </fieldset>
+      ) : (
+        <div className="connection-act">
+          <Button variant="primary" onClick={reload}>
+            {t(got ? 'connect.opencodeAgain' : 'connect.opencodeShow')}
           </Button>
-        </span>
-      </header>
-      <p className="connection-how" role="status">
-        {account && account !== 'checking'
-          ? account.ok
-            ? found(account, p)
-            : say(account.error)
-          : 'key' in p
-            ? p.saved
-              ? t('connect.savedKey')
-              : t('connect.noKey')
-            : t('connect.login', { means: names.means })}
-      </p>
-      {'key' in p && (
-        <form className="connection-key" onSubmit={save}>
-          <Input
-            type="password"
-            size="md"
-            className="connection-input"
-            aria-label={names.means}
-            placeholder={p.saved ? t('connect.newKey') : names.means}
-            value={key}
-            autoComplete="off"
-            onChange={(e) => setKey(e.target.value)}
-          />
-          <Button type="submit" variant="primary" disabled={!key.trim()}>
-            {t('action.save')}
+        </div>
+      )}
+      {got?.ok && got.plugins.length > 0 && (
+        <p className="connection-how">{t('connect.opencodePlugins', { names: got.plugins.join(', ') })}</p>
+      )}
+      <div className="connection-more">
+        {models.length > 0 && (
+          <Button variant="link" disabled={busy} onClick={reload}>
+            {t('connect.opencodeRefresh')}
           </Button>
-          {p.saved && (
-            <Button tone="danger" onClick={() => setAsking(true)}>
-              {t('connect.removeKey')}
+        )}
+        <Fold className="connection-place" label={t('connect.opencodePath')} open={placing} onOpenChange={setPlacing}>
+          <form className="connection-act" onSubmit={savePath}>
+            <Label text={t('connect.opencodePathHow')} className="connection-input">
+              <Input
+                size="md"
+                aria-label={t('connect.opencodePath')}
+                placeholder={got?.ok ? got.binary : t('connect.opencodePathAuto')}
+                value={file}
+                spellCheck={false}
+                onChange={(e) => setFile(e.target.value)}
+              />
+            </Label>
+            <Button type="submit" disabled={busy || file.trim() === (path ?? '')}>
+              {t('action.save')}
             </Button>
-          )}
-        </form>
-      )}
-      {asking && 'key' in p && (
-        <Confirm
-          label={t('connect.removeKey')}
-          text={t('connect.removeText', { means: names.means }) + (p.active ? t('connect.fallback') : '')}
-          actions={[
-            {
-              label: t('action.remove'),
-              danger: true,
-              run: () => {
-                setAsking(false);
-                void call('connections.removeKey', { id: p.id });
-              },
-            },
-          ]}
-          onCancel={() => setAsking(false)}
-        />
-      )}
-    </section>
+          </form>
+        </Fold>
+      </div>
+    </Card>
   );
 }

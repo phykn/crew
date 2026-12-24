@@ -23,10 +23,13 @@ test('a slash lists the commands, Tab completes one, /clear opens a new session,
   await page.getByLabel('메시지').press('Tab');
   await expect(page.getByLabel('메시지')).toHaveValue('/clear');
   await page.getByLabel('메시지').press('Enter');
-  await expect(page.getByLabel('세션')).toHaveText(/^새 대화/);
+  await expect(page.getByLabel('세션')).toHaveText(/^빈 세션/);
   await expect(page.getByText('안녕하세요')).toHaveCount(0);
 
   await page.getByRole('button', { name: '탐색기' }).click();
+  // Who worked in a session is folded under it
+  await expect(page.getByLabel('프로젝트 목록')).not.toContainText('통역');
+  await page.getByRole('button', { name: '안녕에서 일한 멤버' }).click();
   await expect(page.getByLabel('프로젝트 목록')).toContainText('통역');
   await page.getByRole('button', { name: '안녕 삭제' }).click();
   // The session named 안녕 holds two messages, and no task or log line
@@ -94,6 +97,7 @@ test("the explorer lists a session's members in columns: every role, nickname, a
   await page.getByLabel('메시지').press('Enter');
   await expect(page.getByText('끝났습니다.')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: '탐색기' }).click();
+  await page.getByRole('button', { name: /에서 일한 멤버$/ }).click();
   await expect(page.locator('.tree-agent')).toHaveCount(6);
   const offsets = await page.locator('.tree-agent').evaluateAll((cells) =>
     cells.map((c) => {
@@ -110,5 +114,56 @@ test("the explorer lists a session's members in columns: every role, nickname, a
     (l) => l < lefts[0] + 1 || lefts.indexOf(l) < lefts.findIndex((x, i) => i > 0 && x <= lefts[0] + 1),
   );
   for (const l of lefts) expect(first.some((f) => Math.abs(f - l) < 1)).toBe(true);
+  await app.close();
+});
+
+test('the explorer finds a session by its name, changes the name in place, and says what each is at', async () => {
+  const scratch = makeScratch();
+  const app = await launchApp(scratch.db, {
+    통역: [
+      { text: '네' },
+      { call: { name: 'ask_user', input: { question: '무슨 색?', options: ['파랑', '초록'] } }, text: '정함' },
+    ],
+  });
+  const page = await openProject(app, scratch.project);
+  await page.getByLabel('메시지').fill('로그인 화면');
+  await page.getByLabel('메시지').press('Enter');
+  await expect(page.getByText('네', { exact: true })).toBeVisible();
+  await page.getByLabel('세션').click();
+  await page.getByRole('option', { name: '새 세션' }).click();
+  await expect(page.getByLabel('세션')).toHaveText(/^빈 세션/);
+  await page.getByLabel('메시지').fill('색 정하기');
+  await page.getByLabel('메시지').press('Enter');
+  await expect(page.getByText('무슨 색?')).toBeVisible();
+
+  await page.getByRole('button', { name: '탐색기' }).click();
+  const list = page.getByLabel('프로젝트 목록');
+  // Whoever was talked with last comes first
+  await expect(list.locator('.tree-session-name')).toHaveText(['색 정하기', '로그인 화면']);
+  await expect(list.getByRole('button', { name: '색 정하기', exact: true })).toContainText('대답 대기');
+
+  await page.getByRole('button', { name: '로그인 화면 이름 바꾸기' }).click();
+  const name = page.getByLabel('바꿀 이름');
+  await expect(name).toBeFocused();
+  // Escape leaves the name as it was, and the explorer open
+  await name.fill('잘못 쓴 이름');
+  await name.press('Escape');
+  await expect(list.locator('.tree-session-name')).toHaveText(['색 정하기', '로그인 화면']);
+  await page.getByRole('button', { name: '로그인 화면 이름 바꾸기' }).click();
+  await name.fill('가입 화면');
+  await name.press('Enter');
+  await expect(list.locator('.tree-session-name')).toHaveText(['색 정하기', '가입 화면']);
+  await expect(page.getByRole('button', { name: '가입 화면 이름 바꾸기' })).toBeFocused();
+
+  await page.getByLabel('이름으로 찾기').fill('가입');
+  await expect(list.locator('.tree-session-name')).toHaveText(['가입 화면']);
+  await page.getByLabel('이름으로 찾기').fill('없는 이름');
+  await expect(page.getByText('찾는 이름이 없습니다.')).toBeVisible();
+  // A project's own name keeps all its sessions
+  await page.getByLabel('이름으로 찾기').fill('DEMO');
+  await expect(list.locator('.tree-session-name')).toHaveCount(2);
+  await list.getByRole('button', { name: '가입 화면', exact: true }).click();
+  await expect(page.getByLabel('세션, 대답 대기')).toHaveText('가입 화면');
+  await expect(page.getByLabel('메시지')).toBeFocused();
   await app.close();
 });

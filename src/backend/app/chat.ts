@@ -1,5 +1,7 @@
 import type { Image, Mode, Say } from '../../shared';
 import type { Crew } from '../domain/crew';
+import { failure } from '../domain/failure';
+import { ENDED } from '../domain/task';
 import type { Agent, Feed, Files, LocalAgent, Paths, Ports, Records, Secrets, ToolServers, Versions } from './ports';
 import { Connections } from './connections';
 import { Questions } from './questions';
@@ -63,32 +65,96 @@ export class Chat {
     if (name) this.store.nameSession(sessionId, name.length > 80 ? `${name.slice(0, 80)}…` : name);
     this.emit('changed', { topic: 'sessions' });
     this.emit('changed', { topic: 'messages', sessionId });
+    // Words said while the interpreter's own card is open are its answer, and that answer goes on with them
+    if (this.questions.settleWith(sessionId, images.length ? null : text)) return;
     await this.tell(sessionId, text, images);
   }
 
-  // Hands the interpreter something to answer in the chat: the user's words, or a task's result to report
+  // What went unanswered, asked again: a task's report, or what the user last said, whose message stays the one it is
+  async retry(sessionId: number) {
+    const messages = this.store.listMessages(sessionId);
+    const failed = messages.at(-1);
+    // A restart's line may name a task too, but what it asks to be sent again is the user's words
+    if (failed?.say && failed.taskId && failed.say.code !== 'chat.restarted') {
+      // A task going again since then tells its own end
+      if (ENDED.includes(this.store.readTask(failed.taskId).status)) return this.tasks.tellAgain(failed.taskId);
+      return this.emit('stream', { sessionId, done: true });
+    }
+    const last = messages.findLast((m) => m.author === 'user');
+    if (!last) return;
+    const images = Array.from({ length: last.imageCount }, (_, n) => this.store.readImage(last.id, n)!);
+    await this.tell(sessionId, last.text, images);
+  }
+
+  // Hands the interpreter something to answer in the chat: the user's words, which join an answer under way, or a task's
+  // result, which waits for a run of its own so the reply under it is the report
   async tell(sessionId: number, text: string, images: Image[] = [], taskId: number | null = null) {
-    if (this.runs.live(sessionId)?.say(text, images)) return;
     const { store } = this;
+    const heard = this.heardAt(sessionId);
+    if (taskId === null && this.runs.live(sessionId)?.say(this.withNews(sessionId, text), images)) return;
+    this.heard.set(sessionId, heard);
+    // Only the first reply is the report; words said meanwhile get answers of their own
+    let about = taskId;
+    let more = false;
     try {
       const member = store.readMember(store.projectOf(sessionId).id, 'interpreter');
-      const out = await this.runs.run(member, sessionId, null, text, {
+      const out = await this.runs.run(member, sessionId, null, () => this.withNews(sessionId, text), {
         images,
         mcpServers: { crew: await this.tools.secretary(sessionId) },
+        // A report waiting its turn is dropped with its session
+        alive: () => store.hasSession(sessionId),
         onText: (delta) => this.emit('stream', { sessionId, delta }),
-        onReply: (reply, more) => {
-          this.post(sessionId, reply, taskId);
+        onReply: (reply, left) => {
+          this.post(sessionId, reply, about);
+          about = null;
+          more = left;
           // A message said mid-run is still to be answered, so the chat keeps showing the interpreter at it
           if (more) this.emit('stream', { sessionId, delta: '' });
         },
       });
-      if (out.status !== 'done') this.post(sessionId, '', null, failure(out.status, out.error));
+      if (out.status !== 'done') {
+        this.heard.set(sessionId, heard);
+        // What the user already read stays, above the line that says why it ends there
+        if (out.text && store.hasSession(sessionId)) store.addMessage(sessionId, 'secretary', out.text);
+        this.unsaid(sessionId, about, failure(out));
+      } else if (more) this.emit('stream', { sessionId, done: true });
     } catch (err) {
       // Without a message the chat would show the interpreter answering forever
-      this.post(sessionId, '', null, failure('failed', err instanceof Error ? err.message : String(err)));
+      const error = err instanceof Error ? err.message : String(err);
+      this.unsaid(sessionId, about, failure({ status: 'failed', error }));
     }
     // A card the interpreter left open, as when its answer was stopped, has no one waiting for it any more
     for (const id of store.openQuestionIds(sessionId, null)) this.questions.cancel(id);
+  }
+
+  // Why no answer came; one that was to be a report names its task
+  private unsaid(sessionId: number, taskId: number | null, why: Say) {
+    const about = taskId !== null && this.store.hasSession(sessionId) ? this.store.readTask(taskId).title : null;
+    this.post(sessionId, '', taskId, about === null ? why : { ...why, about });
+  }
+
+  // When each session's interpreter last heard which tasks the user undid; after a restart, its last answer says
+  private heard = new Map<number, string>();
+
+  private heardAt(sessionId: number) {
+    const answered = () =>
+      this.store.listMessages(sessionId).findLast((m) => m.author === 'secretary' && m.text)?.createdAt ?? '';
+    return this.heard.get(sessionId) ?? answered();
+  }
+
+  // An undo the interpreter has not heard of would leave it talking about work that is not there
+  private withNews(sessionId: number, text: string) {
+    const { store } = this;
+    const since = this.heardAt(sessionId);
+    this.heard.set(sessionId, new Date().toISOString());
+    const news = [...store.listReverts(sessionId)].flatMap(([taskId, { at, undone }]) => {
+      if (at <= since) return [];
+      const name = `task #${taskId} "${store.readTask(taskId).title}"`;
+      return undone
+        ? `[App] The user undid ${name}: its files are back as they were before it.`
+        : `[App] The user took the undo of ${name} back: its files hold its work again.`;
+    });
+    return [...news, text].join('\n\n');
   }
 
   // The interpreter's words in the chat: the message, the end of its stream, and a refresh
@@ -132,12 +198,13 @@ export class Chat {
     const tasks = this.store.listTasks(sessionId);
     for (const t of tasks) this.tasks.drop(t.id);
     const folder = this.store.projectOf(sessionId).path;
-    // A last version still being kept would leave its refs behind
-    void Promise.all(tasks.map((t) => this.tasks.closing.get(t.id))).then(() =>
-      this.versions.forget(
-        folder,
-        tasks.map((t) => t.id),
-      ),
+    // A start or a last version still being kept would leave its refs behind
+    void Promise.allSettled(tasks.flatMap((t) => [this.tasks.starting.get(t.id), this.tasks.closing.get(t.id)])).then(
+      () =>
+        this.versions.forget(
+          folder,
+          tasks.map((t) => t.id),
+        ),
     );
     this.runs.live(sessionId)?.stop();
     void this.localAgent.forget(this.store.projectOf(sessionId).path, this.store.listAgentRefs(sessionId, 'opencode'));
@@ -147,14 +214,9 @@ export class Chat {
 
   removeProject(projectId: number) {
     for (const s of this.store.listSessions(projectId)) this.deleteSession(s.id);
+    this.files.forget(this.store.readProject(projectId).path);
     this.store.removeProject(projectId);
     this.runs.locks.delete(projectId);
     this.emit('changed', { topic: 'projects' });
   }
-}
-
-function failure(status: string, error?: string): Say {
-  if (status === 'limit') return { code: 'chat.limit' };
-  if (status === 'stopped') return { code: 'chat.stopped' };
-  return { code: 'chat.error', error: error ?? null };
 }

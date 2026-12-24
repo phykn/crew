@@ -2,6 +2,22 @@ import { expect, test } from '@playwright/test';
 import { launchApp, makeScratch, openProject } from './launch';
 
 // The panel's lines meet by rule, not by eye: checked from the boxes' edges rather than from pixels
+test('a window under test is never seen, takes no focus, and stays out of the Dock', async () => {
+  const app = await launchApp(makeScratch().db);
+  await app.firstWindow();
+  const seen = await app.evaluate(({ app, BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    return {
+      opacity: win.getOpacity(),
+      focusable: win.isFocusable(),
+      focused: win.isFocused(),
+      dock: app.dock?.isVisible() ?? false,
+    };
+  });
+  expect(seen).toEqual({ opacity: 0, focusable: false, focused: false, dock: false });
+  await app.close();
+});
+
 test('the tabs stand on one frame line, the open one hides it, and the folder spans the first two tabs', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);

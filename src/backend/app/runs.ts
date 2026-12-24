@@ -7,6 +7,7 @@ import { toolsOf } from '../domain/crew';
 import { guardMember } from './guard';
 import { projectWrites, type Policy } from '../domain/policy';
 import { Locks } from './locks';
+import { type Act, actOf } from '../domain/activity';
 import { usage } from '../domain/usage';
 import type { AgentEngine } from '../domain/providers';
 
@@ -20,6 +21,9 @@ type RunOptions = {
   alive?: () => boolean;
 };
 
+// One given as a function is built once the run leaves the lane, told whether the session goes on
+type Prompt = string | ((resumes: boolean) => string | Promise<string>);
+
 type Active = {
   run: AgentRun;
   engine: AgentEngine;
@@ -27,6 +31,9 @@ type Active = {
   sessionId: number;
   taskId: number | null;
   secretary: boolean;
+  since: string;
+  // The last thing it was seen doing, so a window that looks in later knows too
+  act: Act | null;
 };
 
 // Every member run: one at a time per member and session, each behind its own guard
@@ -66,14 +73,7 @@ export class Runs {
   }
 
   // Runs one member in its own Claude session for this app session, after whatever it is already doing
-  // A prompt given as a function is built once the run leaves the lane, told whether the session goes on
-  run(
-    member: Member,
-    sessionId: number,
-    taskId: number | null,
-    prompt: string | ((resumes: boolean) => string),
-    opts: RunOptions = {},
-  ) {
+  run(member: Member, sessionId: number, taskId: number | null, prompt: Prompt, opts: RunOptions = {}) {
     const agentSession = this.chat.store.openAgentSession(sessionId, member.id);
     const before = this.lanes.get(agentSession.id) ?? Promise.resolve();
     const turn = before.then(() => this.execute(member, sessionId, taskId, prompt, opts));
@@ -88,7 +88,7 @@ export class Runs {
     member: Member,
     sessionId: number,
     taskId: number | null,
-    given: string | ((resumes: boolean) => string),
+    given: Prompt,
     opts: RunOptions,
   ): Promise<RunOutput> {
     const { store, crew, members } = this.chat;
@@ -103,7 +103,7 @@ export class Runs {
     const agentSession = store.openAgentSession(sessionId, member.id, engine);
     // An agent session started on another model is not continued; the new one is handed what came before
     const resume = agentSession.model === model ? agentSession.sessionRef : null;
-    let prompt = typeof given === 'function' ? given(!!resume) : given;
+    let prompt = typeof given === 'function' ? await given(!!resume) : given;
     if (
       !resume &&
       (agentSession.sessionRef ||
@@ -128,17 +128,37 @@ export class Runs {
       schema: opts.schema,
       onText: opts.onText,
       onReply: opts.onReply,
+      onTool: (tool, input) => {
+        const act = actOf(tool, input, project.path);
+        if (!act) return;
+        active.act = act;
+        this.chat.emit('activity', { sessionId, taskId, memberId: member.id, act });
+      },
     });
     // A run that waited in its lane for work no longer wanted never starts
     if (opts.alive?.() === false) return skipped('stopped');
-    const active = { run, engine, memberId: member.id, sessionId, taskId, secretary: member.key === 'interpreter' };
+    const active: Active = {
+      run,
+      engine,
+      memberId: member.id,
+      sessionId,
+      taskId,
+      secretary: member.key === 'interpreter',
+      since: new Date().toISOString(),
+      act: null,
+    };
     this.active.add(active);
     if (this.active.size === 1) this.chat.emit('busy', true);
+    this.chat.emit('changed', { topic: 'runs', sessionId });
     const runId = store.startRun(agentSession.id, model, taskId, false, engine);
+    const known = this.chat.connections.watch();
     const out: RunOutput = await run.run(prompt, opts.images).finally(() => {
       this.active.delete(active);
       if (this.active.size === 0) this.chat.emit('busy', false);
+      this.chat.emit('changed', { topic: 'runs', sessionId });
     });
+    out.engine = engine;
+    known(out);
     // A member let go mid-run leaves once this run, its last, has ended
     if (!this.busy(member.id) && store.readMemberById(member.id).leaving) members.leave(member.id);
     if (out.lost && resume) {
@@ -195,9 +215,12 @@ export class Runs {
             },
     });
     const runId = store.startRun(agentSession.id, model, null, true, engine);
+    const known = this.chat.connections.watch();
     const out = await run.run(
       `[Side question from the user, through the interpreter] You are answering in a copy of your session: nothing you do here reaches your work, and you cannot change files. Answer in a few sentences in the user's language.\n\n${question}`,
     );
+    out.engine = engine;
+    known(out);
     store.finishRun(runId, out);
     return out;
   }
@@ -261,15 +284,19 @@ export class Runs {
     const reserve = taskId
       ? (tool: string, input: Record<string, unknown>) => this.reserve(project, taskId, policy(), tool, input)
       : (tool: string, input: Record<string, unknown>) => this.checkFree(project, policy(), tool, input);
-    const { store, questions } = this.chat;
+    const { store, questions, emit } = this.chat;
+    const logged = () => emit('changed', { topic: 'log', sessionId });
     const nickname = this.chat.crew.nicknameOf(member);
-    return guardMember({ store, questions, policy, sessionId, taskId, member, nickname, reserve });
+    return guardMember({ store, questions, policy, sessionId, taskId, member, nickname, logged, reserve });
   }
 
   locksOf(project: Project) {
     let locks = this.locks.get(project.id);
-    if (!locks)
-      this.locks.set(project.id, (locks = new Locks(this.chat.files.realPath(project.path), this.chat.files)));
+    if (!locks) {
+      const { files, store } = this.chat;
+      locks = new Locks(files.realPath(project.path), files, (taskId) => store.readBaseline(taskId));
+      this.locks.set(project.id, locks);
+    }
     return locks;
   }
 
@@ -297,7 +324,7 @@ export class Runs {
     if (got === 'cancelled') return 'Not written: the task was stopped while this write waited its turn.';
     if (got === 'deadlock')
       return `Blocked by the crew guard: another task is waiting on files you hold. Finish your step without ${paths.join(', ')} and say so in your handback.`;
-    const stale = locks.stale(taskId, store.readBaseline(taskId), fresh, own);
+    const stale = await locks.stale(taskId, fresh, own);
     if (!stale.length) return null;
     store.addEvent({
       sessionId: task.sessionId,
@@ -307,6 +334,7 @@ export class Runs {
       say: { code: 'write.stale', files: stale },
       detail: null,
     });
+    emit('changed', { topic: 'log', sessionId: task.sessionId });
     return `Not written: ${stale.join(', ')} changed since this task last read it (another task or the user changed it while you waited). Read it again and redo your change on top of the current content.`;
   }
 

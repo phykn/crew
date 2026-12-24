@@ -8,8 +8,7 @@
   border: var(--bw) solid var(--border-subtle);
   border-radius: var(--r);
   color: var(--text);
-  font: inherit;
-  font-size: var(--fs-sm);
+  font: var(--type-label);
 }
 .ui-chip--toggle,
 .ui-chip--more {
@@ -25,9 +24,9 @@
   border-color: var(--action-primary-edge);
   color: var(--text);
 }
-/* On is told by a mark as well as by colour */
+/* On is told by a mark as well as by colour; a screen reader hears it from the box */
 .ui-chip--toggle:has(> input:checked)::before {
-  content: '✓';
+  content: '✓' / '';
 }
 .ui-chip--toggle:has(> input:focus-visible),
 .ui-chip--more:focus-visible {

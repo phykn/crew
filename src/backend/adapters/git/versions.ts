@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Versions } from '../../app/ports';
-import type { FileDiff } from '../../domain/records';
+import type { FileCount, FileDiff } from '../../domain/records';
 
 // A task's own commits live under its own refs, so the user's branch, HEAD, index, and hooks never see them
 const taskRef = (taskId: number, name: string) => `refs/crew/task-${taskId}/${name}`;
@@ -17,6 +17,9 @@ const IDENTITY = {
 };
 
 const run = promisify(execFile);
+
+// The names kept for each task
+type Refs = Map<number, Set<string>>;
 
 // A folder outside any repository is told by its own .git, since starting git just to hear so takes a second on Windows
 function inRepository(dir: string) {
@@ -132,23 +135,73 @@ async function mark(dir: string, ref: string) {
   }
 }
 
-// The refs kept for one task, by their last part (base, version-N); none outside a repository
-async function taskRefs(dir: string, taskId: number) {
-  try {
-    const out = await git(dir, ['for-each-ref', '--format=%(refname)', `refs/crew/task-${taskId}/`]);
-    return out
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map((r) => r.split('/').at(-1)!);
-  } catch {
-    return [];
-  }
+// Every task's kept refs, by their last part (base, version-N), in one listing
+async function listRefs(dir: string) {
+  const kept: Refs = new Map();
+  const out = await git(dir, ['for-each-ref', '--format=%(refname)', 'refs/crew/']);
+  for (const [, id, name] of out.matchAll(/^refs\/crew\/task-(\d+)\/(.+?)\r?$/gm)) addRef(kept, Number(id), name);
+  return kept;
 }
+
+function addRef(refs: Refs, taskId: number, name: string) {
+  refs.set(taskId, (refs.get(taskId) ?? new Set()).add(name));
+}
+
+// Names as they are, never as patterns: a folder called [id] would match others too
+const LITERAL = '--literal-pathspecs';
+
+// How much each of these files changed between two commits, in one process however many there are
+async function count(dir: string, from: string, to: string, files: string[]): Promise<FileCount[]> {
+  if (!files.length) return [];
+  // Windows takes no longer command line, so past it git counts everything and the rest is left out here
+  const named = files.join('\0').length < 20_000 ? files : ['.'];
+  const text = await git(dir, [
+    LITERAL,
+    'diff',
+    '--raw',
+    '--numstat',
+    '-z',
+    '--no-ext-diff',
+    '--no-renames',
+    '--relative',
+    from,
+    to,
+    '--',
+    ...named,
+  ]);
+  const wanted = new Set(files);
+  const status = new Map<string, FileCount['status']>();
+  const out: FileCount[] = [];
+  const parts = text.split('\0');
+  for (let n = 0; n < parts.length; n++) {
+    // The status lines come first, each with its file in the part after it
+    if (parts[n].startsWith(':')) {
+      const letter = parts[n].at(-1);
+      status.set(parts[++n], letter === 'A' ? 'added' : letter === 'D' ? 'deleted' : 'changed');
+      continue;
+    }
+    const [, added, removed, file] = /^(\d+|-)\t(\d+|-)\t(.+)$/s.exec(parts[n]) ?? [];
+    if (!file || !wanted.has(file)) continue;
+    const binary = added === '-';
+    out.push({
+      file,
+      status: status.get(file) ?? 'changed',
+      binary,
+      added: Number(added) || 0,
+      removed: Number(removed) || 0,
+    });
+  }
+  return out;
+}
+
+// A longer line, as in a minified file, is cut, since laying one out can hold the window for seconds
+const LONG_LINE = 2000;
 
 // The changes between two commits in these files, relative to the project folder
 async function diff(dir: string, from: string, to: string, files: string[]): Promise<FileDiff[]> {
   if (!files.length) return [];
   const text = await git(dir, [
+    LITERAL,
     '-c',
     'core.quotePath=false',
     'diff',
@@ -164,6 +217,10 @@ async function diff(dir: string, from: string, to: string, files: string[]): Pro
   ]);
   const out: FileDiff[] = [];
   let cur: FileDiff | null = null;
+  const add = (to: FileDiff, kind: 'add' | 'del' | 'same', text: string) => {
+    if (text.length > LONG_LINE) to.cut = true;
+    to.lines.push({ kind, text: text.length > LONG_LINE ? `${text.slice(0, LONG_LINE)}…` : text });
+  };
   for (const line of text.split('\n')) {
     if (line.startsWith('diff --git ')) {
       cur = {
@@ -183,29 +240,63 @@ async function diff(dir: string, from: string, to: string, files: string[]): Pro
     // Past this a file's diff is cut, so one huge generated file cannot freeze the window
     else if (cur.lines.length >= 3000) cur.cut = true;
     else if (line.startsWith('@@')) cur.lines.push({ kind: 'hunk', text: line });
-    else if (line.startsWith('+')) cur.lines.push({ kind: 'add', text: line.slice(1) });
-    else if (line.startsWith('-')) cur.lines.push({ kind: 'del', text: line.slice(1) });
-    else if (line.startsWith(' ')) cur.lines.push({ kind: 'same', text: line.slice(1) });
+    else if (line.startsWith('+')) add(cur, 'add', line.slice(1));
+    else if (line.startsWith('-')) add(cur, 'del', line.slice(1));
+    else if (line.startsWith(' ')) add(cur, 'same', line.slice(1));
   }
   return out;
 }
 
 // Each task's versions as commits in the project's own repository, kept under refs the user's branch never sees
 export class GitVersions implements Versions {
-  mark(dir: string, taskId: number, name: string) {
-    return mark(dir, taskRef(taskId, name));
+  // Each folder's refs, listed once and then kept true here, since only the app writes them: the window asks after every
+  // step of a task, and each listing starts a process
+  private refs = new Map<string, Promise<Refs>>();
+
+  private async read(dir: string): Promise<Refs> {
+    if (!inRepository(dir)) return new Map();
+    let refs = this.refs.get(dir);
+    if (!refs) this.refs.set(dir, (refs = listRefs(dir)));
+    return refs.catch(() => {
+      if (this.refs.get(dir) === refs) this.refs.delete(dir);
+      return new Map();
+    });
   }
 
-  kept(dir: string, taskId: number) {
-    return taskRefs(dir, taskId);
+  async mark(dir: string, taskId: number, name: string) {
+    const kept = await mark(dir, taskRef(taskId, name));
+    if (kept && this.refs.has(dir)) addRef(await this.read(dir), taskId, name);
+    return kept;
   }
 
-  diff(dir: string, taskId: number, from: string, to: string, files: string[]) {
-    return diff(dir, taskRef(taskId, from), taskRef(taskId, to), files);
+  async kept(dir: string, taskIds: number[]) {
+    const refs = await this.read(dir);
+    return new Map(taskIds.map((id) => [id, [...(refs.get(id) ?? [])]]));
   }
 
-  restore(dir: string, taskId: number, from: string, to: string, files: string[]) {
-    return restore(dir, taskRef(taskId, from), taskRef(taskId, to), files);
+  async diff(dir: string, taskId: number, from: string, to: string, files: string[]) {
+    try {
+      return await diff(dir, taskRef(taskId, from), taskRef(taskId, to), files);
+    } catch (err) {
+      // The refs may have been removed by hand
+      this.refs.delete(dir);
+      throw err;
+    }
+  }
+
+  async count(dir: string, taskId: number, from: string, to: string, files: string[]) {
+    try {
+      return await count(dir, taskRef(taskId, from), taskRef(taskId, to), files);
+    } catch (err) {
+      this.refs.delete(dir);
+      throw err;
+    }
+  }
+
+  async restore(dir: string, taskId: number, from: string, to: string, files: string[]) {
+    const out = await restore(dir, taskRef(taskId, from), taskRef(taskId, to), files);
+    if (out.kept.length) this.refs.delete(dir);
+    return out;
   }
 
   // The commit the project's branch stands on; null outside a repository or before its first commit
@@ -219,8 +310,9 @@ export class GitVersions implements Versions {
 
   // Drops the commits kept for these tasks, once the tasks themselves are gone
   async forget(dir: string, taskIds: number[]) {
-    for (const id of taskIds)
-      for (const name of await taskRefs(dir, id))
-        await git(dir, ['update-ref', '-d', taskRef(id, name)]).catch(() => '');
+    for (const [id, names] of await this.kept(dir, taskIds))
+      for (const name of names) await git(dir, ['update-ref', '-d', taskRef(id, name)]).catch(() => '');
+    // Listed again when next asked, so a project taken away leaves nothing here
+    this.refs.delete(dir);
   }
 }

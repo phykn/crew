@@ -74,6 +74,103 @@ test('the editor saves review and test in parallel after 코드 작성 as a new 
   await app.close();
 });
 
+test('a new step follows the picked one, cannot be saved without instructions, and every save can be taken back', async () => {
+  const scratch = makeScratch();
+  const app = await launchApp(scratch.db);
+  const page = await openProject(app, scratch.project);
+  await page.getByRole('tab', { name: '워크플로우' }).click();
+  const editor = page.getByLabel('워크플로우 편집');
+  const status = editor.getByRole('status');
+  await expect(status).toHaveText('기본 워크플로우입니다');
+  await editor.getByLabel('단계 코드 작성').click();
+  await editor.getByRole('button', { name: '단계 추가' }).click();
+  // Its name is ready to be typed over
+  await page.keyboard.type('문서 고치기');
+  await expect(editor.getByLabel('코드 작성 → 문서 고치기')).toHaveCount(1);
+  await editor.getByRole('button', { name: '저장' }).click();
+  await expect(status).toHaveText('문서 고치기 단계의 할 일을 적어 주세요');
+  await expect(editor.getByRole('textbox', { name: '할 일' })).toBeFocused();
+  await page.keyboard.type('README를 고친다');
+  // Steps are linked without the pointer too, and one that waits for this step is not offered
+  const after = editor.getByRole('group', { name: '먼저 끝나야 할 단계' });
+  await after.getByText('시험', { exact: true }).click();
+  await expect(editor.getByLabel('시험 → 문서 고치기')).toHaveCount(1);
+  await editor.getByLabel('단계 시험').click();
+  await expect(after.getByText('문서 고치기')).toHaveCount(0);
+  await editor.getByRole('button', { name: '저장' }).click();
+  await expect(status).toHaveText('버전 1 저장, 새 업무부터 적용');
+
+  await editor.getByRole('button', { name: '실행 취소' }).click();
+  await expect(status).toHaveText('이전 내용으로 되돌려 버전 2 저장');
+  await expect(editor.getByLabel('단계 문서 고치기')).toHaveCount(0);
+  await editor.getByRole('button', { name: '실행 취소' }).click();
+  await expect(editor.getByLabel('단계 문서 고치기')).toHaveCount(1);
+
+  // Unsaved edits are let go only once confirmed
+  await editor.getByLabel('단계 문서 고치기').click();
+  await editor.getByRole('textbox', { name: '단계 이름' }).fill('다른 이름');
+  await editor.getByRole('button', { name: '변경 버리기' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '변경 버리기' }).click();
+  await expect(editor.getByLabel('단계 문서 고치기')).toHaveCount(1);
+  await expect(status).toHaveText('버전 3, 기본과 다릅니다');
+
+  await editor.getByRole('button', { name: '기본으로 되돌리기' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '기본으로 되돌리기' }).click();
+  await expect(status).toHaveText('기본으로 되돌려 버전 4 저장');
+  await expect(editor.getByLabel('단계 문서 고치기')).toHaveCount(0);
+  await app.close();
+});
+
+test('the step being edited stays in sight in a small window, and a view dragged past every step comes back', async () => {
+  const scratch = makeScratch();
+  const app = await launchApp(scratch.db);
+  const page = await openProject(app, scratch.project);
+  await page.getByRole('tab', { name: '워크플로우' }).click();
+  const editor = page.getByLabel('워크플로우 편집');
+  const inside = (id: string) =>
+    editor.evaluate((e, id) => {
+      const frame = e.querySelector('.workflow-canvas')!.getBoundingClientRect();
+      const r = e.querySelector(`.react-flow__node[data-id="${id}"]`)!.getBoundingClientRect();
+      return r.top >= frame.top && r.bottom <= frame.bottom && r.left >= frame.left && r.right <= frame.right;
+    }, id);
+  await editor.getByLabel('단계 시험').click();
+  for (const [w, h] of [
+    [460, 900],
+    [1000, 640],
+    [800, 640],
+    [1600, 900],
+  ]) {
+    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [w, h]);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(w);
+    await expect.poll(() => inside('test'), { message: `${w}x${h}` }).toBe(true);
+  }
+  // Dragged up by its empty side, out of the canvas and past its edge
+  const box = (await editor.locator('.workflow-canvas').boundingBox())!;
+  for (let n = 0; n < 3; n++) {
+    await page.mouse.move(box.x + 20, box.y + box.height - 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 20, box.y + 10, { steps: 4 });
+    await page.mouse.up();
+  }
+  const seen = () =>
+    editor.evaluate((e) => {
+      const frame = e.querySelector('.workflow-canvas')!.getBoundingClientRect();
+      return [...e.querySelectorAll('.react-flow__node')].some((n) => {
+        const r = n.getBoundingClientRect();
+        return r.bottom > frame.top && r.top < frame.bottom;
+      });
+    });
+  await expect.poll(seen).toBe(true);
+
+  // With no room for the kinds side by side, they are picked from a list
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 900));
+  await editor.getByRole('combobox', { name: '업무 종류' }).click();
+  await page.getByRole('option').nth(1).click();
+  await expect(editor.getByLabel('단계 시험')).toHaveCount(0);
+  await expect.poll(seen).toBe(true);
+  await app.close();
+});
+
 test('a version 통역 saves by talk shows in the editor that was already open', async () => {
   const scratch = makeScratch();
   // The rules as 통역 reads them: the crew's steps with their names on screen

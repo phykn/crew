@@ -43,6 +43,8 @@ npm start
 
 Then pick a model in the **Connect** tab, open a project folder, and ask for something. The window speaks English and Korean; the switch is at its top right.
 
+Handy keys, with Ctrl in place of Cmd on Windows: **Cmd+1** to **Cmd+5** for the tabs, **Cmd+N** for a new session, **Cmd+K** to pick a session, **Cmd+L** for the message box, and **Cmd+F** to search the conversation. On a Mac, closing the window while the crew works only hides it.
+
 To make an app you can keep, run `npm run package`. It lands in `build/`: `crew.exe` on Windows, `crew.app` in its own folder on macOS.
 
 ### Opening a downloaded build on macOS

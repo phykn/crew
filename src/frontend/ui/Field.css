@@ -5,6 +5,7 @@
   border: var(--bw) solid var(--border-control);
   border-radius: var(--r);
   color: var(--text);
+  --bold: none;
   font: inherit;
   font-family: var(--font-text);
 }
@@ -26,6 +27,10 @@ textarea.ui-field {
 .ui-field:disabled {
   background: var(--disabled-bg);
   color: var(--text-muted);
+}
+/* The frame around it shows the focus */
+.ui-field--bare:focus-visible {
+  outline: none;
 }
 /* Grows with its lines from one control height; the screen caps how tall */
 .ui-field--bare {

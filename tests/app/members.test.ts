@@ -26,7 +26,7 @@ test('a permission change is recorded by name, never with the server settings it
   });
 
   const [change] = store.listPermissionChanges(tester.id);
-  expect(say(change.say!)).toBe('스킬 -verdict, MCP +browser(읽기만), MCP -browser(전체)');
+  expect(say(change.say!)).toBe('스킬 -보고 형식, 외부 도구 +브라우저(읽기만), 외부 도구 -브라우저(전체)');
   expect(JSON.stringify(store.listPermissionChanges(tester.id))).not.toContain('secret-123');
 });
 

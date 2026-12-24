@@ -10,11 +10,14 @@ export function Confirm({
   label,
   text,
   actions,
+  cancel = t('action.cancel'),
   onCancel,
 }: {
   label: string;
   text: ReactNode;
   actions: Action[];
+  // What not going ahead means, when a plain cancel would not say
+  cancel?: string;
   onCancel: () => void;
 }) {
   return (
@@ -22,7 +25,7 @@ export function Confirm({
       <DialogTitle hidden>{label}</DialogTitle>
       <p>{text}</p>
       <DialogActions>
-        <DialogClose>{t('action.cancel')}</DialogClose>
+        <DialogClose>{cancel}</DialogClose>
         {actions.map((a) => (
           <Button
             key={a.label}

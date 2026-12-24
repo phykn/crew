@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow,
   Background,
   BaseEdge,
+  ControlButton,
   Controls,
   EdgeLabelRenderer,
   Handle,
   Position,
   applyNodeChanges,
   getBezierPath,
+  useNodesInitialized,
   type Edge,
   type EdgeProps,
   type Node,
@@ -22,19 +24,22 @@ import '@xyflow/react/dist/style.css';
 import type { CrewMember } from '../../backend/domain/crew';
 import type { Project } from '../../backend/domain/records';
 import type { Step } from '../../backend/domain/workflow';
+import type { Say } from '../../shared';
 import { call, onChanged } from '../api';
 import { Button } from '../ui/Button';
 import { Choice } from '../ui/Choice';
 import { Confirm } from '../ui/Confirm';
-import { Checkbox, Input, Label, TextArea } from '../ui/Field';
 import { Segmented } from '../ui/Segmented';
 import { Toolbar, ToolbarEnd } from '../ui/Toolbar';
+import { StepSettings } from './StepSettings';
+import { FitIcon } from './Icons';
 import { HIDE_MARK } from './WikiGraph';
 import { say } from '../locale';
+import { canFollow, freeBelow, nextId, reworkOf, shift } from '../steps';
 import { t } from '../lang';
 
 type Read = Awaited<ReturnType<typeof call<'workflows.read'>>>;
-type StepNode = Node<{ step: Step; member?: CrewMember; back?: string }, 'step'>;
+type StepNode = Node<{ step: Step; member?: CrewMember; back?: string; early?: boolean }, 'step'>;
 type LinkEdge = Edge<{ remove: () => void }, 'link'>;
 type Layout = Record<string, { x: number; y: number }>;
 
@@ -58,24 +63,41 @@ export function WorkflowView({
   const [w, setW] = useState<Read | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
   const [nodes, setNodes] = useState<StepNode[]>([]);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // What the last save said; saved: the version it made and the one it took the place of, so it can be taken back
+  const [note, setNote] = useState<{ text: string; saved?: { version: number; before: Read } } | null>(null);
   // Unsaved edits are marked, so leaving them behind is a known choice
   const [dirty, setDirty] = useState(false);
   useEffect(() => onDirty(dirty), [dirty]);
   // The kind picked while edits were unsaved, waiting for the user to let them go
   const [leaveFor, setLeaveFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [asking, setAsking] = useState<'discard' | 'shipped' | null>(null);
+  const [focus, setFocus] = useState<'name' | 'does' | null>(null);
+  // The canvas's own selection, so a click, the keyboard, and the mark on the box agree
+  const picked = nodes.find((n) => n.selected)?.id;
+  const step = steps.find((s) => s.id === picked);
   const [flow, setFlow] = useState<ReactFlowInstance<StepNode, LinkEdge> | null>(null);
   const fitted = useRef(true);
   const canvas = useRef<HTMLDivElement>(null);
+  const pickedNow = useRef(picked);
+  pickedNow.current = picked;
+  // Fitted until the user moves the view themselves; from then on it only moves to keep the picked step in sight
+  const settle = useCallback(() => {
+    if (!flow || !canvas.current) return;
+    if (fitted.current) fit(flow, canvas.current, pickedNow.current);
+    else reveal(flow, canvas.current, pickedNow.current);
+  }, [flow]);
   useEffect(() => {
     if (!flow || !canvas.current) return;
     // A canvas drawn anew, as when the tab opens again, starts fitted
     fitted.current = true;
-    const watch = new ResizeObserver(() => fitted.current && fit(flow));
+    const watch = new ResizeObserver(settle);
     watch.observe(canvas.current);
     return () => watch.disconnect();
-  }, [flow]);
+  }, [flow, settle]);
+  useEffect(() => {
+    if (flow && canvas.current) reveal(flow, canvas.current, picked);
+  }, [picked, flow]);
 
   // The names follow a language change, which the main process announces as a workflows change
   useEffect(() => {
@@ -91,8 +113,15 @@ export function WorkflowView({
     if (asked.current !== key) return;
     setW(read);
     setSteps(read.rules.steps);
-    setNodes(toNodes(read.rules.steps, (read.layout ?? {}) as Layout));
+    setNodes(
+      toNodes(read.rules.steps, (read.layout ?? {}) as Layout).map((n) => ({
+        ...n,
+        selected: n.id === pickedNow.current,
+      })),
+    );
     setDirty(false);
+    // Someone else's version is in force since, so there is nothing of the user's own to take back
+    setNote((said) => (said?.saved?.version === read.version ? said : null));
     fitted.current = true;
   }
   useEffect(() => {
@@ -110,7 +139,9 @@ export function WorkflowView({
         if (!step) return [];
         const member = members.find((m) => m.key === step.role);
         const back = steps.find((s) => s.id === reworkOf(n.id, steps))?.label;
-        return [{ ...n, data: { step, member, back } }];
+        // Said only when another step starts the task too, since that is easily a link forgotten
+        const early = !step.after.length && steps.some((s) => s !== step && !s.after.length);
+        return [{ ...n, data: { step, member, back, early } }];
       }),
     [nodes, steps, members],
   );
@@ -129,13 +160,18 @@ export function WorkflowView({
       data: { remove: () => unlink(a, s.id) },
     })),
   );
-  const edit = (id: string, change: Partial<Step>) => {
+  // What the last save said no longer holds once something changes
+  const touch = () => {
     setDirty(true);
+    setNote(null);
+  };
+  const edit = (id: string, change: Partial<Step>) => {
+    touch();
     setSteps((all) => all.map((s) => (s.id === id ? { ...s, ...change } : s)));
   };
 
   function onConnect(c: Connection) {
-    if (c.source && c.target && c.source !== c.target)
+    if (c.source && c.target)
       edit(c.target, { after: [...new Set([...steps.find((s) => s.id === c.target)!.after, c.source])] });
   }
   function onEdgesChange(changes: EdgeChange[]) {
@@ -150,7 +186,7 @@ export function WorkflowView({
       const at = ch.type === 'position' ? nodes.find((n) => n.id === ch.id)?.position : undefined;
       return ch.type === 'position' && !!ch.position && (ch.position.x !== at?.x || ch.position.y !== at?.y);
     };
-    if (changes.some((ch) => ch.type === 'remove' || moved(ch))) setDirty(true);
+    if (changes.some((ch) => ch.type === 'remove' || moved(ch))) touch();
     const gone = changes.flatMap((ch) => (ch.type === 'remove' ? [ch.id] : []));
     if (gone.length)
       setSteps((all) =>
@@ -169,27 +205,60 @@ export function WorkflowView({
     const auto = arrange(steps, Object.fromEntries(flow?.getNodes().map((n) => [n.id, n.measured?.height ?? 0]) ?? []));
     fitted.current = true;
     setNodes((ns) => ns.map((n) => ({ ...n, position: auto[n.id] ?? n.position })));
-    setDirty(true);
-    requestAnimationFrame(() => flow && fit(flow));
+    touch();
+    requestAnimationFrame(settle);
   }
+  function refit() {
+    fitted.current = true;
+    settle();
+  }
+  // After the picked step, or else the lowest, so it has its place in the order from the start
   function addStep() {
     const id = nextId(steps);
-    setDirty(true);
+    touch();
     const role = members.find((m) => m.status === 'hired' && !m.kept)?.key ?? members[0].key;
+    const low = nodes.reduce<StepNode | null>((a, n) => (a && a.position.y >= n.position.y ? a : n), null);
+    const from = nodes.find((n) => n.selected) ?? low;
+    const after = from ? [from.id] : [];
     setSteps((all) => [
       ...all,
-      { id, role, label: t('wf.newStep'), does: '', after: [], verdict: false, loops: 3, requires: [] },
+      { id, role, label: t('wf.newStep'), does: '', after, verdict: false, loops: 3, requires: [] },
     ]);
-    // Under the lowest step, where no other box is
-    const low = nodes.reduce<StepNode | null>((a, n) => (a && a.position.y >= n.position.y ? a : n), null);
-    const token = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
-    const position = low
-      ? { x: low.position.x, y: low.position.y + (low.measured?.height ?? token('--h-node')) + token('--sp-8') }
+    const box = (n: StepNode) => ({ ...n.position, width: token('--w-node'), height: heightOf(n) });
+    const position = from
+      ? freeBelow(box(from), nodes.map(box), { x: token('--sp-4'), y: token('--sp-8') })
       : { x: 0, y: 0 };
     setNodes((ns) => [
       ...ns.map((n) => ({ ...n, selected: false })),
       { id, type: 'step', position, data: { step: null as never }, selected: true },
     ]);
+    fitted.current = true;
+    setFocus('name');
+  }
+  // Whatever is put in force is a version of its own, so it can be taken back the same way
+  async function put(rules: Read['rules'], layout: Layout | undefined, said: (v: number) => string, reason?: string) {
+    const before = w!;
+    const at = asked.current;
+    const r = await call('workflows.save', {
+      projectId: project.id,
+      kind,
+      base: before.version,
+      rules,
+      layout,
+      reason,
+    });
+    // The user went on to another kind or project meanwhile
+    if (asked.current !== at) return false;
+    if (r.ok) {
+      setNote({ text: said(r.version), saved: { version: r.version, before } });
+      return true;
+    }
+    setNote({ text: r.problems.map(say).join(' / ') });
+    // The step it is about opens where it can be put right
+    const first = (r.problems as Say[]).find((p) => p.id);
+    if (first) setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === first.id })));
+    if (first?.code === 'wf.noDoes') setFocus('does');
+    return false;
   }
   async function save() {
     const layout = Object.fromEntries(
@@ -200,31 +269,41 @@ export function WorkflowView({
       ...w!.rules,
       steps: steps.map((s) => ({ ...s, rework: s.verdict ? reworkOf(s.id, steps) : undefined })),
     };
-    const r = await call('workflows.save', { projectId: project.id, kind, base: w!.version, rules, layout });
-    if (r.ok) {
-      setNote({ ok: true, text: t('wf.saved', { v: r.version }) });
-      setDirty(false);
-      const read = await call('workflows.read', { projectId: project.id, kind });
-      setW(read);
-    } else setNote({ ok: false, text: r.problems.map(say).join(' / ') });
+    if (!(await put(rules, layout, (v) => t('wf.saved', { v })))) return;
+    setDirty(false);
+    const at = asked.current;
+    const read = await call('workflows.read', { projectId: project.id, kind });
+    if (asked.current === at) setW(read);
+  }
+  async function toShipped() {
+    if (await put(w!.shipped!, undefined, (v) => t('wf.restored', { v }), t('wf.reasonShipped'))) await load();
+  }
+  async function takeBack(before: Read) {
+    const layout = (before.layout ?? undefined) as Layout | undefined;
+    const reason = t('wf.reasonUndone', { v: before.version });
+    if (await put(before.rules, layout, (v) => t('wf.undone', { v }), reason)) await load();
   }
 
-  // The canvas's own selection, so a click, the keyboard, and the mark on the box agree
-  const picked = nodes.find((n) => n.selected)?.id;
-  const step = steps.find((s) => s.id === picked);
-  // The side panel takes room from the canvas when it opens or closes, so the flow is fitted again
-  useEffect(() => {
-    requestAnimationFrame(() => flow && fit(flow));
-  }, [!!step]);
+  const kindOptions = kinds.map((k) => ({ value: k.kind, label: k.label }));
+  const pickKind = (k: string) => (dirty && k !== kind ? setLeaveFor(k) : onKind(k));
+  const version = w?.version ?? 0;
+  const state = dirty
+    ? t('wf.dirty')
+    : w?.shipped
+      ? t('wf.changed', { v: version })
+      : version
+        ? t('wf.same', { v: version })
+        : t('wf.shipped');
   return (
     <section className="workflow-view" aria-label={t('wf.editor')}>
       <Toolbar>
-        <Segmented
-          label={t('wf.kind')}
-          value={kind}
-          options={kinds.map((k) => ({ value: k.kind, label: k.label }))}
-          onChange={(k) => (dirty && k !== kind ? setLeaveFor(k) : onKind(k))}
-        />
+        <div className="workflow-kinds">
+          <Segmented label={t('wf.kind')} value={kind} options={kindOptions} onChange={pickKind} />
+        </div>
+        {/* Where the names have no room side by side */}
+        <div className="workflow-pick">
+          <Choice wide label={t('wf.kind')} value={kind} options={kindOptions} onChange={pickKind} />
+        </div>
         <ToolbarEnd>
           <Button onClick={tidy}>{t('wf.tidy')}</Button>
           <Button onClick={addStep}>{t('wf.addStep')}</Button>
@@ -232,7 +311,8 @@ export function WorkflowView({
             // Green only once there is something to save, so a clean editor does not look like unsaved work
             variant={dirty ? 'primary' : 'secondary'}
             dirty={dirty}
-            title={dirty ? t('wf.dirty') : t('wf.version', { v: w?.version ?? 0 })}
+            disabled={!dirty}
+            title={dirty ? t('wf.dirty') : t('wf.version', { v: version })}
             onClick={save}
           >
             {t('action.save')}
@@ -273,11 +353,44 @@ export function WorkflowView({
           onCancel={() => setRemoving(null)}
         />
       )}
-      {note && (
-        <p className={`workflow-note${note.ok ? '' : ' bad'}`} role="status">
-          {note.text}
-        </p>
+      {asking && (
+        <Confirm
+          label={t(asking === 'discard' ? 'wf.discard' : 'wf.toShipped')}
+          text={t(asking === 'discard' ? 'wf.discardAsk' : 'wf.toShippedAsk')}
+          actions={[
+            {
+              label: t(asking === 'discard' ? 'wf.discard' : 'wf.toShipped'),
+              danger: asking === 'discard',
+              run: () => {
+                setAsking(null);
+                if (asking === 'shipped') return void toShipped();
+                setNote(null);
+                void load();
+              },
+            },
+          ]}
+          onCancel={() => setAsking(null)}
+        />
       )}
+      {/* One line whatever it says, so the canvas under it does not move */}
+      <p className={`workflow-note${note ? (note.saved ? ' ok' : ' bad') : ''}`}>
+        <span role="status">{note?.text ?? state}</span>
+        {dirty && (
+          <Button variant="link" size="sm" onClick={() => setAsking('discard')}>
+            {t('wf.discard')}
+          </Button>
+        )}
+        {!dirty && note?.saved && (
+          <Button variant="link" size="sm" onClick={() => void takeBack(note.saved!.before)}>
+            {t('wf.undo')}
+          </Button>
+        )}
+        {!dirty && !note?.saved && w?.shipped && (
+          <Button variant="link" size="sm" onClick={() => setAsking('shipped')}>
+            {t('wf.toShipped')}
+          </Button>
+        )}
+      </p>
       <div className="workflow-body">
         <div className="workflow-canvas" ref={canvas}>
           {/* A hidden canvas has no size to fit nodes to, so it is drawn only while the tab shows; the steps stay in state */}
@@ -289,13 +402,23 @@ export function WorkflowView({
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              // A link that would send the steps round in a circle does not take
+              isValidConnection={(c) => canFollow(c.source, c.target, steps)}
               // A drag only moves a step; opening its settings would refit the canvas under the pointer
               selectNodesOnDrag={false}
               edgeTypes={EDGE_TYPES}
               colorMode="light"
               proOptions={HIDE_MARK}
+              ariaLabelConfig={{
+                'node.a11yDescription.default': t('wf.nodeHow'),
+                'node.a11yDescription.keyboardDisabled': t('wf.nodeHow'),
+                'edge.a11yDescription.default': t('wf.linkHow'),
+                'controls.zoomIn.ariaLabel': t('wf.zoomIn'),
+                'controls.zoomOut.ariaLabel': t('wf.zoomOut'),
+              }}
               fitView
               onInit={setFlow}
+              onMoveEnd={(e) => e && flow && canvas.current && !inSight(flow, canvas.current) && refit()}
               onMoveStart={(e) => {
                 if (e) fitted.current = false;
               }}
@@ -308,59 +431,26 @@ export function WorkflowView({
               }}
             >
               <Background />
-              <Controls showInteractive={false} orientation="horizontal" position="top-right" />
+              <Controls showInteractive={false} showFitView={false} orientation="horizontal" position="top-right">
+                <ControlButton onClick={refit} title={t('wf.fit')} aria-label={t('wf.fit')}>
+                  <FitIcon />
+                </ControlButton>
+              </Controls>
+              <Measured of={nodes} then={settle} />
             </ReactFlow>
           )}
         </div>
         {step && (
-          <aside className="workflow-side" aria-label={t('wf.step')}>
-            <Label text={t('wf.name')}>
-              <Input
-                size="md"
-                aria-label={t('wf.stepName')}
-                value={step.label}
-                onChange={(e) => edit(step.id, { label: e.target.value })}
-              />
-            </Label>
-            <Label text={t('wf.owner')}>
-              <Choice
-                label={t('wf.ownerRole')}
-                wide
-                value={step.role}
-                options={members
-                  .filter((m) => m.status === 'hired')
-                  .map((m) => ({ value: m.key, label: `${m.role} ${m.nickname}` }))}
-                onChange={(role) => edit(step.id, { role })}
-              />
-            </Label>
-            <Label text={t('wf.does')}>
-              <TextArea
-                className="side-text"
-                aria-label={t('wf.does')}
-                value={step.does}
-                onChange={(e) => edit(step.id, { does: e.target.value })}
-              />
-            </Label>
-            <Checkbox checked={step.verdict} onChange={(e) => edit(step.id, { verdict: e.target.checked })}>
-              {t('wf.verdict')}
-            </Checkbox>
-            {step.verdict && (
-              <Label text={t('wf.loops')}>
-                <Input
-                  size="md"
-                  type="number"
-                  aria-label={t('wf.loops')}
-                  min={1}
-                  max={9}
-                  value={step.loops}
-                  onChange={(e) => edit(step.id, { loops: Math.min(9, Math.max(1, Number(e.target.value) || 1)) })}
-                />
-              </Label>
-            )}
-            <Button tone="danger" className="step-remove" onClick={() => setRemoving(step.id)}>
-              {t('wf.removeStep')}
-            </Button>
-          </aside>
+          <StepSettings
+            key={step.id}
+            step={step}
+            steps={steps}
+            members={members}
+            focus={focus}
+            onFocused={() => setFocus(null)}
+            onEdit={(change) => edit(step.id, change)}
+            onRemove={() => setRemoving(step.id)}
+          />
         )}
       </div>
     </section>
@@ -368,15 +458,22 @@ export function WorkflowView({
 }
 
 function StepBox({ data }: NodeProps<StepNode>) {
-  const { step, member, back } = data;
+  const { step, member, back, early } = data;
+  const idle = !step.does.trim();
   return (
-    <div className="workflow-node" aria-label={t('wf.node', { label: step.label })}>
+    <div
+      className="workflow-node"
+      data-lacks={idle || (step.verdict && !back) || undefined}
+      aria-label={t('wf.node', { label: step.label })}
+    >
       <Handle type="target" position={Position.Top} />
       {/* The role shows only when the step's name does not already say it */}
       {!step.label.startsWith(member?.role ?? step.role) && (
         <div className="workflow-role">{member?.role ?? step.role}</div>
       )}
       <div>{step.label}</div>
+      {idle && <div className="muted">{t('wf.needsDoes')}</div>}
+      {early && <div className="muted">{t('wf.early')}</div>}
       {step.verdict && <div className="muted">{back ? t('wf.back', { back, n: step.loops }) : t('wf.connect')}</div>}
       <Handle type="source" position={Position.Bottom} />
     </div>
@@ -385,15 +482,73 @@ function StepBox({ data }: NodeProps<StepNode>) {
 const NODE_TYPES = { step: StepBox };
 // Fits the whole flow but never enlarges past real size, nor shrinks a node's words past reading
 const FIT = { maxZoom: 1, minZoom: 0.7, padding: 0.15 };
+type Flow = ReactFlowInstance<StepNode, LinkEdge>;
+const token = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+const heightOf = (n: StepNode) => n.measured?.height ?? token('--h-node');
 
-// A flow too big to fit readably starts from its first row, so the work reads from the top and the rest is a pan away
-async function fit(flow: ReactFlowInstance<StepNode, LinkEdge>) {
-  await flow.fitView(FIT);
-  const { x, zoom } = flow.getViewport();
-  if (zoom > FIT.minZoom) return;
-  const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sp-4'));
-  const top = Math.min(...flow.getNodes().map((n) => n.position.y));
-  await flow.setViewport({ x, y: gap - top * zoom, zoom });
+// Calls back once every node of a new set has its size, which nothing can be fitted to before
+function Measured({ of, then }: { of: StepNode[]; then: () => void }) {
+  const ready = useNodesInitialized();
+  const set = of.map((n) => n.id).join();
+  useEffect(() => {
+    if (ready) then();
+  }, [ready, set, then]);
+  return null;
+}
+
+// A flow too big to fit readably shows the picked step, or without one starts from its first row, so the work reads from
+// the top and the rest is a pan away
+function fit(flow: Flow, canvas: HTMLElement, picked: string | undefined) {
+  const nodes = flow.getNodes();
+  const { clientWidth: width, clientHeight: height } = canvas;
+  if (!nodes.length || !width || !height) return;
+  const all = flow.getNodesBounds(nodes);
+  const gap = token('--sp-4');
+  const zoom = Math.max(
+    FIT.minZoom,
+    Math.min(FIT.maxZoom, (width - 2 * gap) / all.width, (height - 2 * gap) / all.height),
+  );
+  const focus = nodes.filter((n) => (picked ? n.id === picked : n.position.y === all.y));
+  const at = flow.getNodesBounds(focus.length ? focus : nodes);
+  void flow.setViewport({
+    x: shift(width, gap, zoom, all.x, all.width, at.x + at.width / 2),
+    y: shift(height, gap, zoom, all.y, all.height, at.y + at.height / 2),
+    zoom,
+  });
+}
+
+// Each node's place in the canvas, as it is drawn now
+function placed(flow: Flow, nodes: StepNode[]) {
+  const { x, y, zoom } = flow.getViewport();
+  return nodes.map((n) => ({
+    left: n.position.x * zoom + x,
+    top: n.position.y * zoom + y,
+    right: (n.position.x + token('--w-node')) * zoom + x,
+    bottom: (n.position.y + heightOf(n)) * zoom + y,
+  }));
+}
+
+// Whether any step still shows, by at least a gap's width
+function inSight(flow: Flow, canvas: HTMLElement) {
+  const gap = token('--sp-4');
+  return placed(flow, flow.getNodes()).some(
+    (n) => n.right > gap && n.bottom > gap && n.left < canvas.clientWidth - gap && n.top < canvas.clientHeight - gap,
+  );
+}
+
+// Moves the view just far enough to show the whole picked step
+function reveal(flow: Flow, canvas: HTMLElement, picked: string | undefined) {
+  const [at] = placed(
+    flow,
+    flow.getNodes().filter((n) => n.id === picked),
+  );
+  if (!at) return;
+  const gap = token('--sp-4');
+  const by = (from: number, to: number, room: number) =>
+    from < gap ? gap - from : to > room - gap ? Math.max(room - gap - to, gap - from) : 0;
+  const [dx, dy] = [by(at.left, at.right, canvas.clientWidth), by(at.top, at.bottom, canvas.clientHeight)];
+  const { x, y, zoom } = flow.getViewport();
+  if (dx || dy) void flow.setViewport({ x: x + dx, y: y + dy, zoom });
 }
 
 // A picked link shows its own remove button, so nothing else on the screen is needed to cut one
@@ -433,19 +588,6 @@ function LinkLine({
 }
 const EDGE_TYPES = { link: LinkLine };
 
-// The nearest step before this one that makes something rather than checks it
-function reworkOf(id: string, steps: Step[]): string | undefined {
-  const queue = [...(steps.find((s) => s.id === id)?.after ?? [])];
-  for (const seen = new Set<string>(); queue.length; ) {
-    const at = queue.shift()!;
-    if (seen.has(at)) continue;
-    seen.add(at);
-    const s = steps.find((x) => x.id === at);
-    if (s && !s.verdict) return at;
-    queue.push(...(s?.after ?? []));
-  }
-}
-
 // Saved positions where there are some; the canvas fills in each node's step from the steps in state
 function toNodes(steps: Step[], layout: Layout): StepNode[] {
   const auto = arrange(steps);
@@ -454,7 +596,6 @@ function toNodes(steps: Step[], layout: Layout): StepNode[] {
 
 // Rows by how many steps come before, each row centered, since the panel is tall and narrow; a row starts below the tallest node above it
 function arrange(steps: Step[], heights: Record<string, number> = {}): Layout {
-  const token = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
   const [width, gap, rowGap, least] = [token('--w-node'), token('--sp-4'), token('--sp-8'), token('--h-node')];
   const depth = (id: string, seen: string[] = []): number => {
     const s = steps.find((x) => x.id === id);
@@ -472,16 +613,4 @@ function arrange(steps: Step[], heights: Record<string, number> = {}): Layout {
     y += Math.max(...rows[d].map((id) => Math.max(heights[id] ?? 0, least))) + rowGap;
   }
   return out;
-}
-
-// Step ids are lowercase letters and underscores, so a new one is step_a, step_b, ...
-function nextId(steps: Step[]) {
-  for (let n = 0; ; n++) {
-    let id = 'step_';
-    for (let k = n; ; k = Math.floor(k / 26) - 1) {
-      id += String.fromCharCode(97 + (k % 26));
-      if (k < 26) break;
-    }
-    if (!steps.some((s) => s.id === id)) return id;
-  }
 }

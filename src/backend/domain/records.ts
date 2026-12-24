@@ -1,10 +1,14 @@
 import type { Mode, Say } from '../../shared';
+import type { Cause } from './failure';
+import type { AgentEngine } from './providers';
 import type { Workflow } from './workflow';
 
 export type Project = { id: number; path: string; name: string; mode: Mode };
 export type ListedProject = Project & { missing: boolean };
 // A session is named after what the user first asked in it, so sessions can be told apart
 export type Session = { id: number; projectId: number; number: number; createdAt: string; title: string | null };
+// A session as the lists show it: whether it waits for the user or works, and when something was last said in it
+export type ListedSession = Session & { state: 'waiting' | 'working' | null; lastAt: string };
 export type Member = {
   id: number;
   projectId: number;
@@ -106,7 +110,7 @@ export type Handback = {
   // Set on a rework the user asked for: the step it sends back to
   target?: string;
 };
-export type Version = { id: number; taskId: number; files: string[] };
+export type Version = { id: number; taskId: number; files: string[]; createdAt: string };
 export type StepRun = {
   id: number;
   taskId: number;
@@ -117,6 +121,8 @@ export type StepRun = {
   handback: Handback | null;
   error: string | null;
   versionId: number | null;
+  startedAt: string;
+  endedAt: string | null;
 };
 export type RunUsage = { turns: number; inputTokens: number; outputTokens: number; costUsd: number };
 export type RunResult = { status: string; usage: RunUsage; error?: string };
@@ -140,14 +146,23 @@ export type FileDiff = {
   lines: DiffLine[];
 };
 
+// One file of a version and how much it changed, for a list of them
+export type FileCount = Pick<FileDiff, 'file' | 'status' | 'binary'> & { added: number; removed: number };
+
 // How one agent run ended, and what it spent
 export type RunOutput = {
   sessionRef: string | null;
+  // The answer, or what had been said when a run ended without one
   text: string;
   status: 'done' | 'failed' | 'stopped' | 'limit';
   usage: RunUsage;
   structured?: unknown;
   error?: string;
+  // Why it failed, where the service said so
+  cause?: Cause;
+  // When a usage limit lifts, in epoch milliseconds, where the service said so
+  until?: number;
+  engine?: AgentEngine;
   // The session it was to continue is gone from the engine, so the next run starts a fresh one
   lost?: boolean;
 };

@@ -54,5 +54,5 @@ export const COLOR = {
   wardGold: '#c9a24e',
   wardLight: '#e8e2c4',
 };
-// Nanum Gothic where it is installed, otherwise the Korean font every Windows PC has
-export const FONT = { base: '"Nanum Gothic", "Malgun Gothic", sans-serif' };
+// The window's own pixel font, so a name reads the same over a head as in the legend
+export const FONT = { base: 'Galmuri11, "Malgun Gothic", sans-serif' };

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { Store } from '../src/backend/adapters/sqlite/store';
 import { launchApp, makeScratch, openProject } from './launch';
 
 const LONG = Array.from({ length: 60 }, (_, n) => `- 줄 ${n + 1}`).join('\n');
@@ -132,6 +133,54 @@ test('the keyboard opens a workflow step and a member, and the open tasks never 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(420, 640));
   await page.locator('.connections').hover();
   await page.mouse.wheel(0, 2000);
-  await expect(page.locator('.connection').last()).toBeInViewport({ ratio: 0.9 });
+  await expect(page.locator('.connection').last().getByRole('button').last()).toBeInViewport({ ratio: 1 });
   await app.close();
+});
+
+test('a long log opens on its newest rows, keeps the place as older ones come in, and shows only what the user picks', async () => {
+  const scratch = makeScratch();
+  const app = await launchApp(scratch.db, {});
+  await openProject(app, scratch.project);
+  await app.close();
+  // Lines a week of work would leave, written straight into the scratch record
+  const store = new Store(scratch.db);
+  const [project] = store.listProjects();
+  const [session] = store.listSessions(project.id);
+  const coder = store.readMember(project.id, 'coder').id;
+  const reviewer = store.readMember(project.id, 'reviewer').id;
+  for (let n = 1; n <= 700; n++)
+    store.addEvent({
+      sessionId: session.id,
+      taskId: null,
+      memberId: n % 2 ? coder : reviewer,
+      kind: n % 100 ? 'approved' : 'denied',
+      say: { code: 'guard.denied', tool: `도구${n}`, reason: '까닭' },
+      detail: null,
+    });
+  store.db.close();
+
+  const again = await launchApp(scratch.db, {});
+  const page = await again.firstWindow();
+  await page.getByRole('tab', { name: '로그' }).click();
+  const log = page.getByLabel('업무 로그');
+  const rows = log.locator('.log-row');
+  await expect(log.getByText('도구700 거부')).toBeInViewport();
+  await expect(rows).toHaveCount(150);
+
+  // Near the top older rows are drawn above, and what was being read stays where it was
+  const first = log.getByText('도구560 거부');
+  await first.scrollIntoViewIfNeeded();
+  await expect(rows).toHaveCount(450);
+  await expect(first).toBeInViewport();
+  for (let n = 0; n < 4; n++) await log.evaluate((el) => el.scrollTo(0, 0));
+  await expect(rows).toHaveCount(700);
+
+  await page.getByLabel('보일 줄').click();
+  await page.getByRole('option', { name: '대기·실패만' }).click();
+  await expect(rows).toHaveCount(7);
+  await page.getByLabel('보일 줄').click();
+  await page.getByRole('option', { name: '코드 검토' }).click();
+  await expect(rows).toHaveCount(150);
+  await expect(rows.first().locator('.log-who')).toHaveText('코드 검토');
+  await again.close();
 });

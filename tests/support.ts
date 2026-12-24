@@ -128,6 +128,7 @@ export function fakeCrew(scripts: Record<string, Turn[]>) {
     let cut = () => {};
     const cutOff = new Promise<SDKMessage[]>((resolve) => (cut = () => resolve([])));
     async function* run() {
+      let error: string | undefined;
       for await (const msg of prompt as AsyncIterable<SDKUserMessage>) {
         const { content } = msg.message;
         // A picture shows as its type, so a test can see it reached the run in order with the words
@@ -140,8 +141,15 @@ export function fakeCrew(scripts: Record<string, Turn[]>) {
         calls.push({ role: judging ? '감독' : role, prompt: text, options });
         const turn = judging ? (scripts.감독?.shift() ?? judges('done')) : scripts[role]?.shift();
         if (!turn) throw new Error(`no scripted turn left for ${role}`);
-        yield* await Promise.race([turn(text, options), cutOff]);
+        for (const msg of await Promise.race([turn(text, options), cutOff])) {
+          if (msg.type === 'result' && msg.is_error)
+            error = msg.subtype === 'success' ? msg.result : msg.errors.join('; ');
+          else if (msg.type !== 'rate_limit_event') error = undefined;
+          yield msg;
+        }
       }
+      // The program leaves with an error after one, which the real SDK throws once every message is read
+      if (error) throw new Error(`Claude Code returned an error result: ${error}`);
     }
     return Object.assign(run(), { interrupt: async () => cut() }) as unknown as ReturnType<QueryFn>;
   };
@@ -185,6 +193,37 @@ export function reply(text: string, sessionId = 'claude-1', structured?: unknown
       },
     ] as unknown as SDKMessage[];
 }
+
+// A request the service turns down, as the SDK tells it: the error as an assistant message and as the result, after a
+// refusal when it is the plan's limit; the fake then throws, as the real one does
+export function fails(
+  text: string,
+  o: { error?: string; status?: number; resetsAt?: number; refused?: boolean; said?: string } = {},
+): Turn {
+  return (_prompt, options) =>
+    [
+      { type: 'system', subtype: 'init', session_id: 'claude-failed', model: options.model },
+      ...(o.said
+        ? [{ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: o.said }] } }]
+        : []),
+      ...(o.refused
+        ? [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: o.resetsAt } }]
+        : []),
+      { type: 'assistant', parent_tool_use_id: null, error: o.error, message: { content: [{ type: 'text', text }] } },
+      {
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        api_error_status: o.status ?? null,
+        result: text,
+        num_turns: 1,
+        total_cost_usd: 0,
+        modelUsage: {},
+      },
+    ] as unknown as SDKMessage[];
+}
+export const limited = (resetsAt?: number) =>
+  fails("You've hit your limit", { error: 'rate_limit', status: 429, refused: true, resetsAt });
 
 // 지휘's answer to a task's assign step
 export function assigns(sessionId: string, a: Record<string, unknown>): Turn {

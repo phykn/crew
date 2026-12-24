@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { gateCalls, guardCalls, toolWaitError } from '../../../src/backend/adapters/opencode/agent';
+import { gateCalls, guardCalls, seenCall, toolWaitError } from '../../../src/backend/adapters/opencode/agent';
 
 // The project folder as this platform writes it, so a path the code resolves compares the same on Windows
 const p = path.resolve('/p');
@@ -91,4 +91,15 @@ test('the gate judges the shell and any tool that never asks, and leaves the res
   expect(gateCalls('my_tool', { a: 1 }, p, ['notes'], [])).toEqual([['my_tool', { a: 1 }]]);
   // A custom tool that only looks like a server's never asks
   expect(gateCalls('notes_push', { a: 1 }, p, ['notes'], ['read', 'notes_push'])).toEqual([['notes_push', { a: 1 }]]);
+});
+
+test("OpenCode's calls are told to the window by the names it knows, a server's by the server and crew's own shell as a command", () => {
+  expect(seenCall('read', { filePath: 'src/a.ts' }, [])).toEqual([
+    'Read',
+    { filePath: 'src/a.ts', file_path: 'src/a.ts' },
+  ]);
+  expect(seenCall('bash', { command: 'ls' }, [])).toEqual(['Bash', { command: 'ls' }]);
+  expect(seenCall('crew_wiki_read', { title: 't' }, ['crew'])).toEqual(['mcp__crew__wiki_read', { title: 't' }]);
+  expect(seenCall('crew_shell_run', { command: 'ls' }, ['crew'])).toEqual(['Bash', { command: 'ls' }]);
+  expect(seenCall('my_tool', {}, ['crew'])).toEqual(['my_tool', {}]);
 });

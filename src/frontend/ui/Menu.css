@@ -9,6 +9,11 @@
   box-shadow: var(--shadow-float);
   list-style: none;
 }
+/* The label takes the line up to what sits at its end, and wraps within that */
+[data-radix-popper-content-wrapper] > .ui-menu .ui-menu-item > span:first-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
 /* A long name wraps rather than run past the window */
 [data-radix-popper-content-wrapper] > .ui-menu {
   max-width: min(var(--radix-select-content-available-width), var(--w-menu-max));
@@ -16,6 +21,11 @@
 }
 .ui-menu [data-radix-select-viewport] {
   max-height: calc(var(--radix-select-content-available-height) - 2 * (var(--sp-1) + var(--bw)));
+  /* The same cue as on the screens' own lists that there is more below */
+  animation: fade-end 1s linear both;
+  animation-timeline: scroll(self);
+  animation-range: calc(100% - var(--sp-8)) 100%;
+  mask-image: linear-gradient(black calc(100% - var(--fade-end)), transparent);
 }
 .ui-menu-item {
   display: flex;
@@ -33,6 +43,7 @@
 }
 .ui-menu-item[data-state='checked'] {
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 .ui-menu-item[data-disabled] {
   color: var(--text-muted);
@@ -41,11 +52,22 @@
 .ui-menu-item--action {
   color: var(--text-emphasis);
 }
+/* Heading a long list, it stays in reach however far the list is scrolled */
+.ui-menu-item--action:first-child:not(:last-child) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.ui-menu-item--action:first-child:not([data-highlighted]) {
+  background: var(--surface-field);
+}
 .ui-menu-hint {
   flex-basis: 100%;
   color: var(--text-muted);
-  font-size: var(--fs-xs);
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
   font-weight: var(--fw-normal);
+  text-shadow: none;
 }
 .ui-menu-separator {
   height: var(--bw);

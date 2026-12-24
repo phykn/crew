@@ -12,12 +12,18 @@ body,
   height: 100%;
   margin: 0;
 }
+/* What takes the keyboard without being a part, such as a list that scrolls, rings inside its own edge */
+:focus-visible {
+  outline: var(--bw) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--bw));
+}
 body {
   overflow: hidden;
   background: var(--surface-app);
   color: var(--text);
-  font-family: var(--font-ui);
-  font-size: var(--fs-md);
+  font: var(--type-ui);
+  /* Bold in the pixel face is its shadow alone; the browser must not thicken it as well */
+  font-synthesis-weight: none;
   /* Korean wraps between words, not inside one; a word too long for its box still breaks */
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -30,11 +36,28 @@ body {
 .def-body,
 .log-text,
 .log-detail,
-.note {
+.note-body {
+  --bold: none;
   font-family: var(--font-text);
+  text-shadow: none;
 }
 code {
+  --bold: none;
   font-family: var(--font-code);
+}
+/* What a browser makes bold on its own */
+b,
+strong,
+h1,
+h2,
+h3,
+h4,
+th {
+  text-shadow: var(--bold);
+}
+/* The words of a log line, a step over the labels beside them */
+.log-text {
+  font-size: var(--fs-sm);
 }
 .muted {
   color: var(--text-muted);
@@ -54,6 +77,7 @@ code {
 .composer,
 .usage,
 .log-detail,
+.changes-list,
 .wiki-toc,
 .wiki-doc,
 .def-body,
@@ -78,7 +102,7 @@ code {
 }
 
 /* Red is only for failure and delete */
-.log-row[data-bad] .log-text,
+.log-row[data-state='bad'] .log-text,
 .workflow-note.bad,
 .log-detail .removed {
   color: var(--status-bad);
@@ -89,6 +113,7 @@ code {
 .tree-name {
   color: var(--text-heading);
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 /* Tags: small colored labels */
 .task-pill,
@@ -96,12 +121,59 @@ code {
 .wiki-kind {
   padding: 0 var(--sp-1);
   border-radius: var(--r-sm);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
 }
 /* Rows split by a dashed line */
 .task-card + .task-card,
 .note {
   border-top: var(--bw) dashed var(--border-subtle);
+}
+
+/* Scroll cues: an edge with more past it fades out, and one with nothing past it does not */
+@property --fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes fade-start {
+  to {
+    --fade-start: var(--sp-4);
+  }
+}
+@keyframes fade-end {
+  from {
+    --fade-end: var(--sp-4);
+  }
+}
+.messages,
+.chat-start,
+.answer-what,
+.log-list,
+.usage,
+.wiki-toc,
+.wiki-doc,
+.wiki-timeline,
+.notes,
+.changes-list,
+.diff-note-list,
+.connections,
+.workflow-side,
+.def-body,
+.tree {
+  /* Any time will do, since the scroll sets the pace; left out, the build writes 0s, which is over before it starts */
+  animation:
+    fade-start 1s linear both,
+    fade-end 1s linear both;
+  animation-timeline: scroll(self);
+  animation-range:
+    0 var(--sp-8),
+    calc(100% - var(--sp-8)) 100%;
+  mask-image: linear-gradient(transparent, black var(--fade-start), black calc(100% - var(--fade-end)), transparent);
 }
 
 /* Lists without bullets */
@@ -110,6 +182,8 @@ code {
 .wiki-toc,
 .wiki-timeline,
 .notes,
+.changes-list,
+.diff-note-list,
 .tree,
 .tree-sessions,
 .tree-agents,
@@ -158,12 +232,13 @@ code {
   gap: var(--sp-2);
 }
 .titlebar .title {
-  font-size: var(--fs-xl);
+  font: var(--type-title);
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 .titlebar .version {
   color: var(--text-emphasis);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
 }
 /* Beside the window's own buttons: the overlay's box says where they start, on the right on Windows and the left on a Mac */
 .titlebar {
@@ -173,6 +248,19 @@ code {
 .titlebar-lang {
   margin-left: auto;
   -webkit-app-region: no-drag;
+}
+/* In the middle of the title bar once Tab gets there, and out of sight until then */
+.to-message {
+  position: absolute;
+  top: var(--sp-2);
+  left: 50%;
+  translate: -50%;
+  z-index: 1;
+  -webkit-app-region: no-drag;
+}
+.to-message:not(:focus-visible) {
+  clip-path: inset(50%);
+  pointer-events: none;
 }
 
 /* Layout */
@@ -189,7 +277,6 @@ code {
   min-width: 0;
   overflow: hidden;
   background: var(--surface-camp);
-  border-right: var(--bw-wood) solid var(--frame-rim);
 }
 .camp-canvas {
   position: absolute;
@@ -225,6 +312,29 @@ code {
 .session-picker {
   flex: 1 0 var(--w-session-min);
   min-width: 0;
+}
+/* Two lines of a long name tell it from the others */
+.session-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* What a session is at and when it was last talked in, at the end of its line in every list */
+.session-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+  padding-left: var(--sp-2);
+  color: var(--text-muted);
+  font: var(--type-label);
+}
+.shortcut {
+  margin-left: auto;
+  color: var(--text-muted);
+  font: var(--type-label);
 }
 
 /* Tabs and their frame: the one 3px frame in the panel */
@@ -292,31 +402,60 @@ code {
 }
 .connection-head h3 {
   margin: 0;
-  font-size: var(--fs-md);
+  font: var(--type-ui);
 }
-.connection-actions {
-  display: flex;
-  gap: var(--sp-2);
-  margin-left: auto;
-}
-.connection-how {
+.connections-intro {
+  flex: none;
   margin: 0;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
+  --bold: none;
+  font-family: var(--font-text);
+  line-height: var(--lh-text);
 }
-.connection-key {
+.connection-how,
+.connection-status {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-text);
+}
+.connection-status {
+  min-height: 1lh;
+  color: var(--text-muted);
+}
+.connection-status.bad {
+  color: var(--status-bad);
+}
+/* The one thing to do next, on a line that keeps its height whatever it holds */
+.connection-act {
   display: flex;
   align-items: flex-end;
   gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
 }
 .connection-input {
   flex: 1;
   min-width: 0;
 }
+/* What is needed less often */
+.connection-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  font: var(--type-label);
+}
+.connection-place[data-open] {
+  flex: 1 0 100%;
+}
 
 /* Chat: me on the right, 통역 on the left, bubbles only */
 .chat {
   gap: 0;
+  /* What it holds folds up when it is short, whatever made it so */
+  container: chat / size;
 }
 .conversation {
   position: relative;
@@ -324,24 +463,70 @@ code {
   display: flex;
   min-height: 0;
 }
-/* Over the conversation's corner while its newest line is out of sight */
-.to-latest {
+/* Over the conversation's corner: back to an earlier question, and down to the newest line while it is out of sight */
+.chat-jumps {
   position: absolute;
   right: var(--sp-2);
   bottom: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
 }
-/* A session with nothing in it yet: what to do, and a few asks to start from */
+/* The search floats over the conversation's top corner */
+.find {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  max-width: 100%;
+  padding: var(--sp-1);
+  background: var(--surface-frame);
+  border: var(--bw) solid var(--border-control);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-float);
+}
+.find-field {
+  flex: 1;
+  min-width: 0;
+}
+.find-count {
+  min-width: var(--w-col);
+  color: var(--text-muted);
+  font: var(--type-label);
+  text-align: center;
+}
+::highlight(found) {
+  background-color: var(--highlight);
+  color: var(--text);
+  /* Code in an answer has the same ground */
+  text-decoration: underline var(--bw) var(--emphasis);
+}
+::highlight(found-now) {
+  background-color: var(--emphasis);
+  color: var(--text-on-accent);
+}
+/* A session with nothing in it yet: what to do, and a few asks to start from; it scrolls from its top in a short window */
 .chat-start {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  overflow-y: auto;
+}
+.chat-start-body {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
   width: min(100%, var(--w-start));
   margin: auto;
+  padding: var(--sp-1) 0;
 }
 .chat-start h2 {
   margin: 0;
   color: var(--text-heading);
-  font-size: var(--fs-xl);
+  font: var(--type-display);
   text-align: center;
 }
 .chat-start p {
@@ -361,6 +546,7 @@ code {
   padding: var(--sp-1) var(--sp-1) var(--sp-3);
 }
 .message {
+  position: relative;
   display: flex;
   max-width: var(--w-bubble-max);
 }
@@ -373,8 +559,39 @@ code {
   flex-direction: column;
   align-items: flex-start;
 }
-.copy-answer {
+/* Under an answer: the copy icon, then when it came */
+.message-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
   margin-top: calc(-1 * var(--sp-1));
+}
+/* When a message came: beside its bubble, shown on the first of a run and on pointing at any other */
+.message-time {
+  color: var(--text-muted);
+  font: var(--type-label);
+  opacity: 0;
+  white-space: nowrap;
+}
+.message > .message-time {
+  position: absolute;
+  bottom: 0;
+}
+.message.user > .message-time {
+  right: calc(100% + var(--sp-2));
+}
+.message.secretary > .message-time {
+  left: calc(100% + var(--sp-2));
+}
+.message:is([data-timed], :hover, :focus-within) .message-time {
+  opacity: 1;
+}
+/* The day a stretch of the conversation is from */
+.day {
+  margin: var(--sp-1) 0;
+  color: var(--text-muted);
+  font: var(--type-label);
+  text-align: center;
 }
 .bubble {
   padding: var(--sp-2) var(--sp-3);
@@ -419,6 +636,7 @@ code {
   color: var(--text-heading);
   font-size: inherit;
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 .md > h4:not(:first-child) {
   margin-top: var(--sp-1);
@@ -454,8 +672,23 @@ code {
   border: none;
   border-top: var(--bw) dashed var(--border-subtle);
 }
+/* A table too wide for its bubble scrolls sideways, fading at an edge with more past it */
 .md-table {
   overflow-x: auto;
+  animation:
+    fade-start 1s linear both,
+    fade-end 1s linear both;
+  animation-timeline: scroll(self inline);
+  animation-range:
+    0 var(--sp-8),
+    calc(100% - var(--sp-8)) 100%;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--fade-start),
+    black calc(100% - var(--fade-end)),
+    transparent
+  );
 }
 .md table {
   border-collapse: collapse;
@@ -464,6 +697,8 @@ code {
 .md :is(th, td) {
   padding: var(--sp-1) var(--sp-2);
   border: var(--bw-thin) solid var(--border-subtle);
+  /* Words stay whole, however narrow the table's other columns make theirs */
+  overflow-wrap: normal;
   text-align: left;
   vertical-align: top;
 }
@@ -471,9 +706,18 @@ code {
   background: var(--surface-control);
   color: var(--text-heading);
 }
-.typing {
+/* What 통역 is doing while no words come: a blinking mark, then the act on one line */
+.doing {
+  margin: 0;
+  overflow: hidden;
   color: var(--text-muted);
-  letter-spacing: var(--bw-frame);
+  font: var(--type-label);
+  line-height: var(--lh-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md + .doing {
+  margin-top: var(--sp-2);
 }
 .answer-card {
   min-width: var(--w-answer);
@@ -487,6 +731,17 @@ code {
   line-height: var(--lh-text);
   white-space: pre-wrap;
 }
+/* The command, address, or file an approval is about, whole however long */
+.answer-what {
+  max-height: var(--h-code-max);
+  margin: var(--sp-1) 0;
+  padding: var(--sp-2) var(--sp-3);
+  overflow-y: auto;
+  background: var(--surface-control);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+}
 .answer-options {
   /* One option per line, so long options stay inside the card */
   display: flex;
@@ -494,11 +749,27 @@ code {
   gap: var(--sp-2);
   padding: var(--sp-3);
 }
+.answer-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.answer-words {
+  display: flex;
+  gap: var(--sp-2);
+}
+.answer-words > :first-child {
+  flex: 1;
+  min-width: 0;
+}
 .answer-result {
   margin: 0;
   padding: var(--sp-2) var(--sp-3);
   color: var(--action-primary-edge);
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 /* The words take the box's whole width and grow upward; the buttons keep one row under them */
 .composer {
@@ -538,6 +809,7 @@ code {
   margin: 0;
   padding: var(--sp-1) var(--sp-2) 0;
   color: var(--status-bad-text);
+  font-family: var(--font-text);
   font-size: var(--fs-sm);
 }
 /* Pictures waiting to go sit on their own row above the box */
@@ -612,15 +884,18 @@ code {
   margin: 0;
   background: var(--highlight);
   color: var(--text-muted);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
 }
-/* The buttons go under the title rather than cut it short */
 .task-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) 0;
+}
+/* A card that is not the open one keeps to one line, cutting its title */
+.task-card:not([data-full]) {
+  flex-wrap: nowrap;
 }
 .task-icon {
   flex: none;
@@ -646,6 +921,7 @@ code {
   min-width: 0;
   overflow: hidden;
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -656,6 +932,7 @@ code {
   border: var(--bw) solid var(--action-primary-edge);
   color: var(--status-ok-text);
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 .task-pill[data-tone='wait'] {
   background: var(--status-wait-bg);
@@ -667,7 +944,8 @@ code {
   border-color: var(--status-bad);
   color: var(--status-bad-text);
 }
-.task-pill[data-tone='work']::before {
+.task-pill[data-tone='work']::before,
+.doing::before {
   content: '';
   display: inline-block;
   width: var(--mark-sm);
@@ -678,13 +956,86 @@ code {
   animation: blink var(--t-blink) steps(2) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .task-pill[data-tone='work']::before {
+  .task-pill[data-tone='work']::before,
+  .doing::before {
     animation: none;
   }
 }
 @keyframes blink {
   50% {
     opacity: 0;
+  }
+}
+/* The open card gives its title a line of its own */
+.task-card[data-full] > .task-head {
+  flex-basis: 100%;
+}
+/* Under the title, beside the buttons: how far it is, who is at work, and what they are doing */
+.task-story {
+  display: flex;
+  flex: 1 1 var(--w-tree-agent);
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  min-width: 0;
+  font: var(--type-label);
+  line-height: var(--lh-text);
+}
+/* As tall as the line beside it, so the marks sit in its middle */
+.task-track {
+  display: flex;
+  align-items: center;
+  height: 1lh;
+}
+.task-workers {
+  flex: 1 1 var(--w-tree-agent);
+  min-width: 0;
+}
+.task-worker {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  white-space: nowrap;
+}
+.task-worker > .hired-dot {
+  flex: none;
+}
+.task-clock,
+.task-act {
+  color: var(--text-muted);
+}
+.task-act {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Why a task ended; a long reason is cut here and stands whole in the log */
+.task-why {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+/* A short conversation keeps its room: the cards go back to their one line */
+@container chat (max-height: 24em) {
+  .task-story {
+    display: none;
+  }
+  .task-card[data-full] > .task-head {
+    flex-basis: auto;
+  }
+  .chat-start-body {
+    gap: var(--sp-1);
+  }
+  .chat-start h2 {
+    font: var(--type-title);
+  }
+  .chat-start p {
+    margin: 0;
   }
 }
 .task-link {
@@ -696,7 +1047,7 @@ code {
   flex: none;
   align-items: center;
   gap: var(--sp-1);
-  font-size: var(--fs-sm);
+  font: var(--type-label);
 }
 
 /* Legend: a framed board over the camp; each row is one button that opens the member */
@@ -714,7 +1065,7 @@ code {
   display: grid;
   grid-template-columns:
     calc(var(--mark) + var(--sp-2)) minmax(var(--w-legend-role), max-content) minmax(var(--w-legend-nick), max-content)
-    auto;
+    var(--w-legend-now);
   column-gap: var(--sp-2);
 }
 .legend-list > li {
@@ -730,6 +1081,7 @@ code {
   /* A wider gap between role and nickname than between the other columns, so the two names read apart */
   padding-right: var(--sp-2);
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 .hired-dot {
   width: var(--mark);
@@ -744,8 +1096,17 @@ code {
 }
 .model-tag {
   justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: var(--surface-control);
   color: var(--text-muted);
+}
+/* At work the row says at what, in the ink of the member's own words */
+.model-tag[data-work] {
+  background: var(--highlight);
+  color: var(--text);
 }
 .legend-row[data-unhired] .model-tag {
   background: none;
@@ -757,6 +1118,8 @@ code {
   flex-direction: column;
   height: var(--h-dialog-max);
   overflow: hidden;
+  /* The list beside the diff gives way to a picker over it when the popup itself is narrow */
+  container: changes / inline-size;
 }
 
 /* The file name and where it comes from share one line */
@@ -767,15 +1130,117 @@ code {
   align-items: center;
   min-width: 0;
 }
-
+.changes-name > :first-child {
+  flex: 0 1 auto;
+}
 .changes-task {
+  flex: 0 9 auto;
+  min-width: 0;
   overflow: hidden;
-  font-size: var(--fs-sm);
+  font: var(--type-label);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.file-path {
+  display: flex;
+  min-width: 0;
+  font-size: var(--fs-md);
+}
+.file-folder,
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-path .file-folder {
+  flex: 0 1 auto;
+  color: var(--text-muted);
+}
+.file-path .file-name {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.changes-body {
+  flex: 1;
+  display: flex;
+  gap: var(--sp-3);
+  min-height: 0;
+}
+.changes-files {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: var(--w-files);
+  min-height: 0;
+}
+.changes-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.changes-pick {
+  display: none;
+  flex: 1;
+  min-width: 0;
+}
+.changes-at {
+  white-space: nowrap;
+}
+.changes-total {
+  flex: 1;
+  white-space: nowrap;
+}
+.changes-total,
+.file-size {
+  --bold: none;
+  font-family: var(--font-code);
+  font-size: var(--fs-xs);
+}
+.size-added {
+  color: var(--status-ok-text);
+}
+.size-removed {
+  color: var(--status-bad-text);
+}
+.changes-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-1);
+}
+/* A file's name and state over its folder and how much changed */
+.file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--sp-2);
+}
+.file-row .file-name {
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+}
+.file-row .file-folder {
+  --bold: none;
+  font-weight: var(--fw-normal);
+  color: var(--text-muted);
+  font-family: var(--font-code);
+  font-size: var(--fs-xs);
+}
+.file-marks {
+  display: flex;
+  gap: var(--sp-1);
+  justify-content: flex-end;
+}
+.file-size {
+  /* Its place is kept until the counts are read, so the rows do not move */
+  min-height: 1lh;
+  text-align: right;
+}
 .diff {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   background: var(--surface-sheet);
@@ -784,44 +1249,118 @@ code {
   font-family: var(--font-code);
   font-size: var(--fs-sm);
 }
+/* A long diff is laid out only near what shows */
+.diff-chunk {
+  content-visibility: auto;
+}
+/* The numbers and the sign are drawn beside the line rather than written in it, so a selection or a copy holds only the code */
 .diff-line {
-  padding: 0 var(--sp-2);
+  position: relative;
+  padding: 0 var(--sp-2) 0 calc(2 * var(--digits) + 5ch);
   overflow-wrap: anywhere;
+  tab-size: 4;
   white-space: pre-wrap;
+}
+.diff-line::before,
+.diff-line::after {
+  position: absolute;
+  top: 0;
+  text-align: right;
+  white-space: pre;
+}
+.diff-line::before {
+  left: 1ch;
+  width: var(--digits);
+  content: attr(data-before);
+}
+.diff-line::after {
+  left: calc(var(--digits) + 2ch);
+  width: calc(var(--digits) + 2ch);
+  content: attr(data-after) '  ';
 }
 .diff-line[data-kind='add'] {
   background: var(--status-ok-bg);
   color: var(--status-ok-text);
 }
+.diff-line[data-kind='add']::after {
+  content: attr(data-after) ' +';
+}
 .diff-line[data-kind='del'] {
   background: var(--status-bad-bg);
   color: var(--status-bad-text);
 }
+.diff-line[data-kind='del']::after {
+  content: ' -';
+}
+.diff-line[data-kind='same']::before,
+.diff-line[data-kind='same']::after,
 .diff-line[data-kind='hunk'] {
   color: var(--text-muted);
 }
-
+.diff-line[data-kind='hunk'] {
+  background: var(--surface-field);
+  user-select: none;
+}
 .diff-line[data-noted] {
   box-shadow: inset var(--bw-frame) 0 var(--focus-ring);
+}
+@container changes (max-width: 46em) {
+  .changes-body {
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+  .changes-files {
+    width: auto;
+  }
+  .changes-pick {
+    display: block;
+  }
+  .changes-list,
+  .changes-total,
+  .changes-task {
+    display: none;
+  }
+  /* One column of numbers: the line's own in the version, or a removed line's from before */
+  .diff-line {
+    padding-left: calc(var(--digits) + 4ch);
+  }
+  .diff-line::after {
+    left: 1ch;
+  }
+  .diff-line::before {
+    display: none;
+  }
+  .diff-line[data-kind='del']::after {
+    content: attr(data-before) ' -';
+  }
 }
 
 /* Notes waiting to go, under the diff */
 .diff-notes {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--sp-2);
   margin-top: var(--sp-2);
+}
+.diff-note-list {
+  max-height: var(--h-notes-max);
+  overflow-y: auto;
 }
 .diff-note {
   display: flex;
   gap: var(--sp-2);
   align-items: baseline;
+  font-family: var(--font-text);
   font-size: var(--fs-sm);
 }
 .diff-note-text {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.diff-note-place {
+  font: var(--type-label);
 }
 .diff-note-write {
   width: 100%;
@@ -856,7 +1395,7 @@ code {
 .perm-label {
   padding-top: var(--mark-sm);
   color: var(--text-muted);
-  font-size: var(--fs-sm);
+  font: var(--type-label);
 }
 .perm-items {
   display: flex;
@@ -884,7 +1423,7 @@ code {
   margin: 0;
   padding-left: var(--sp-4);
   color: var(--text-muted);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
 }
 .perm-changes time {
   margin-right: var(--sp-1);
@@ -917,22 +1456,49 @@ code {
   transform: rotate(180deg);
 }
 .usage {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: var(--fs-xs);
+  flex: none;
+  max-height: var(--h-usage-max);
+  overflow-y: auto;
+  font: var(--type-label);
 }
-.usage th,
-.usage td {
-  padding: var(--sp-1) var(--sp-2);
+.usage table {
+  width: 100%;
+  border-collapse: collapse;
+}
+/* The member leads the row, and the numbers line up by their last digit */
+.usage :is(th, td) {
+  padding: var(--sp-1);
+  overflow-wrap: normal;
+  text-align: right;
+  vertical-align: top;
+}
+.usage :is(th, td):first-child {
+  padding-left: var(--sp-2);
   text-align: left;
 }
-.usage th {
+.usage :is(th, td):last-child {
+  padding-right: var(--sp-2);
+}
+.usage td:not(:first-child) {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.usage thead th {
   border-bottom: var(--bw) solid var(--border-subtle);
   color: var(--text-muted);
-  font-weight: normal;
+  font-weight: var(--fw-normal);
+  text-shadow: none;
 }
-.usage td,
+.usage tfoot :is(th, td) {
+  border-top: var(--bw) solid var(--border-subtle);
+  font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
+}
+.usage-note {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2) var(--sp-2);
+  color: var(--text-muted);
+}
 .log-line time,
 .wiki-change time {
   color: var(--text-muted);
@@ -943,6 +1509,23 @@ code {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+/* What waits or failed is a row in its own color, found without reading */
+.log-row[data-state='bad'] {
+  background: color-mix(in srgb, var(--status-bad-bg) 45%, transparent);
+}
+.log-row[data-state='wait'] {
+  background: color-mix(in srgb, var(--status-wait-bg) 60%, transparent);
+}
+.log-row {
+  border-radius: var(--r-sm);
+}
+.log-list > .day {
+  margin: var(--sp-2) 0 var(--sp-1);
+}
+.log-line > .hired-dot {
+  display: inline-block;
+  margin-right: var(--sp-1);
 }
 /* Time, mark, and who lead the line, and what follows wraps back under the time to use the full width */
 .log-line {
@@ -955,7 +1538,7 @@ code {
   white-space: nowrap;
 }
 
-/* Green is done, red is failure, butter is waiting or sent back, wood is at work */
+/* Green is done, red is failure, butter is waiting or sent back, and the round wood one is at work */
 .log-mark {
   display: inline-grid;
   place-items: center;
@@ -989,12 +1572,14 @@ code {
   color: var(--status-wait-text);
 }
 .log-mark[data-state='work'] {
-  background: var(--frame);
+  background: var(--emphasis);
   border-color: var(--frame-rim);
+  border-radius: 50%;
   color: var(--text-on-wood);
 }
 .log-who {
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 .log-row[data-kind='status'] .log-text {
   color: var(--text-muted);
@@ -1007,8 +1592,9 @@ code {
 .log-detail section > h4 {
   margin: var(--sp-2) 0 var(--sp-1);
   color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-weight: normal;
+  font: var(--type-label);
+  font-weight: var(--fw-normal);
+  text-shadow: none;
 }
 .log-detail section > ul {
   margin: 0;
@@ -1036,56 +1622,156 @@ code {
 .memory {
   overflow: hidden;
 }
+.memory-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.memory :is(.memory-view, .wiki-toc, .wiki-map, .wiki-doc, .wiki-timeline)[hidden] {
+  display: none;
+}
+.wiki-find {
+  flex: 1;
+  min-width: var(--w-field);
+  max-width: var(--w-toc-max);
+}
+.wiki {
+  container: wiki / size;
+}
 .wiki-top {
   flex: 1;
-  display: grid;
-  grid-template-columns: var(--w-toc) 1fr;
+  display: flex;
   gap: var(--sp-3);
   min-height: var(--h-wiki-min);
 }
-.wiki-top[data-single] {
-  grid-template-columns: 1fr;
-}
 .wiki-toc {
+  flex: none;
+  width: var(--w-toc);
   overflow-y: auto;
   padding: var(--sp-1);
 }
+.wiki-toc > .muted {
+  padding: var(--sp-1) var(--sp-2);
+  font: var(--type-label);
+}
+/* A title, and under it when it last changed or the line a search found */
+.wiki-item {
+  display: grid;
+  min-width: 0;
+}
+.wiki-item > :is(time, .wiki-item-line) {
+  overflow: hidden;
+  color: var(--text-muted);
+  font: var(--type-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wiki-map {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
 .wiki-doc {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: var(--sp-3);
 }
 .wiki-doc h3 {
   margin: 0;
-  font-size: var(--fs-lg);
+  font: var(--type-title);
 }
 .wiki-doc-head {
   display: flex;
-  align-items: center;
-  gap: var(--sp-1);
+  align-items: flex-start;
+  gap: var(--sp-2);
 }
 .wiki-doc-head h3 {
   flex: 1;
   min-width: 0;
 }
-/* A document as one dot; a topic linked to but not written yet is dashed */
+.wiki-doc-meta {
+  margin: 0;
+  color: var(--text-muted);
+  font: var(--type-label);
+}
+/* A document opened from the graph sits under it, and beside it where the panel has the width */
+.wiki[data-graph] > .wiki-top {
+  flex-direction: column;
+}
+@container wiki (min-width: 46em) {
+  .wiki[data-graph] > .wiki-top {
+    flex-direction: row;
+  }
+}
+/* A document as its title; a topic linked to but not written yet is dashed. Zoomed out the title keeps its size, and one
+   without the room for it is a bare dot */
+.wiki-graph .react-flow__node {
+  display: grid;
+  place-items: center;
+}
 .wiki-dot {
+  box-sizing: border-box;
+  flex: none;
+  position: relative;
+  width: max-content;
   max-width: var(--w-node);
+  scale: var(--unzoom);
+  pointer-events: all;
   padding: var(--sp-1) var(--sp-3);
   background: var(--surface-field);
   border: var(--bw) solid var(--border-control);
   border-radius: var(--r-lg);
   color: var(--text);
-  font-size: var(--fs-sm);
+  font: var(--type-label);
+  line-height: var(--lh-tight);
   text-align: center;
   cursor: pointer;
+}
+.wiki-dot > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.wiki-dot[data-bare] {
+  width: var(--mark-lg);
+  height: var(--mark-lg);
+  padding: 0;
+  background: var(--surface-control);
+}
+/* A dot is small to point at, so a ring round it answers too */
+.wiki-dot[data-bare]::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--sp-2));
 }
 .wiki-dot[data-missing] {
   border-style: dashed;
   color: var(--text-muted);
+}
+.wiki-dot[data-light='lit'] {
+  background: var(--highlight);
+  border-color: var(--emphasis);
+  color: var(--text);
+}
+.wiki-dot[data-light='near'] {
+  border-color: var(--emphasis);
+}
+.wiki-dot[data-light='dim'] {
+  opacity: 0.35;
+}
+.wiki-graph .wiki-line-lit {
+  --xy-edge-stroke: var(--emphasis);
+}
+.wiki-graph .wiki-line-dim {
+  opacity: 0.35;
 }
 /* Lines meet at the dot's middle, and there is nothing to drag from */
 .wiki-dot .wiki-dot-end {
@@ -1098,7 +1784,7 @@ code {
   flex-wrap: wrap;
   gap: var(--sp-2);
   margin: 0;
-  font-size: var(--fs-sm);
+  font: var(--type-label);
 }
 .wiki-body {
   margin: 0;
@@ -1115,13 +1801,19 @@ code {
   align-content: start;
   column-gap: var(--sp-2);
 }
+/* A short panel keeps its room for the document */
+@container wiki (max-height: 28em) {
+  .wiki-timeline {
+    max-height: var(--timeline-share-short);
+  }
+}
 .wiki-change {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: start;
   padding: var(--sp-1) var(--sp-2);
-  font-size: var(--fs-sm);
+  font: var(--type-label);
 }
 .wiki-kind {
   background: var(--highlight);
@@ -1136,29 +1828,67 @@ code {
   background: var(--status-bad-bg);
   color: var(--status-bad-text);
 }
+/* Each member's notes under one heading */
 .notes {
   flex: 1;
   overflow-y: auto;
 }
 .note {
-  padding: var(--sp-2) 0;
-  font-size: var(--fs-md);
+  padding: var(--sp-3) 0;
 }
 .note:first-child {
+  padding-top: 0;
   border-top: none;
+}
+.note-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  font: var(--type-ui);
+}
+.note-head > h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: var(--fw-bold);
+}
+.note-head > :last-child {
+  margin-left: auto;
+}
+.note-body {
+  font-size: var(--fs-md);
+  line-height: var(--lh-text);
+}
+/* Not the hollow dot of a list inside a list */
+.note-body > ul {
+  list-style: disc;
 }
 
 /* Workflow tab */
 .workflow-view {
   gap: var(--sp-2);
   background: var(--surface-field);
+  container: workflow / size;
+}
+.workflow-pick {
+  display: none;
+  flex: 1;
+  min-width: 0;
 }
 .workflow-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-3);
   margin: 0;
-  color: var(--status-ok-edge);
+  color: var(--text-muted);
+  font-family: var(--font-text);
   font-size: var(--fs-sm);
 }
-/* The step's settings sit under the flow, since the panel is too narrow to share across */
+.workflow-note.ok {
+  color: var(--status-ok-edge);
+}
+/* The step's settings sit under the flow, and beside it once the panel is wide enough to share across */
 .workflow-body {
   flex: 1;
   display: flex;
@@ -1170,6 +1900,9 @@ code {
 }
 .workflow-canvas {
   flex: 1;
+  min-width: 0;
+  /* Room for one step at the least zoom, so the one being edited can always be seen */
+  min-height: calc(var(--h-node) + var(--sp-4));
 }
 .wiki-graph {
   flex: 1;
@@ -1197,7 +1930,11 @@ code {
   border: var(--bw) solid var(--border-control);
   border-radius: var(--r);
   color: var(--text);
-  font-size: var(--fs-sm);
+  font: var(--type-label);
+}
+/* A step that cannot run yet */
+.workflow-node[data-lacks] {
+  border-style: dashed;
 }
 .react-flow__node.selected .workflow-node {
   background: var(--highlight);
@@ -1224,11 +1961,11 @@ code {
 }
 .workflow-role {
   color: var(--text-muted);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
 }
 .workflow-side {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
   gap: var(--sp-3);
   max-height: var(--h-workflow-side);
@@ -1236,22 +1973,77 @@ code {
   padding: var(--sp-3);
   background: var(--surface-frame);
   border-top: var(--bw) solid var(--border-subtle);
-  font-size: var(--fs-sm);
+  font: var(--type-label);
 }
 /* Name and owner share the first row; what follows takes the full width */
 .workflow-side > :nth-child(n + 3) {
   grid-column: 1 / -1;
 }
+.side-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.side-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.side-hint {
+  color: var(--text-muted);
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+}
+.side-loops {
+  width: var(--w-field-sm);
+}
 .step-remove {
   justify-self: end;
 }
+/* Grows with the instructions; the settings themselves scroll past their share */
 .side-text {
   min-height: var(--h-side-textarea);
+  field-sizing: content;
+}
+@container workflow (max-width: 30em) {
+  .workflow-kinds {
+    display: none;
+  }
+  .workflow-pick {
+    display: block;
+  }
+}
+@container workflow (min-width: 42em) {
+  .workflow-body {
+    flex-direction: row;
+  }
+  .workflow-side {
+    grid-template-columns: minmax(0, 1fr);
+    flex: none;
+    width: var(--w-workflow-side);
+    max-height: none;
+    border-top: none;
+    border-left: var(--bw) solid var(--border-subtle);
+  }
+}
+/* In a short panel the settings take the room, and the canvas keeps a strip round the step, too small for buttons over it */
+@container workflow (max-height: 36em) and (max-width: 42em) {
+  .workflow-side {
+    max-height: calc(100% - var(--h-node) - var(--sp-4));
+  }
+  .workflow-body:has(.workflow-side) .react-flow__controls {
+    display: none;
+  }
 }
 
 /* Explorer: one card per project, its sessions as rows inside */
+/* Its head stays while the projects scroll under it */
 .tree-dialog {
-  width: var(--w-tree);
+  display: flex;
+  flex-direction: column;
+  width: min(var(--w-tree), var(--w-dialog-max));
+  overflow: hidden;
 }
 .tree-project-head,
 .tree-session-head {
@@ -1264,8 +2056,11 @@ code {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+  min-height: 0;
+  overflow: auto;
 }
 .tree-project {
+  flex: none;
   overflow: hidden;
   background: var(--surface-field);
   border: var(--bw) solid var(--border-subtle);
@@ -1294,15 +2089,30 @@ code {
   direction: rtl;
   text-align: left;
   color: var(--text-muted);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tree-sessions {
   border-top: var(--bw) solid var(--border-subtle);
 }
+.tree-filter {
+  flex: 1;
+  min-width: var(--w-field);
+}
 .tree-session {
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--sp-1) var(--sp-3);
+}
+/* As wide with two buttons as with three, so the times above it stand in one column */
+.tree-session-tools {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  width: calc(3 * var(--h-sm));
+}
+/* The same way a fold's chevron turns */
+.tree-unfold[aria-expanded='true'] svg {
+  transform: rotate(180deg);
 }
 .tree-session + .tree-session {
   border-top: var(--bw) dashed var(--border-subtle);
@@ -1322,7 +2132,7 @@ code {
   grid-template-columns: repeat(auto-fill, minmax(var(--w-tree-agent), 1fr));
   gap: var(--sp-1) var(--sp-3);
   margin-top: var(--sp-1);
-  font-size: var(--fs-sm);
+  font: var(--type-label);
 }
 .tree-agent {
   display: grid;
@@ -1348,6 +2158,11 @@ code {
   margin-top: var(--sp-2);
   font-size: var(--fs-sm);
 }
+.report-note {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--text-muted);
+}
 
 /* Parts gallery: every part on one scrolling sheet, opened only with CREW_GALLERY=1 */
 .gallery {
@@ -1365,7 +2180,7 @@ code {
 .gallery-section h2 {
   margin: 0 0 var(--sp-3);
   color: var(--text-heading);
-  font-size: var(--fs-lg);
+  font: var(--type-title);
 }
 .gallery-line {
   display: grid;
@@ -1380,7 +2195,7 @@ code {
 }
 .gallery-label {
   color: var(--text-muted);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
 }
 .gallery-items {
   display: flex;
@@ -1395,11 +2210,24 @@ code {
   width: var(--w-answer);
   padding: var(--sp-1) var(--sp-2);
 }
+/* Two panes with the bar between them */
+.gallery-split {
+  display: flex;
+  width: var(--w-answer);
+  height: var(--h-lg);
+  border: var(--bw) solid var(--border-subtle);
+}
+.gallery-split > :first-child {
+  flex: 0 0 var(--share);
+}
+.gallery-split > :last-child {
+  flex: 1;
+}
 .gallery-swatches {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--w-answer), 1fr));
   gap: var(--sp-2);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
 }
 .gallery-swatch {
   display: flex;
@@ -1425,7 +2253,7 @@ code {
   padding: 0 var(--sp-2);
   background: var(--surface-control);
   border: var(--bw) solid var(--border-control);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
 }
 .gallery-corner {
   height: var(--h-lg);
@@ -1437,13 +2265,12 @@ code {
     flex-direction: column;
   }
   .camp {
-    flex: 0 0 var(--camp-share-stacked);
-    border-right: none;
-    border-bottom: var(--bw-wood) solid var(--frame-rim);
+    flex: 0 1 var(--camp-share-stacked);
+    min-height: 0;
   }
   .panel {
     min-width: 0;
-    min-height: 0;
+    min-height: var(--h-panel-min);
     border-left: none;
     border-top: var(--bw-frame) solid var(--frame);
   }
@@ -1453,7 +2280,30 @@ code {
   }
 }
 
-/* Nothing open yet: the line and its button sit together in the middle of the panel */
+/* Nothing open yet: the words and the button sit together in the middle of the panel */
+/* What crew is and needs, in a column narrow enough to read at a glance */
+.no-project,
+.opening {
+  max-width: var(--w-start);
+  padding: var(--sp-4);
+  text-align: center;
+}
+.no-project h2 {
+  margin: 0;
+  color: var(--text-heading);
+  font: var(--type-title);
+  font-weight: var(--fw-bold);
+  text-wrap: balance;
+}
+.no-project p {
+  margin: 0;
+  --bold: none;
+  font-family: var(--font-text);
+  line-height: var(--lh-text);
+}
+.opening {
+  margin: auto;
+}
 .no-project {
   display: flex;
   flex-direction: column;

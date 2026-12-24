@@ -28,17 +28,17 @@
 .ui-button--sm {
   height: var(--h-sm);
   padding: 0 var(--sp-2);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
 }
 .ui-button--md {
   height: var(--h-md);
   padding: 0 var(--sp-3);
-  font-size: var(--fs-md);
+  font: var(--type-ui);
 }
 .ui-button--lg {
   height: var(--h-lg);
   padding: 0 var(--sp-3);
-  font-size: var(--fs-md);
+  font: var(--type-ui);
 }
 .ui-button--icon {
   aspect-ratio: 1;
@@ -54,6 +54,7 @@
   height: auto;
   min-height: var(--h-md);
   padding-block: var(--sp-1);
+  --bold: none;
   font-family: var(--font-text);
   font-size: var(--fs-sm);
   text-align: center;
@@ -73,6 +74,7 @@
   border-radius: var(--r);
   color: var(--text);
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 .ui-button--secondary:hover:not(:disabled) {
   background: var(--highlight);
@@ -144,6 +146,7 @@
 }
 .ui-button--row[aria-current='true'] {
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 
 /* Link: words that open something, always underlined; muted and danger ones only when pointed at */
@@ -170,13 +173,13 @@
 
 /* Rows and links have no frame to size, so their size is only the type size */
 .ui-button--text-sm {
-  font-size: var(--fs-sm);
+  font: var(--type-label);
 }
 .ui-button--text-md {
-  font-size: var(--fs-md);
+  font: var(--type-ui);
 }
 .ui-button--text-lg {
-  font-size: var(--fs-lg);
+  font: var(--type-title);
 }
 
 /* Unsaved changes: a dot after the label */

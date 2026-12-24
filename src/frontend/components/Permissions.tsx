@@ -62,8 +62,10 @@ export function Permissions({ memberId }: { memberId: number }) {
 
   return (
     <section className="permissions" aria-label={t('perm.label')}>
-      <span className="perm-label">{t('perm.tools')}</span>
-      <div className="perm-items">
+      <span className="perm-label" aria-hidden="true">
+        {t('perm.tools')}
+      </span>
+      <div className="perm-items" role="group" aria-label={t('perm.tools')}>
         {Object.entries(TOOL_LABELS).map(([kind, label]) => (
           <ToggleChip
             key={kind}
@@ -74,17 +76,21 @@ export function Permissions({ memberId }: { memberId: number }) {
           </ToggleChip>
         ))}
       </div>
-      <span className="perm-label">{t('perm.writes')}</span>
-      <div className="perm-items">
+      <span className="perm-label" aria-hidden="true">
+        {t('perm.writes')}
+      </span>
+      <div className="perm-items" role="group" aria-label={t('perm.writes')}>
         <Choice
-          label={t('perm.scope')}
+          label={t('perm.writes')}
           value={settings.write}
           options={WRITE.map((o) => ({ ...o, label: t(o.label) }))}
           onChange={(v) => save({ write: v as Config['write'] })}
         />
       </div>
-      <span className="perm-label">{t('perm.skills')}</span>
-      <div className="perm-items">
+      <span className="perm-label" aria-hidden="true">
+        {t('perm.skills')}
+      </span>
+      <div className="perm-items" role="group" aria-label={t('perm.skills')}>
         {skills.map(([name, item]) => (
           <ToggleChip
             key={name}
@@ -92,20 +98,22 @@ export function Permissions({ memberId }: { memberId: number }) {
             checked={settings.skills.includes(name)}
             onChange={() => save({ skills: toggle(settings.skills, name) })}
           >
-            <KitIcon icon={item.icon} label={item.label} />
+            <KitIcon icon={item.icon} />
             {item.label}
           </ToggleChip>
         ))}
         <ChipButton onClick={() => setAllSkills(!allSkills)}>{allSkills ? t('perm.less') : t('perm.more')}</ChipButton>
       </div>
-      <span className="perm-label">{t('perm.mcp')}</span>
-      <div className="perm-items">
+      <span className="perm-label" aria-hidden="true">
+        {t('perm.mcp')}
+      </span>
+      <div className="perm-items" role="group" aria-label={t('perm.mcp')}>
         {kit.mcp.map((server) => {
           const about = item(server, 'puzzle');
           const held = settings.mcp.find((m) => m.server === server);
           return (
             <Chip key={server} title={about.use}>
-              <KitIcon icon={about.icon} label={about.label} />
+              <KitIcon icon={about.icon} />
               {about.label}
               <Choice
                 label={t('perm.access', { label: about.label })}

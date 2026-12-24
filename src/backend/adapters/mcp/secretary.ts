@@ -6,6 +6,7 @@ import type { Chat } from '../../app/chat';
 import type { Task } from '../../domain/records';
 import { wikiTools } from './wiki';
 import { CANCEL } from '../../domain/answers';
+import { failure, failureText } from '../../domain/failure';
 
 // The app's own tools for the interpreter in one session; a call is how it opens real work for the crew
 export function secretaryTools(sdk: Sdk, chat: Chat, sessionId: number) {
@@ -54,7 +55,7 @@ ${a.original}`,
       ),
       sdk.tool(
         'ask_user',
-        'Ask the user to pick when their request can be read more than one way and the crew would otherwise guess. A card under your message shows the choices; your answer waits for their pick, which comes back as the result.',
+        'Ask the user to pick when their request can be read more than one way and the crew would otherwise guess. A card under your message shows the choices; your answer waits for their pick, or for what they write in the chat instead, which comes back as the result.',
         {
           question: z.string().min(1).describe("The question in one sentence, in the user's language"),
           options: z
@@ -65,7 +66,10 @@ ${a.original}`,
         },
         async (a) => {
           const answer = await chat.questions.choose(sessionId, { code: 'card.ask', question: a.question }, a.options);
-          return text(answer === CANCEL ? 'The user did not pick; ask in words instead.' : `The user chose: ${answer}`);
+          if (answer === CANCEL)
+            return text('The user did not pick. If their own words follow, go by those; otherwise ask in words.');
+          const how = a.options.includes(answer) ? 'The user chose' : 'The user answered in their own words';
+          return text(`${how}: ${answer}`);
         },
       ),
       sdk.tool(
@@ -81,16 +85,16 @@ ${a.original}`,
           const role = chat.crew.defOf(member).role;
           const out = await chat.runs.ask(member, sessionId, a.question);
           if (!out) return text(`${role} has not worked in this session yet, so there is no conversation to ask.`);
-          return text(out.status === 'done' ? out.text : `${role} could not answer: ${out.error ?? out.status}`);
+          return text(out.status === 'done' ? out.text : `${role} could not answer: ${failureText(failure(out))}`);
         },
       ),
       sdk.tool(
         'read_workflow',
-        "Read a task kind's current rules for this project, with the version to base a change on.",
+        "Read a task kind's current rules for this project, with the version to base a change on. shipped is there when they were changed from the rules the app came with; save those to go back.",
         { kind: z.enum(kinds) },
         async (a) => {
-          const w = chat.workflows.current(projectId(), a.kind);
-          return text(JSON.stringify({ version: w.version, rules: w.rules }));
+          const { version, rules, shipped } = chat.workflows.read(projectId(), a.kind);
+          return text(JSON.stringify({ version, rules, ...(shipped && { shipped }) }));
         },
       ),
       sdk.tool(
@@ -151,6 +155,8 @@ ${a.original}`,
         },
         async (a) => {
           const task = await pickTask(chat, sessionId, a.task_id, a.change);
+          if (task === CANCEL)
+            return text('The user did not pick a task on the card; if their own words follow, go by those.');
           if (!task) return text(a.task_id ? `This session has no task #${a.task_id}.` : 'There is no task to reopen.');
           const ok = chat.tasks.reopen(task.id, a.change);
           return text(
@@ -170,5 +176,5 @@ async function pickTask(chat: Chat, sessionId: number, id: number | undefined, c
   const label = (t: Task) => `#${t.id} ${t.title}`;
   // Held until the user answers: reopening the wrong task would redo finished work
   const choice = await chat.questions.choose(sessionId, { code: 'card.redo', change }, done.map(label));
-  return done.find((t) => label(t) === choice) ?? null;
+  return choice === CANCEL ? CANCEL : (done.find((t) => label(t) === choice) ?? null);
 }

@@ -7,7 +7,8 @@ import { z } from 'zod';
 import type { Image } from '../../../shared';
 import type { AgentInput, AgentRun, LocalAgent, ToolGate } from '../../app/ports';
 import { skipped, type RunOutput } from '../../domain/records';
-import { type Ask, type Event, type OpenCodeApi, openCodeShape, toolPrefix } from './api';
+import { Words } from '../words';
+import { type Ask, type Event, type OpenCodeApi, OpenCodeFailure, openCodeShape, toolPrefix } from './api';
 import { loadUserKit } from '../files/crew';
 import { openCodeCatalog, removeSessions } from './check';
 import {
@@ -18,7 +19,7 @@ import {
   prepareOpenCode,
   startOpenCode,
 } from './host';
-import { RESULT_TOOLS, serveMcp } from './mcp';
+import { RESULT_TOOLS, serveMcp, SHELL_TOOLS } from './mcp';
 
 export class OpenCodeAgent implements LocalAgent {
   constructor(
@@ -119,6 +120,33 @@ const ASKING = [
   'invalid',
 ];
 
+// OpenCode's tools by the names the window knows what a member is doing by
+const SEEN: Record<string, string> = {
+  read: 'Read',
+  glob: 'Glob',
+  grep: 'Grep',
+  list: 'LS',
+  write: 'Write',
+  edit: 'Edit',
+  apply_patch: 'Edit',
+  bash: 'Bash',
+  webfetch: 'WebFetch',
+  websearch: 'WebSearch',
+  todowrite: 'TodoWrite',
+};
+export function seenCall(
+  tool: string,
+  args: Record<string, unknown>,
+  servers: string[],
+): [string, Record<string, unknown>] {
+  // OpenCode 2's shell is crew's own server, whose one tool runs a command
+  if (tool.startsWith(toolPrefix(SHELL_TOOLS))) return ['Bash', args];
+  const server = serverOf(tool, servers);
+  if (server) return [`mcp__${server}__${tool.slice(toolPrefix(server).length)}`, args];
+  const file = args.filePath ?? args.file_path ?? args.path;
+  return [SEEN[tool] ?? tool, named(file) ? { ...args, file_path: file } : args];
+}
+
 // A shell run from another folder writes where its command's paths, read against the project, do not say
 function shell(command: unknown, workdir: unknown, cwd: string): [string, Record<string, unknown>][] | null {
   if (!named(command)) return null;
@@ -167,6 +195,8 @@ function systemOf(input: AgentInput) {
   return `${input.system}\n\nProject folder: ${input.cwd}${result}`;
 }
 
+const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim();
+
 class OpenCodeRun implements AgentRun {
   readonly model: string;
   sessionRef: string | null;
@@ -184,6 +214,7 @@ class OpenCodeRun implements AgentRun {
   private held: string[] = [];
   private guarded: string[] = [];
   private readonly answered = new Set<string>();
+  private readonly words: Words;
 
   constructor(
     private state: string,
@@ -191,6 +222,7 @@ class OpenCodeRun implements AgentRun {
     private input: AgentInput,
   ) {
     this.model = input.model;
+    this.words = new Words(input.onText);
     this.sessionRef = input.fork ? null : (input.resume ?? null);
   }
 
@@ -212,7 +244,9 @@ class OpenCodeRun implements AgentRun {
       }
     } catch (error) {
       out.status = signal.aborted ? 'stopped' : 'failed';
-      out.error = signal.aborted ? undefined : String(error);
+      out.error = signal.aborted ? undefined : error instanceof Error ? error.message : String(error);
+      if (!signal.aborted && error instanceof OpenCodeFailure) out.cause = error.why;
+      out.text ||= this.words.text;
     } finally {
       this.closed = true;
       // A side question's copy is never continued, so it leaves no trace in the user's OpenCode
@@ -307,15 +341,18 @@ class OpenCodeRun implements AgentRun {
     const api = this.api!;
     const session = this.sessionRef!;
     const before = await api.lastMessage(session);
+    out.text = '';
+    this.words.clear();
+    let block: string | undefined;
     const events = new AbortController();
     const signal = AbortSignal.any([events.signal, this.controller.signal]);
-    let streamed = false;
     let idle = false;
     const feed = this.follow(signal, (event) => {
       if (event.session !== session) return;
       if (event.kind === 'text') {
-        streamed = true;
-        this.input.onText?.(event.delta);
+        if (event.block !== block) this.words.settle();
+        block = event.block;
+        this.words.add(event.delta);
       } else if (event.kind === 'idle') {
         idle = true;
       } else {
@@ -325,14 +362,16 @@ class OpenCodeRun implements AgentRun {
     try {
       await api.prompt(session, this.model, next.text, next.images);
       const turn = await this.settle(session, before);
-      if (turn.error) throw new Error(`OpenCode reply failed: ${turn.error}`);
-      out.text = turn.text;
       out.usage.turns++;
       out.usage.inputTokens += turn.tokens.input;
       out.usage.outputTokens += turn.tokens.output;
+      out.text = turn.text;
+      if (turn.error) throw turn.error;
       // The feed runs behind the reply, so its last deltas are let in until the session says it is idle
       for (let n = 0; n < 20 && !idle; n++) await delay(100);
-      if (!streamed && out.text) this.input.onText?.(out.text);
+      if (!this.words.text) this.words.settle(out.text);
+      // OpenCode trims what it keeps, so the same words are saved spaced as they were streamed
+      else if (squeezed(this.words.text) === squeezed(out.text)) out.text = this.words.text;
     } finally {
       events.abort();
       await feed;
@@ -346,6 +385,10 @@ class OpenCodeRun implements AgentRun {
     const api = this.api!;
     try {
       const input = await api.input(ask);
+      // An ask names what it reaches even where the call's own arguments are not told
+      this.input.onTool?.(
+        ...seenCall(ask.action, { path: ask.resources[0], pattern: ask.resources[0], ...input }, this.servers),
+      );
       const refused = await judge(
         guardCalls(ask, input, this.input.cwd, this.servers, this.guarded),
         this.input.canUseTool,
@@ -380,6 +423,7 @@ class OpenCodeRun implements AgentRun {
     const server = this.own.includes(tool) ? undefined : serverOf(tool, this.servers);
     if (server && !this.held.includes(server))
       return { refused: `Refused by the crew guard: the ${server} tools are not given to this member.` };
+    this.input.onTool?.(...seenCall(tool, { ...args }, this.servers));
     // A provider may give the same call id again in a later reply, so a call is known by what it does too
     const key = call ? `${call} ${tool} ${JSON.stringify(args ?? {})}` : undefined;
     let answer = key ? this.gated.get(key) : undefined;

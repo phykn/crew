@@ -42,9 +42,10 @@
   background: var(--surface-field);
   color: var(--text-heading);
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
 }
 .ui-tab-name {
-  font-size: var(--fs-xs);
+  font: var(--type-label);
   line-height: 1;
   white-space: nowrap;
 }
@@ -70,8 +71,9 @@
   position: absolute;
   top: var(--sp-1);
   right: var(--sp-1);
-  width: var(--mark);
-  height: var(--mark);
+  width: var(--mark-lg);
+  height: var(--mark-lg);
   background: var(--status-wait-edge);
+  border: var(--bw) solid var(--status-wait-text);
   border-radius: 50%;
 }

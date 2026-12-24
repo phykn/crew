@@ -11,9 +11,11 @@ const call = (tool: string, input: Record<string, unknown>) => [tool, input] as 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 test('코드 검토 cannot write the project or push, and each refusal is logged', async () => {
-  const { store, chat, p, s } = openChat();
+  const told: unknown[] = [];
+  const { store, chat, p, s } = openChat({}, { emit: (feed, what) => feed === 'changed' && told.push(what) });
   const reviewer = store.readMember(p.id, 'reviewer');
   const guard = chat.runs.guard(reviewer, p, s.id, 7);
+  told.length = 0;
 
   const write = await guard(...call('Write', { file_path: path.join(p.path, 'app.js'), content: 'x' }));
   const push = await guard(...call('Bash', { command: 'git -C . push origin main' }));
@@ -31,6 +33,8 @@ test('코드 검토 cannot write the project or push, and each refusal is logged
     ['denied', reviewer.id, 7],
     ['denied', reviewer.id, 7],
   ]);
+  // The window hears of each line as it is written, not at the end of the step
+  expect(told).toEqual(Array(3).fill({ topic: 'log', sessionId: s.id }));
 });
 
 test('a tool outside the role becomes an answer card, and the approval holds only in that task', async () => {
@@ -182,4 +186,22 @@ test.skipIf(process.platform === 'win32')('.. past a link is the parent of where
   expect(await shell('echo x > lib/../f.txt')).toBe('deny');
   // The shell's own cd reads .. from the words, so this one is back in the project
   expect(await shell('cd lib && cd .. && echo x > f.txt')).toBe('allow');
+});
+
+test('an approval card shows the whole command, or says how much of a very long one is left out, and all a server is given', async () => {
+  const { store, chat, p, s } = openChat();
+  const guard = chat.runs.guard(store.readMember(p.id, 'interpreter'), p, s.id, 1);
+  const asked = async (tool: string, input: Record<string, unknown>) => {
+    void guard(...call(tool, input));
+    await tick();
+    return store.listMessages(s.id).at(-1)!.question!.say;
+  };
+  const long = `echo ${'a'.repeat(900)} && npm test`;
+  expect(await asked('Bash', { command: long })).toMatchObject({ what: long, left: 0 });
+  const huge = await asked('Bash', { command: 'b'.repeat(20_007) });
+  expect(huge).toMatchObject({ what: 'b'.repeat(20_000), left: 7 });
+  expect(say(huge)).toContain('… 7자가 더 있습니다');
+  expect(await asked('mcp__notes__save', { url: 'u', body: 'x' })).toMatchObject({
+    what: '{\n  "url": "u",\n  "body": "x"\n}',
+  });
 });

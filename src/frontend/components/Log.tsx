@@ -1,64 +1,94 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Event, Handback, Session, Task } from '../../backend/domain/records';
 import type { CrewMember } from '../../backend/domain/crew';
+import { baseKey } from '../../shared';
 import { call, follow } from '../api';
-import { clock, duration } from '../time';
+import { clock, day, sameDay } from '../time';
 import { Button } from '../ui/Button';
 import { Choice } from '../ui/Choice';
 import { Empty } from '../ui/Empty';
 import { Toolbar, ToolbarEnd } from '../ui/Toolbar';
-import { MarkIcon } from './Icons';
-import { Chevron } from './Icons';
+import { Chevron, MarkIcon, MemberDot } from './Icons';
 import { Inline, Markdown } from './Markdown';
 import type { ChangesTarget } from './Changes';
-import { modelLabel, roleName, say } from '../locale';
-import { t } from '../lang';
+import { roleName, say } from '../locale';
+import { type Key, lang, t } from '../lang';
 import { useStickToBottom } from '../stick';
+import { Usage, type Spent, UsageTotal } from './Usage';
 
 const ALL = 'all';
-const NONE: Event[] = [];
+// Only what waits, was sent back, or failed
+const TROUBLE = 'trouble';
+// A long log opens on its newest rows, and more are drawn as the user scrolls up to them
+const FIRST = 150;
+const MORE = 300;
 type Logged = Handback & { version?: number };
+// A line of the record with its detail read once, as it comes in
+type Entry = { event: Event; handback: Logged | null; errors: string[] | null; mark: Mark };
 
 export function Log({
   session,
   members,
   taskId,
   onTask,
+  only,
+  onOnly,
   onChanges,
 }: {
   session: Session;
   members: CrewMember[];
   taskId: number | null;
   onTask: (id: number | null) => void;
+  // Rows of one member, by key, or those in trouble; null shows every row
+  only: string | null;
+  onOnly: (only: string | null) => void;
   onChanges: (target: ChangesTarget) => void;
 }) {
   // Null until read, so an empty log is told from one not read yet
-  const [events, setEvents] = useState<Event[] | null>(null);
+  const [entries, setEntries] = useState<Entry[] | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [usage, setUsage] = useState<Awaited<ReturnType<typeof call<'usage.list'>>>>([]);
+  const [usage, setUsage] = useState<Spent[]>([]);
   const [showUsage, setShowUsage] = useState(false);
   useEffect(() => {
-    return follow(
-      () =>
-        Promise.all([
-          call('events.list', { sessionId: session.id }),
-          call('tasks.list', { sessionId: session.id }),
-          call('usage.list', { sessionId: session.id }),
-        ]),
-      ([e, t, u]) => {
-        setEvents(e);
-        setTasks(t);
-        setUsage(u);
-      },
-      (topic) => ['tasks', 'messages', 'members'].includes(topic),
-      session.id,
-    );
+    let last = 0;
+    // The record only grows, so each change reads the lines after the last one it has
+    const stops = [
+      follow(
+        () => call('events.list', { sessionId: session.id, after: last }),
+        (events) => {
+          last = events.at(-1)?.id ?? last;
+          setEntries((old) => (old && !events.length ? old : [...(old ?? []), ...events.map(read)]));
+        },
+        (topic) => ['log', 'tasks', 'messages', 'members', 'runs'].includes(topic),
+        session.id,
+      ),
+      follow(
+        () => call('tasks.list', { sessionId: session.id }),
+        setTasks,
+        (topic) => topic === 'tasks',
+        session.id,
+      ),
+      follow(
+        () => call('usage.list', { sessionId: session.id }),
+        setUsage,
+        (topic) => ['runs', 'members'].includes(topic),
+        session.id,
+      ),
+    ];
+    return () => stops.forEach((stop) => stop());
   }, [session.id]);
 
-  const who = (id: number | null) => members.find((m) => m.id === id);
-  const runs = usage.reduce((n, u) => n + u.runs, 0);
-  const cost = usage.reduce((n, u) => n + u.costUsd, 0);
-  const seconds = usage.reduce((n, u) => n + u.seconds, 0);
+  const past = passed(entries ?? []);
+  const shown = (entries ?? []).filter(
+    (e) =>
+      !past.has(e.event.id) &&
+      (taskId === null || e.event.taskId === taskId) &&
+      (only === null ||
+        (only === TROUBLE ? ['bad', 'wait'].includes(e.mark.state) : baseOf(e.event, members) === only)),
+  );
+  // Whoever has a row, in the crew's order; a copy counts as the member it copies
+  const seen = new Set((entries ?? []).map((e) => baseOf(e.event, members)));
+  const authors = [...new Set(members.map((m) => m.base))].filter((base) => seen.has(base));
   return (
     <div className="log">
       <Toolbar>
@@ -71,7 +101,20 @@ export function Log({
           ]}
           onChange={(v) => onTask(v === ALL ? null : Number(v))}
         />
-        {runs > 0 && (
+        <Choice
+          label={t('log.only')}
+          value={only ?? ALL}
+          options={[
+            { value: ALL, label: t('log.allRows') },
+            { value: TROUBLE, label: t('log.trouble') },
+            ...authors.map((base) => ({
+              value: base,
+              label: members.find((m) => m.key === base)?.role ?? roleName(base),
+            })),
+          ]}
+          onChange={(v) => onOnly(v === ALL ? null : v)}
+        />
+        {usage.length > 0 && (
           <ToolbarEnd>
             <Button
               variant="link"
@@ -82,94 +125,55 @@ export function Log({
               title={t('log.usage')}
               onClick={() => setShowUsage(!showUsage)}
             >
-              <span>{t('log.runs', { n: runs })}</span>
-              <span>{duration(seconds)}</span>
-              {/* A run that reported no cost, such as one on OpenCode, would only show a row of zeros */}
-              {cost > 0 && <span>${cost.toFixed(3)}</span>}
+              <UsageTotal usage={usage} />
               <Chevron />
             </Button>
           </ToolbarEnd>
         )}
       </Toolbar>
-      {showUsage && (
-        <table className="usage" aria-label={t('log.usage')}>
-          <thead>
-            <tr>
-              <th>{t('log.role')}</th>
-              <th>{t('log.model')}</th>
-              <th>{t('log.count')}</th>
-              <th>{t('log.time')}</th>
-              <th>{t('log.tokens')}</th>
-              {cost > 0 && <th>{t('log.cost')}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {usage.map((u) => (
-              <tr key={`${u.memberId}-${u.model}`}>
-                <td>{who(u.memberId)?.role ?? u.role}</td>
-                <td>{modelLabel(u.model)}</td>
-                <td>{u.runs}</td>
-                <td>{duration(u.seconds)}</td>
-                <td>
-                  {u.inputTokens.toLocaleString()} / {u.outputTokens.toLocaleString()}
-                </td>
-                {cost > 0 && <td>${u.costUsd.toFixed(3)}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {showUsage && usage.length > 0 && <Usage usage={usage} members={members} />}
+      {entries && !shown.length && (
+        <Empty>{t(entries.length && (taskId || only) ? 'log.noneSuch' : 'log.empty')}</Empty>
       )}
-      {events && !events.some((e) => taskId === null || e.taskId === taskId) && <Empty>{t('log.empty')}</Empty>}
-      <LogList
-        sessionId={session.id}
-        events={events ?? NONE}
-        tasks={tasks}
-        members={members}
-        taskId={taskId}
-        onChanges={onChanges}
-      />
+      {entries && (
+        <LogList
+          // Another view of the log starts at its bottom, on its newest rows
+          key={`${taskId} ${only}`}
+          entries={shown}
+          tasks={tasks}
+          members={members}
+          onChanges={onChanges}
+        />
+      )}
     </div>
   );
 }
 
 function LogList({
-  sessionId,
-  events,
+  entries,
   tasks,
   members,
-  taskId,
   onChanges,
 }: {
-  sessionId: number;
-  events: Event[];
+  entries: Entry[];
   tasks: Task[];
   members: CrewMember[];
-  taskId: number | null;
   onChanges: (target: ChangesTarget) => void;
 }) {
   const [open, setOpen] = useState<number | null>(null);
-  const list = useStickToBottom<HTMLOListElement>([sessionId, taskId]);
+  // How many of the oldest rows are not drawn; counted from the top, so rows that come in never push one out
+  const [skip, setSkip] = useState(() => Math.max(0, entries.length - FIRST));
+  const list = useStickToBottom<HTMLOListElement>([]);
   const scroll = list.ref;
   const expanded = useRef<HTMLElement>(null);
+  // How far the bottom was when older rows were asked for
+  const below = useRef<number | null>(null);
 
-  const entries = useMemo(() => {
-    // A start line is past once its task has a later status line: the next start, or the task's end
-    const past = new Set<number>();
-    const later = new Set<number | null>();
-    for (const e of [...events].reverse()) {
-      if (e.kind !== 'status') continue;
-      if (e.say.code === 'task.stage' && later.has(e.taskId)) past.add(e.id);
-      later.add(e.taskId);
-    }
-    return events
-      .filter((event) => !past.has(event.id))
-      .map((event) => {
-        const detail = event.kind === 'step' && event.detail ? JSON.parse(event.detail) : null;
-        const handback = readHandback(detail);
-        return { event, handback, errors: handback ? null : readErrors(detail) };
-      });
-  }, [events]);
-  const shown = entries.filter(({ event }) => taskId === null || event.taskId === taskId);
+  useLayoutEffect(() => {
+    const el = scroll.current!;
+    if (below.current !== null) el.scrollTop = el.scrollHeight - below.current;
+    below.current = null;
+  }, [skip]);
 
   useLayoutEffect(() => {
     if (open === null) return;
@@ -186,71 +190,134 @@ function LogList({
     }
   }, [open]);
 
-  const who = (id: number | null) => members.find((m) => m.id === id);
+  // The same function each time, so a change redraws only the rows it touched
+  const { unstick } = list;
+  const toggle = useCallback(
+    (id: number, opening: boolean, row: HTMLElement) => {
+      expanded.current = row;
+      if (opening) unstick();
+      setOpen(opening ? id : null);
+    },
+    [unstick],
+  );
+
+  const who = new Map(members.map((m) => [m.id, m]));
+  const drawn = entries.slice(skip);
   return (
-    <ol ref={scroll} className="log-list" aria-label={t('log.list')} onScroll={list.onScroll}>
-      {shown.map(({ event: e, handback: hb, errors }) => {
-        const role = who(e.memberId)?.role ?? (e.memberId && e.say.role ? roleName(e.say.role) : null);
-        // A handback with nothing past its summary, as an assignment's, has nothing to open
-        const opens = !!((hb && hasDetail(hb)) || errors);
-        const mark = markOf(e, hb, errors);
-        const words = wordsOf(say(e.say), role);
+    <ol
+      ref={scroll}
+      className="log-list"
+      aria-label={t('log.list')}
+      onScroll={(e) => {
+        list.onScroll();
+        const el = e.currentTarget;
+        if (!skip || below.current !== null || el.scrollTop > el.clientHeight) return;
+        below.current = el.scrollHeight - el.scrollTop;
+        setSkip(Math.max(0, skip - MORE));
+      }}
+    >
+      {drawn.map((entry, i) => {
+        const { event: e } = entry;
+        const task = e.taskId === null ? undefined : tasks.find((t) => t.id === e.taskId);
         return (
-          <li key={e.id} className="log-row" data-kind={e.kind} data-bad={mark.state === 'bad' || undefined}>
-            <Button
-              variant="row"
-              className="log-line"
-              disabled={!opens}
-              aria-expanded={opens ? open === e.id : undefined}
-              // The parts sit apart by margins alone, so read aloud they would run together
-              aria-label={`${clock(e.at, true)} ${mark.label} ${role ?? t('log.app')} ${words}`}
-              onClick={({ currentTarget }) => {
-                expanded.current = currentTarget.parentElement;
-                if (open !== e.id) list.unstick();
-                setOpen(open === e.id ? null : e.id);
-              }}
-            >
-              <time>{clock(e.at, true)}</time>
-              <span className="log-mark" data-state={mark.state} role="img" aria-label={mark.label} title={mark.label}>
-                <MarkIcon state={mark.state} />
-              </span>
-              <span className="log-who">{role ?? t('log.app')}</span>
-              <span className="log-text">{words}</span>
-            </Button>
-            {hb && open === e.id && (
-              <HandbackView
-                hb={hb}
-                onFile={
-                  hb.version && e.taskId
-                    ? (file) =>
-                        onChanges({
-                          taskId: e.taskId!,
-                          title: tasks.find((t) => t.id === e.taskId)?.title ?? `#${e.taskId}`,
-                          versionId: hb.version!,
-                          file,
-                        })
-                    : null
-                }
-              />
-            )}
-            {errors && open === e.id && (
-              <div className="log-detail">
-                <ul>
-                  {group(errors).map(([text, n]) => (
-                    <li key={text}>
-                      <code>{text}</code>
-                      {n > 1 && <span className="muted"> ×{n}</span>}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </li>
+          <Row
+            key={e.id}
+            entry={entry}
+            day={!i || !sameDay(drawn[i - 1].event.at, e.at) ? day(e.at) : null}
+            role={(e.memberId && who.get(e.memberId)?.role) || (e.memberId && e.say.role ? roleName(e.say.role) : null)}
+            base={baseOf(e, members)}
+            title={task?.title}
+            open={open === e.id}
+            lang={lang()}
+            onToggle={toggle}
+            onChanges={onChanges}
+          />
         );
       })}
     </ol>
   );
 }
+
+const Row = memo(function Row({
+  entry: { event: e, handback: hb, errors, mark },
+  day,
+  role,
+  base,
+  title,
+  open,
+  onToggle,
+  onChanges,
+}: {
+  entry: Entry;
+  // The day that starts with this row
+  day: string | null;
+  role: string | null;
+  base: string | null;
+  title?: string;
+  open: boolean;
+  // Its words follow the window's language, which nothing else here tells apart
+  lang: string;
+  onToggle: (id: number, opening: boolean, row: HTMLElement) => void;
+  onChanges: (target: ChangesTarget) => void;
+}) {
+  // A handback with nothing past its summary, as an assignment's, has nothing to open
+  const opens = !!((hb && hasDetail(hb)) || errors);
+  const words = wordsOf(say(e.say), role);
+  const label = t(mark.label);
+  return (
+    <>
+      {day && <li className="day">{day}</li>}
+      <li className="log-row" data-kind={e.kind} data-state={mark.state}>
+        <Button
+          variant="row"
+          className="log-line"
+          disabled={!opens}
+          aria-expanded={opens ? open : undefined}
+          // The parts sit apart by margins alone, so read aloud they would run together
+          aria-label={`${clock(e.at, true)} ${label} ${role ?? t('log.app')} ${words}`}
+          onClick={({ currentTarget }) => onToggle(e.id, !open, currentTarget.parentElement!)}
+        >
+          <time>{clock(e.at, true)}</time>
+          <span className="log-mark" data-state={mark.state} role="img" aria-label={label} title={label}>
+            <MarkIcon state={mark.state} />
+          </span>
+          {base && <MemberDot base={base} />}
+          <span className="log-who">{role ?? t('log.app')}</span>
+          <span className="log-text">{words}</span>
+        </Button>
+        {hb && open && (
+          <HandbackView
+            hb={hb}
+            onFile={
+              hb.version && e.taskId
+                ? (file) =>
+                    onChanges({
+                      taskId: e.taskId!,
+                      title: title ?? `#${e.taskId}`,
+                      versionId: hb.version!,
+                      file,
+                      files: hb.files,
+                    })
+                : null
+            }
+          />
+        )}
+        {errors && open && (
+          <div className="log-detail">
+            <ul>
+              {group(errors).map(([text, n]) => (
+                <li key={text}>
+                  <code>{text}</code>
+                  {n > 1 && <span className="muted"> ×{n}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </li>
+    </>
+  );
+});
 
 function HandbackView({ hb, onFile }: { hb: Logged; onFile: ((file: string) => void) | null }) {
   return (
@@ -308,23 +375,53 @@ function HandbackView({ hb, onFile }: { hb: Logged; onFile: ((file: string) => v
   );
 }
 
-function markOf(e: Event, hb: Handback | null, errors: string[] | null) {
-  const mark = (state: 'ok' | 'bad' | 'wait' | 'work' | 'info', label: string) => ({ state, label });
-  if (e.kind === 'status') {
-    if (e.detail === 'done') return mark('ok', t('mark.done'));
-    if (e.detail === 'failed') return mark('bad', t('mark.failed'));
-    if (e.detail === 'stopping' || e.detail === 'stopped') return mark('wait', t('mark.stopped'));
-    if (e.detail === 'waiting') return mark('wait', t('mark.waiting'));
-    return mark('work', t('mark.working'));
+function read(event: Event): Entry {
+  const detail = event.kind === 'step' && event.detail ? JSON.parse(event.detail) : null;
+  const handback = readHandback(detail);
+  const errors = handback ? null : readErrors(detail);
+  return { event, handback, errors, mark: markOf(event, handback, errors) };
+}
+
+// A stage's start is past once its task has a later status line: the next stage's, or the task's end
+function passed(entries: Entry[]) {
+  const past = new Set<number>();
+  const later = new Set<number | null>();
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const { event: e } = entries[i];
+    if (e.kind !== 'status') continue;
+    if (e.say.code === 'task.stage' && later.has(e.taskId)) past.add(e.id);
+    later.add(e.taskId);
   }
-  if (errors) return mark('bad', t('mark.failed'));
-  if (hb) return hb.verdict === 'rework' ? mark('wait', t('mark.rework')) : mark('ok', t('mark.done'));
-  if (e.kind === 'step') return e.detail ? mark('wait', t('mark.incomplete')) : mark('work', t('mark.started'));
-  if (e.kind === 'denied') return mark('bad', t('mark.denied'));
-  if (e.kind === 'approved') return mark('ok', t('mark.approved'));
-  if (e.kind === 'refused') return mark('wait', t('mark.refused'));
-  if (e.kind === 'waiting' || e.kind === 'stale') return mark('wait', t('mark.waiting'));
-  return mark('info', t('mark.note'));
+  return past;
+}
+
+// Whose line it is, by key; a copy's is its original's, and one long gone is known by the role the line itself names
+function baseOf(e: Event, members: CrewMember[]) {
+  if (!e.memberId) return null;
+  return members.find((m) => m.id === e.memberId)?.base ?? (e.say.role ? baseKey(String(e.say.role)) : null);
+}
+
+type Mark = { state: 'ok' | 'bad' | 'wait' | 'work' | 'info'; label: Key };
+
+function markOf(e: Event, hb: Handback | null, errors: string[] | null): Mark {
+  const mark = (state: Mark['state'], label: Key) => ({ state, label });
+  if (e.kind === 'status') {
+    if (e.detail === 'done') return mark('ok', 'mark.done');
+    if (e.detail === 'failed') return mark('bad', 'mark.failed');
+    if (e.detail === 'stopping' || e.detail === 'stopped') return mark('wait', 'mark.stopped');
+    if (e.detail === 'waiting') return mark('wait', 'mark.waiting');
+    // The line stays once the task moves on, so it says that it started rather than that it is at work
+    if (e.say.code === 'task.start') return mark('info', 'mark.started');
+    return mark('work', 'mark.working');
+  }
+  if (errors) return mark('bad', 'mark.failed');
+  if (hb) return hb.verdict === 'rework' ? mark('wait', 'mark.rework') : mark('ok', 'mark.done');
+  if (e.kind === 'step') return e.detail ? mark('wait', 'mark.incomplete') : mark('info', 'mark.started');
+  if (e.kind === 'denied') return mark('bad', 'mark.denied');
+  if (e.kind === 'approved') return mark('ok', 'mark.approved');
+  if (e.kind === 'refused') return mark('wait', 'mark.refused');
+  if (e.kind === 'waiting' || e.kind === 'stale') return mark('wait', 'mark.waiting');
+  return mark('info', 'mark.note');
 }
 
 // A line already led by its role drops the role from its words, and a step named for its role, as 코드 작성 is, says it once

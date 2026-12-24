@@ -238,6 +238,11 @@ test('record the English demo', async () => {
   // The camp alone is filmed, so the crew list that floats over its corner is taken away
   await page.addStyleTag({ content: '.legend { display: none !important; }' });
 
+  // The camp draws only as often as it needs, but the film wants every step smooth
+  type Held = { camp?: { hold: (rate: number) => void } };
+  await page.waitForFunction(() => !!(window as unknown as Held).camp);
+  await page.evaluate(() => (window as unknown as Held).camp!.hold(60));
+
   const take = await record(page);
   await watch(page, ['interpreter', 'conductor', 'coder', 'reviewer', 'tester', 'librarian']);
   take.mark('open');

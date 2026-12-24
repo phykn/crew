@@ -14,6 +14,7 @@ export function ChoiceTrigger({
   label,
   size = 'md',
   wide,
+  waiting,
   className,
   title,
   children,
@@ -21,6 +22,8 @@ export function ChoiceTrigger({
   label: string;
   size?: Size;
   wide?: boolean;
+  // Something behind this choice needs the user
+  waiting?: boolean;
   className?: string;
   // The whole value, for when the trigger is too narrow to show it
   title?: string;
@@ -28,7 +31,12 @@ export function ChoiceTrigger({
 }) {
   const classes = ['ui-choice', `ui-choice--${size}`, wide && 'ui-choice--wide', className];
   return (
-    <Select.Trigger className={classes.filter(Boolean).join(' ')} aria-label={label} title={title}>
+    <Select.Trigger
+      className={classes.filter(Boolean).join(' ')}
+      aria-label={label}
+      title={title}
+      data-waiting={waiting || undefined}
+    >
       {children}
       <Chevron />
     </Select.Trigger>

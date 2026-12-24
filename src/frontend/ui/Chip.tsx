@@ -25,7 +25,7 @@ export function ToggleChip({
 }) {
   return (
     <label className="ui-chip ui-chip--toggle" title={title}>
-      <input className="ui-sr-only" type="checkbox" checked={checked} onChange={onChange} />
+      <input className="ui-sr-only" type="checkbox" title={title} checked={checked} onChange={onChange} />
       {children}
     </label>
   );

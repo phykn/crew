@@ -11,7 +11,7 @@ test('overlapping writes go in turn and re-read what changed; others run at once
   const { store, chat, p, s, project } = openChat({}, { files: { 'a.js': 'a', 'b.js': 'b', 'old.js': 'o' } });
   fs.mkdirSync(path.join(project, 'src'));
   const coder = store.readMember(p.id, 'coder');
-  const open = () => {
+  const open = async () => {
     const t = store.createTask({
       sessionId: s.id,
       kind: 'code',
@@ -19,11 +19,11 @@ test('overlapping writes go in turn and re-read what changed; others run at once
       request: 'r',
       workflow: chat.workflows.shipped[0],
     });
-    store.writeBaseline(t.id, snapshot(project));
+    store.writeBaseline(t.id, await snapshot(project));
     const policy = chat.runs.policy(coder, p, `task-${t.id}`);
     return (tool: string, input: Record<string, unknown>) => chat.runs.reserve(p, t.id, policy, tool, input);
   };
-  const [a, b, c] = [open(), open(), open()];
+  const [a, b, c] = [await open(), await open(), await open()];
   const settled = (x: Promise<unknown>) =>
     Promise.race([x.then(() => true), new Promise((r) => setTimeout(() => r(false), 30))]);
 
@@ -33,21 +33,21 @@ test('overlapping writes go in turn and re-read what changed; others run at once
   await expect(c('Write', { file_path: path.join(project, 'b.js') })).resolves.toBeNull();
   expect(await settled(waiting)).toBe(false);
   fs.writeFileSync(path.join(project, 'a.js'), 'a2');
-  chat.runs.locksOf(p).release(1);
+  await chat.runs.locksOf(p).release(1);
   await expect(waiting).resolves.toContain('a.js changed');
   await expect(b('Edit', { file_path: path.join(project, 'a.js') })).resolves.toBeNull();
   // Its own edit is not someone else's change when a shell call then reserves the whole folder
-  chat.runs.locksOf(p).release(3);
+  await chat.runs.locksOf(p).release(3);
   fs.writeFileSync(path.join(project, 'a.js'), 'a3');
   await expect(b('Bash', { command: 'python -m unittest' })).resolves.toBeNull();
 
   // A folder and a file under it, and both ends of a move, overlap
-  chat.runs.locksOf(p).release(2);
+  await chat.runs.locksOf(p).release(2);
   await expect(a('Bash', { command: 'mkdir src/lib' })).resolves.toBeNull();
   const under = b('Write', { file_path: path.join(project, 'src', 'lib', 'x.js') });
   const moved = c('Bash', { command: 'mv src/lib/old.js old.js' });
   expect([await settled(under), await settled(moved)]).toEqual([false, false]);
-  chat.runs.locksOf(p).release(1);
+  await chat.runs.locksOf(p).release(1);
   await expect(under).resolves.toBeNull();
 });
 
@@ -60,13 +60,13 @@ test('a task stopped while its write waits keeps nothing: the wait ends unanswer
   const waiting = locks.reserve(two, [file], () => {});
   locks.cancel(two);
   await expect(waiting).resolves.toBe('cancelled');
-  locks.release(one);
+  await locks.release(one);
   expect(locks.held.has(two)).toBe(false);
   await expect(locks.reserve(three, [file], () => {})).resolves.toBe('ok');
 });
 
 test('tasks waiting on each other in a ring are told so, however many stand in it', async () => {
-  const locks = new Locks('/x', new DiskFiles());
+  const locks = new Locks('/x', new DiskFiles(), () => ({}));
   const none = () => {};
   const at = (name: string) => [path.resolve('/x', name)];
   for (const [id, name] of [
@@ -85,7 +85,7 @@ test('tasks waiting on each other in a ring are told so, however many stand in i
 });
 
 test('a ring that closes only once a path is taken is broken too', async () => {
-  const locks = new Locks('/x', new DiskFiles());
+  const locks = new Locks('/x', new DiskFiles(), () => ({}));
   const none = () => {};
   const at = (name: string) => [path.resolve('/x', name)];
   await locks.reserve(2, at('p/b'), none);
@@ -94,4 +94,32 @@ test('a ring that closes only once a path is taken is broken too', async () => {
   const first = locks.reserve(1, at('p/q'), none);
   await expect(locks.reserve(1, at('p/r'), none)).resolves.toBe('ok');
   await expect(Promise.race([first, third])).resolves.toBe('deadlock');
+});
+
+test("a task's own write is not let through while its shell call still looks over the project", async () => {
+  const { store, chat, p, s, project } = openChat({}, { files: { 'a.js': 'a', 'b.js': 'b' } });
+  const coder = store.readMember(p.id, 'coder');
+  const [workflow] = chat.workflows.shipped;
+  const t = store.createTask({ sessionId: s.id, kind: 'code', title: 't', request: 'r', workflow });
+  store.writeBaseline(t.id, await snapshot(project));
+  const call = (tool: string, input: Record<string, unknown>) =>
+    chat.runs.reserve(p, t.id, chat.runs.policy(coder, p, `task-${t.id}`), tool, input);
+  const order: string[] = [];
+  const hashes = chat.files.hashes.bind(chat.files);
+  chat.files.hashes = async (root, paths) => {
+    const whole = paths.includes(root);
+    // Looking over the whole project takes the longer
+    await new Promise((r) => setTimeout(r, whole ? 40 : 1));
+    const out = await hashes(root, paths);
+    if (whole) order.push('looked');
+    return out;
+  };
+  const shell = call('Bash', { command: 'npm test' });
+  const write = call('Write', { file_path: path.join(project, 'a.js') }).then((said) => {
+    order.push('wrote');
+    fs.writeFileSync(path.join(project, 'a.js'), 'a2');
+    return said;
+  });
+  expect(await Promise.all([shell, write])).toEqual([null, null]);
+  expect(order).toEqual(['looked', 'wrote']);
 });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Chat } from './chat';
 import type { Member, PeerLine, Task } from '../domain/records';
 import type { Step } from '../domain/workflow';
+import { failure, failureText } from '../domain/failure';
 import { baseKey } from '../../shared';
 
 const PeerAnswer = z.object({
@@ -58,6 +59,7 @@ export class Requests {
       say: { code: 'request', from: baseKey(member.key), to: baseKey(peer.key), text: a.message },
       detail: JSON.stringify({ requestId: id, to: peer.id }),
     });
+    chat.emit('changed', { topic: 'log', sessionId: task.sessionId });
     const prompt = [
       `[Request #${id} in task #${task.id} "${task.title}"] ${from} asks you during the step ${step.label}.`,
       req.expected ? `They need: ${req.expected}` : '',
@@ -73,7 +75,7 @@ export class Requests {
     const parsed = PeerAnswer.safeParse(out.structured);
     const line: PeerLine = parsed.success
       ? { from: to, text: parsed.data.ask_back ? `?${parsed.data.ask_back}` : parsed.data.answer }
-      : { from: to, text: `!${out.error ?? 'no answer'}` };
+      : { from: to, text: `!${out.status === 'done' ? 'no answer' : failureText(failure(out))}` };
     store.writeThread(id, [...thread, line]);
     store.addEvent({
       sessionId: task.sessionId,
@@ -83,6 +85,7 @@ export class Requests {
       say: { code: 'request', from: baseKey(peer.key), to: baseKey(member.key), text: line.text },
       detail: JSON.stringify({ requestId: id, to: member.id, answer: true }),
     });
+    chat.emit('changed', { topic: 'log', sessionId: task.sessionId });
     return reply(id, line);
   }
 }

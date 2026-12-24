@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Project } from '../../backend/domain/records';
-import { call } from '../api';
+import type { ListedSession, Project } from '../../backend/domain/records';
+import { call, follow } from '../api';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Confirm } from '../ui/Confirm';
 import { Dialog, DialogClose, DialogHead, DialogTitle } from '../ui/Dialog';
 import { Empty } from '../ui/Empty';
-import { FolderIcon, TrashIcon } from './Icons';
-import { sessionLabel } from './ProjectBar';
+import { Input } from '../ui/Field';
+import { Chevron, FolderIcon, PencilIcon, TrashIcon } from './Icons';
+import { SessionState, inOrder, sessionLabel } from './SessionState';
 import { t } from '../lang';
 
 type Tree = Awaited<ReturnType<typeof call<'tree.list'>>>;
+type Agents = Tree[number]['sessions'][number]['agents'];
 type Target = { kind: 'session'; id: number; name: string } | { kind: 'project'; id: number; name: string };
 type Impact = { sessions: number; tasks: number; events: number; messages: number };
 
@@ -33,10 +35,32 @@ export function ProjectTree({
   const [target, setTarget] = useState<Target | null>(null);
   const [impact, setImpact] = useState<Impact | null>(null);
 
-  const load = async () => setTree(await call('tree.list'));
+  const [filter, setFilter] = useState('');
+  // The session whose name is being changed
+  const [naming, setNaming] = useState<number | null>(null);
+
   useEffect(() => {
-    if (open) load();
+    if (!open) return;
+    setFilter('');
+    setNaming(null);
+    let order: number[] | null = null;
+    return follow(
+      () => call('tree.list'),
+      (next) => {
+        const opened = (order ??= next.flatMap((p) => p.sessions.map((s) => s.session.id)));
+        setTree(next.map((p) => ({ ...p, sessions: inOrder(p.sessions, (s) => s.session.id, opened) })));
+      },
+      (topic) => ['projects', 'sessions', 'messages', 'tasks'].includes(topic),
+    );
   }, [open]);
+
+  const words = filter.trim().toLowerCase();
+  // A project whose own name fits keeps all its sessions
+  const found = tree?.flatMap((p) => {
+    if (!words || p.project.name.toLowerCase().includes(words)) return [p];
+    const sessions = p.sessions.filter((s) => sessionLabel(s.session).toLowerCase().includes(words));
+    return sessions.length ? [{ ...p, sessions }] : [];
+  });
 
   // The counts asked for last; a reply for an earlier target, or counts kept from one, never show under another
   const asked = useRef<Target | null>(null);
@@ -56,19 +80,28 @@ export function ProjectTree({
     if (target.kind === 'session') await call('sessions.delete', { sessionId: target.id });
     else await call('projects.remove', { projectId: target.id });
     setTarget(null);
-    await load();
     onDeleted();
   }
 
   return (
-    <Dialog open={open} onClose={onClose} className="tree-dialog">
+    // Escape while a name is being changed leaves only that
+    <Dialog open={open} onClose={() => (naming === null ? onClose() : setNaming(null))} className="tree-dialog">
       <DialogHead>
         <DialogTitle>{t('tree.title')}</DialogTitle>
+        <Input
+          type="search"
+          size="md"
+          className="tree-filter"
+          aria-label={t('tree.filter')}
+          placeholder={t('tree.filter')}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
         <DialogClose />
       </DialogHead>
-      {tree?.length === 0 && <Empty>{t('tree.empty')}</Empty>}
+      {found?.length === 0 && <Empty>{t(tree!.length ? 'tree.none' : 'tree.empty')}</Empty>}
       <ul className="tree" aria-label={t('tree.list')}>
-        {tree?.map(({ project, sessions }) => (
+        {found?.map(({ project, sessions }) => (
           <li key={project.id} className="tree-project" data-missing={project.missing || undefined}>
             <div className="tree-project-head">
               <FolderIcon />
@@ -94,42 +127,17 @@ export function ProjectTree({
             {sessions.length > 0 && (
               <ul className="tree-sessions">
                 {sessions.map(({ session, agents }) => (
-                  <li key={session.id} className="tree-session">
-                    <div className="tree-session-head">
-                      <Button
-                        variant="row"
-                        size="md"
-                        className="tree-session-open"
-                        disabled={project.missing}
-                        aria-current={session.id === current || undefined}
-                        title={sessionLabel(session)}
-                        onClick={() => onOpen(project, session.id)}
-                      >
-                        <span className="tree-session-name">{sessionLabel(session)}</span>
-                      </Button>
-                      <Button
-                        variant="quiet"
-                        tone="danger"
-                        iconOnly
-                        onClick={() => ask({ kind: 'session', id: session.id, name: sessionLabel(session) })}
-                        aria-label={t('tree.delete', { name: sessionLabel(session) })}
-                        title={t('tree.delete', { name: sessionLabel(session) })}
-                      >
-                        <TrashIcon />
-                      </Button>
-                    </div>
-                    {agents.length > 0 && (
-                      <ul className="tree-agents">
-                        {agents.map((a) => (
-                          <li key={a.id} className="tree-agent">
-                            <b>{a.role}</b>
-                            <span className="muted">{a.nickname}</span>
-                            <Badge>{t('tree.runs', { n: a.runs })}</Badge>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
+                  <SessionRow
+                    key={session.id}
+                    session={session}
+                    agents={agents}
+                    current={session.id === current}
+                    missing={project.missing}
+                    naming={naming === session.id}
+                    onNaming={(on) => setNaming(on ? session.id : null)}
+                    onOpen={() => onOpen(project, session.id)}
+                    onDelete={() => ask({ kind: 'session', id: session.id, name: sessionLabel(session) })}
+                  />
                 ))}
               </ul>
             )}
@@ -152,5 +160,140 @@ export function ProjectTree({
         />
       )}
     </Dialog>
+  );
+}
+
+// One line to a session: its name, what it is at, and what can be done with it; who worked in it is folded under
+function SessionRow({
+  session,
+  agents,
+  current,
+  missing,
+  naming,
+  onNaming,
+  onOpen,
+  onDelete,
+}: {
+  session: ListedSession;
+  agents: Agents;
+  current: boolean;
+  missing: boolean;
+  naming: boolean;
+  onNaming: (on: boolean) => void;
+  onOpen: () => void;
+  onDelete: () => void;
+}) {
+  const [unfolded, setUnfolded] = useState(false);
+  const name = sessionLabel(session);
+  const pencil = useRef<HTMLButtonElement>(null);
+  // The box the name was typed in is gone with the focus, unless the user left it for something else
+  const named = useRef(false);
+  useEffect(() => {
+    if (named.current && !naming && document.activeElement === document.body) pencil.current?.focus();
+    named.current = naming;
+  }, [naming]);
+  return (
+    <li className="tree-session">
+      <div className="tree-session-head">
+        {naming ? (
+          <Name session={session} onDone={() => onNaming(false)} />
+        ) : (
+          <Button
+            variant="row"
+            size="md"
+            className="tree-session-open"
+            disabled={missing}
+            aria-current={current || undefined}
+            aria-label={name}
+            title={name}
+            onClick={onOpen}
+          >
+            <span className="tree-session-name">{name}</span>
+            <SessionState session={session} />
+          </Button>
+        )}
+        <span className="tree-session-tools">
+          {agents.length > 0 && (
+            <Button
+              variant="quiet"
+              iconOnly
+              className="tree-unfold"
+              aria-expanded={unfolded}
+              aria-label={t('tree.members', { name })}
+              title={t('tree.members', { name })}
+              onClick={() => setUnfolded(!unfolded)}
+            >
+              <Chevron />
+            </Button>
+          )}
+          <Button
+            ref={pencil}
+            variant="quiet"
+            iconOnly
+            disabled={naming}
+            aria-label={t('tree.rename', { name })}
+            title={t('tree.rename', { name })}
+            onClick={() => onNaming(true)}
+          >
+            <PencilIcon />
+          </Button>
+          <Button
+            variant="quiet"
+            tone="danger"
+            iconOnly
+            onClick={onDelete}
+            aria-label={t('tree.delete', { name })}
+            title={t('tree.delete', { name })}
+          >
+            <TrashIcon />
+          </Button>
+        </span>
+      </div>
+      {unfolded && (
+        <ul className="tree-agents">
+          {agents.map((a) => (
+            <li key={a.id} className="tree-agent">
+              <b>{a.role}</b>
+              <span className="muted">{a.nickname}</span>
+              <Badge>{t('tree.runs', { n: a.runs })}</Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// The name in a box of its own: Enter or leaving it keeps what was typed, Escape does not
+function Name({ session, onDone }: { session: ListedSession; onDone: () => void }) {
+  const [name, setName] = useState(session.title ?? '');
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => box.current!.select(), []);
+  const done = useRef(false);
+  const keep = () => {
+    if (done.current) return;
+    done.current = true;
+    const title = name.trim();
+    if (title && title !== session.title) void call('sessions.rename', { sessionId: session.id, title });
+    onDone();
+  };
+  return (
+    <Input
+      ref={box}
+      size="md"
+      className="tree-session-open"
+      aria-label={t('tree.name')}
+      placeholder={sessionLabel(session)}
+      value={name}
+      maxLength={80}
+      onChange={(e) => setName(e.target.value)}
+      onBlur={keep}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+        // Else the same press would work the button the focus goes back to
+        e.preventDefault();
+        keep();
+      }}
+    />
   );
 }

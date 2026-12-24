@@ -94,3 +94,26 @@ test("a title never names the app's own files, a Windows device, or the same fil
   expect(chat.wiki.find(p.id, 'Plan')?.body).toBe('first\n');
   expect(chat.wiki.list(p.id).map((d) => d.title)).toEqual(['Plan']);
 });
+
+test('a document and a member’s notes are found by title and member, and never outside the project’s .crew folder', () => {
+  const { chat, store, p } = openChat();
+  const user = { name: 'user' };
+  chat.wiki.write(p.id, '배포', 'npm run make', user);
+  const coder = store.readMember(p.id, 'coder').id;
+  chat.wiki.remember(p.id, coder, '- 검사는 한곳에');
+  const root = fs.realpathSync(path.join(p.path, '.crew'));
+  expect(chat.wiki.docFile(p.id, '배포')).toBe(path.join(root, 'wiki', '배포.md'));
+  expect(chat.wiki.notesFile(p.id, coder)).toBe(path.join(root, 'memory', 'coder.md'));
+
+  const outside = path.join(path.dirname(p.path), 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'secret.md'), 'x');
+  fs.writeFileSync(path.join(outside, 'reviewer.md'), 'x');
+  fs.symlinkSync(path.join(outside, 'secret.md'), path.join(root, 'wiki', '링크.md'));
+  for (const title of ['없는 문서', '링크', '../../outside/secret', '..'])
+    expect(() => chat.wiki.docFile(p.id, title), title).toThrow();
+  // The whole folder may be a link as well
+  fs.rmSync(path.join(root, 'memory'), { recursive: true });
+  fs.symlinkSync(outside, path.join(root, 'memory'), 'junction');
+  expect(() => chat.wiki.notesFile(p.id, store.readMember(p.id, 'reviewer').id)).toThrow();
+});

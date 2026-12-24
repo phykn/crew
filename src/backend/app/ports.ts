@@ -2,9 +2,11 @@ import type { Image, Mode, Say } from '../../shared';
 import type {
   AgentSession,
   Event,
+  FileCount,
   FileDiff,
   Handback,
   ListedProject,
+  ListedSession,
   Member,
   Message,
   PeerLine,
@@ -53,7 +55,7 @@ interface ProjectRecords {
   listAgentTree(sessionId: number): { id: number; memberId: number; runs: number }[];
   nameSession(id: number, title: string): void;
   renameSession(id: number, title: string): void;
-  listSessions(projectId: number): Session[];
+  listSessions(projectId: number): ListedSession[];
 }
 
 interface MemberRecords {
@@ -82,11 +84,16 @@ export interface ConversationRecords {
   readImage(messageId: number, n: number): Image | null;
   addQuestion(q: Omit<Question, 'id' | 'answer'>): number;
   readQuestion(id: number): Question;
+  listOpenQuestions(sessionId: number): Question[];
+  listWaiting(): { id: number; sessionId: number }[];
   openQuestionIds(sessionId: number, taskId: number | null): number[];
   answerQuestion(id: number, answer: string): void;
   isGranted(sessionId: number, taskId: number | null, memberId: number, tool: string): boolean;
   addEvent(e: Omit<Event, 'id' | 'at'>): void;
-  listEvents(sessionId: number): Event[];
+  listEvents(sessionId: number, after?: number): Event[];
+  lastEventId(sessionId: number): number;
+  // How the session's last task ended, until the user says something or a task moves on
+  lastOutcome(sessionId: number): 'done' | 'failed' | null;
 }
 
 interface RunRecords {
@@ -114,12 +121,19 @@ interface TaskRecords {
   startStepRun(taskId: number, stepId: string, memberId: number, versionId?: number | null): number;
   finishStepRun(id: number, status: StepRun['status'], handback: Handback | null, error?: string | null): void;
   listStepRuns(taskId: number): StepRun[];
+  listWork(sessionId: number): Pick<StepRun, 'taskId' | 'stepId' | 'memberId' | 'status' | 'startedAt'>[];
   addUserRework(taskId: number, memberId: number, target: string, text: string): void;
   writeBaseline(taskId: number, snap: Snapshot): void;
+  // Empty for a task whose start was never kept
   readBaseline(taskId: number): Snapshot;
+  hasBaseline(taskId: number): boolean;
   addVersion(taskId: number, files: string[], snap: Snapshot): number;
   listVersions(taskId: number): Version[];
   latestVersion(taskId: number): Version | null;
+  listSessionVersions(sessionId: number): Version[];
+  listReverts(sessionId: number): Map<number, { at: string; undone: boolean }>;
+  lastSay(taskId: number): Say | null;
+  // Kept for a task's latest version only, and empty for any other
   versionSnapshot(id: number): Snapshot;
   createRequest(r: Omit<PeerRequest, 'id' | 'thread'>): number;
   readRequest(id: number): PeerRequest;
@@ -175,6 +189,8 @@ export type AgentInput = {
   // A JSON schema the run's final answer must match; the match comes back as structured
   schema?: Record<string, unknown>;
   onText?: (delta: string) => void;
+  // Each tool call as it is made, the read-only ones the guard never sees included
+  onTool?: (tool: string, input: Record<string, unknown>) => void;
   // Called once per answered turn, so a message said mid-run gets its own reply; more says another is still to be answered
   onReply?: (text: string, more: boolean) => void;
 };
@@ -211,10 +227,12 @@ export interface Secrets {
 
 // The project folder and the crew's output folders on disk
 export interface Files {
-  // Every file's content hash under a folder
-  snapshot(dir: string): Snapshot;
+  // Every file's content hash under a folder, taken without holding up anything else
+  snapshot(dir: string): Promise<Snapshot>;
+  // Drops what is remembered of a folder's files
+  forget(dir: string): void;
   // The hashes of these files and folders, keyed relative to root; a path that does not exist is left out
-  hashes(root: string, paths: string[]): Snapshot;
+  hashes(root: string, paths: string[]): Promise<Snapshot>;
   // The path as the disk resolves it, so a link or a different spelling still names the same file
   realPath(p: string): string;
   ensureDir(dir: string): string;
@@ -231,9 +249,11 @@ export interface Files {
 export interface Versions {
   // false when the folder is not in a git repository
   mark(dir: string, taskId: number, name: string): Promise<boolean>;
-  // The names kept for one task (base, version-N); none outside a repository
-  kept(dir: string, taskId: number): Promise<string[]>;
+  // The names kept for each of these tasks (base, version-N); none outside a repository
+  kept(dir: string, taskIds: number[]): Promise<Map<number, string[]>>;
   diff(dir: string, taskId: number, from: string, to: string, files: string[]): Promise<FileDiff[]>;
+  // The files' status and changed lines without what they read, for a list of them
+  count(dir: string, taskId: number, from: string, to: string, files: string[]): Promise<FileCount[]>;
   forget(dir: string, taskIds: number[]): Promise<void>;
   // Puts the files back as from holds them, leaving any that no longer read as to holds them; the index and HEAD stay
   restore(
@@ -255,8 +275,12 @@ export interface ToolServers {
   librarian(sessionId: number): Promise<ToolServer>;
 }
 
-// What the window and the system hear about: a changed record, streamed words, a screen to show, a notice, being busy
-export type Feed = (channel: 'changed' | 'stream' | 'navigate' | 'notify' | 'busy', payload: unknown) => void;
+// What the window and the system hear about: a changed record, streamed words, what a member is doing this moment, a
+// screen to show, a notice, being busy
+export type Feed = (
+  channel: 'changed' | 'stream' | 'activity' | 'navigate' | 'notify' | 'busy',
+  payload: unknown,
+) => void;
 // Where members' own files go, and the files no member may touch
 export type Paths = { output: string; protected: string[] };
 

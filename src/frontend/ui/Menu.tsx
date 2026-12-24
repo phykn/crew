@@ -2,18 +2,26 @@ import * as Select from '@radix-ui/react-select';
 import type { ReactNode } from 'react';
 import './Menu.css';
 
-// The list a pick-one control opens
-export function SelectMenu({ align, children }: { align?: 'start' | 'end'; children: ReactNode }) {
+// The list a pick-one control opens; onClosing: the focus is about to go back to the control, unless prevented
+export function SelectMenu({
+  align,
+  onClosing,
+  children,
+}: {
+  align?: 'start' | 'end';
+  onClosing?: (e: Event) => void;
+  children: ReactNode;
+}) {
   return (
     <Select.Portal>
-      <Select.Content className="ui-menu" position="popper" sideOffset={4} align={align}>
+      <Select.Content className="ui-menu" position="popper" sideOffset={4} align={align} onCloseAutoFocus={onClosing}>
         <Select.Viewport>{children}</Select.Viewport>
       </Select.Content>
     </Select.Portal>
   );
 }
 
-// action: a command at the end of the list rather than one of its values; aside sits after the label
+// action: a command rather than one of the list's values, at its end, or first, where it stays in sight; aside sits after the label
 export function SelectItem({
   value,
   hint,

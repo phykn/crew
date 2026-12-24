@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, GraphicsContext, Sprite, Texture } from 'pixi.js';
 import { FIRE, TORCHES, TORCH_TOP } from '../layout.js';
 import { iso } from '../projection.js';
 import { COLOR as C } from '../palette.js';
@@ -11,7 +11,7 @@ const hash = (k: number, round: number) => {
   return v - Math.floor(v);
 };
 // Every effect is drawn in whole scene units, so its edges step like the props' pixels
-const px = (g: Graphics, x: number, y: number, w: number, h: number, color: string, alpha = 1) =>
+const px = (g: Graphics | GraphicsContext, x: number, y: number, w: number, h: number, color: string, alpha = 1) =>
   g.rect(Math.round(x), Math.round(y), w, h).fill({ color: hex(color), alpha });
 
 // A thin pole still stands in the firelight, so it casts a long thin shadow
@@ -35,11 +35,11 @@ const CORE = [1, 2, 3, 2, 1];
 
 // Each column's height, kept between frames; the key it returns changes only when a column or the core steps
 const heights = new Int8Array(HALF * 2 + 1);
-function fireHeights(now: number) {
+function fireHeights(now: number, swell: number) {
   for (let x = -HALF; x <= HALF; x++) {
     let h = 2;
     for (const t of TONGUES) {
-      const top = t.h + 2 * Math.sin(now / t.rate + t.phase);
+      const top = t.h * swell + 2 * Math.sin(now / t.rate + t.phase);
       h = Math.max(h, top - 2 * (Math.abs(x - t.c) - 0.5));
     }
     heights[x + HALF] = Math.floor(h);
@@ -97,8 +97,8 @@ const EMBER = [
   { w: 1, h: 1, color: C.flameDark, alpha: 0.55, until: 1 },
 ];
 
-function drawSparks(g: Graphics, x0: number, y0: number, now: number) {
-  for (let k = 0; k < 8; k++) {
+function drawSparks(g: Graphics, x0: number, y0: number, now: number, count: number) {
+  for (let k = 0; k < count; k++) {
     const life = 1400 + hash(k, 0) * 800,
       clock = now + k * 911,
       round = Math.floor(clock / life),
@@ -125,21 +125,23 @@ function drawSmoke(g: Graphics, x0: number, root: number, now: number) {
   }
 }
 
-// The flames: each torch and the fire are redrawn every frame, sorted among the pieces by where they stand; a torch's
-// flame sits just in front of its baked pole
+// The flames: each torch and the fire are redrawn as they step, sorted among the pieces by where they stand; a torch's
+// flame sits just in front of its baked pole, and none burns before what it stands on is there
 export function createFlames(items: Container) {
   const torches = TORCHES.map((t: { x: number; y: number }) => {
     const p = iso(t.x, t.y),
       flame = new Graphics();
     flame.zIndex = t.x + t.y + 0.01;
+    flame.visible = false;
     items.addChild(flame);
-    return { p, flame };
+    return { t, p, flame };
   });
   const fire = new Graphics(),
     sparks = new Graphics(),
     smoke = new Graphics(),
     hearth = new Container();
   hearth.zIndex = FIRE.x + FIRE.y;
+  hearth.visible = false;
   hearth.addChild(smoke, fire, sparks);
   items.addChild(hearth);
   const at = iso(FIRE.x, FIRE.y),
@@ -147,65 +149,65 @@ export function createFlames(items: Container) {
     base = Math.round(at.y - 2);
 
   const shown = { fire: '', torches: torches.map(() => '') };
-  return function draw(now: number) {
-    torches.forEach(({ p, flame }: { p: { x: number; y: number }; flame: Graphics }, i: number) => {
-      const shape = torchShape(now, i),
-        key = `${shape.h},${shape.lean}`;
-      if (key === shown.torches[i]) return;
-      shown.torches[i] = key;
-      flame.clear();
-      drawTorch(flame, Math.round(p.x), Math.round(p.y - TORCH_TOP - 1), shape);
-    });
-    const key = fireHeights(now);
-    if (key !== shown.fire) {
-      shown.fire = key;
-      fire.clear();
-      drawFire(fire, x0, base, now);
-    }
-    sparks.clear();
-    drawSparks(sparks, x0, base - 8, now);
-    smoke.clear();
-    drawSmoke(smoke, x0, base - 11, now);
+  return {
+    // What stands at a place was baked, so its flame burns from here on
+    light(d: { x: number; y: number }) {
+      if (d.x === FIRE.x && d.y === FIRE.y) hearth.visible = true;
+      for (const { t, flame } of torches) if (d.x === t.x && d.y === t.y) flame.visible = true;
+    },
+    draw(now: number, swell: number) {
+      torches.forEach(({ p, flame }: { p: { x: number; y: number }; flame: Graphics }, i: number) => {
+        const shape = torchShape(now, i),
+          key = `${shape.h},${shape.lean}`;
+        if (key === shown.torches[i]) return;
+        shown.torches[i] = key;
+        flame.clear();
+        drawTorch(flame, Math.round(p.x), Math.round(p.y - TORCH_TOP - 1), shape);
+      });
+      const key = fireHeights(now, swell);
+      if (key !== shown.fire) {
+        shown.fire = key;
+        fire.clear();
+        drawFire(fire, x0, base, now);
+      }
+      sparks.clear();
+      // A flare throws three times the sparks, and a fire that sank few
+      drawSparks(sparks, x0, base - 8, now, Math.round(8 * (swell > 1 ? 1 + (swell - 1) * 3.3 : swell * swell)));
+      smoke.clear();
+      drawSmoke(smoke, x0, base - 11, now);
+    },
   };
 }
 
-// A stepped one-pixel ellipse on the ground; its whole-unit points are found once for each size
-const rings = new Map<string, [number, number][]>();
-function ringPoints(rx: number, ry: number) {
-  const key = `${rx},${ry}`;
-  if (!rings.has(key)) {
-    const seen = new Set<string>(),
-      points: [number, number][] = [];
-    for (let a = 0; a < TAU; a += 1 / (rx * 3)) {
-      const x = Math.round(Math.cos(a) * rx),
-        y = Math.round(Math.sin(a) * ry);
-      if (seen.has(`${x},${y}`)) continue;
-      seen.add(`${x},${y}`);
-      points.push([x, y]);
-    }
-    rings.set(key, points);
+// A stepped one-pixel ellipse round the origin, as rows of touching pixels, so a ring is a few dozen pieces, not hundreds
+function drawRing(g: GraphicsContext, rx: number, ry: number) {
+  const rows = new Map<number, Set<number>>();
+  for (let a = 0; a < TAU; a += 1 / (rx * 3)) {
+    const y = Math.round(Math.sin(a) * ry);
+    if (!rows.has(y)) rows.set(y, new Set());
+    rows.get(y)!.add(Math.round(Math.cos(a) * rx));
   }
-  return rings.get(key)!;
+  for (const [y, xs] of rows) {
+    const sorted = [...xs].sort((a, b) => a - b);
+    for (let i = 0, from = 0; i < sorted.length; i++)
+      if (sorted[i + 1] !== sorted[i] + 1) {
+        g.rect(sorted[from], y, sorted[i] - sorted[from] + 1, 1);
+        from = i + 1;
+      }
+  }
+  g.fill(0xffffff);
 }
-function ring(g: Graphics, cx: number, cy: number, rx: number, ry: number, color: string, alpha: number) {
-  for (const [x, y] of ringPoints(rx, ry)) px(g, cx + x, cy + y, 1, 1, color, alpha);
-}
+
 // Rays stand at the ring's sides, where they read as rising rather than crossing the caster
 const RAYS = [3.0, 3.55, -0.25, 0.25];
 const GLINTS = 5;
 
-// Work is a ward cast on the ground: a teal ring round a gold one whose nodes turn slowly, a faint ivory ring inside,
-// rays that rise and fade at its sides, and glints that drift up, so nothing above the head moves
-export function drawWard(g: Graphics, f: { x: number; y: number }, now: number) {
-  const cx = Math.round(f.x),
-    cy = Math.round(f.y);
-  ring(g, cx, cy, 20, 10, C.ward, 0.85);
-  ring(g, cx, cy, 15, 7.5, C.wardGold, 0.75);
-  ring(g, cx, cy, 9, 4.5, C.wardLight, 0.4);
+// Eight nodes turning on the gold ring, rays that rise and fade at its sides, and glints that drift up
+function drawTurning(g: GraphicsContext, now: number) {
   for (let k = 0; k < 8; k++) {
     const a = (k * TAU) / 8 + now / 2400,
-      x = Math.round(cx + Math.cos(a) * 15),
-      y = Math.round(cy + Math.sin(a) * 7.5);
+      x = Math.round(Math.cos(a) * 15),
+      y = Math.round(Math.sin(a) * 7.5);
     // A small lozenge flat on the ground, wider than tall like the ground's own diamonds
     px(g, x - 2, y, 5, 1, C.wardGold);
     px(g, x, y - 1, 1, 1, C.wardGold);
@@ -213,8 +215,8 @@ export function drawWard(g: Graphics, f: { x: number; y: number }, now: number) 
     px(g, x, y, 1, 1, C.wardLight);
   }
   RAYS.forEach((a, k) => {
-    const x = cx + Math.cos(a) * 16,
-      y = Math.round(cy + Math.sin(a) * 8),
+    const x = Math.cos(a) * 16,
+      y = Math.round(Math.sin(a) * 8),
       h = Math.round(4 + 6 * (0.5 + 0.5 * Math.sin(now / 600 + k * 1.9)));
     px(g, x, y - 1, 1, 1, C.wardGold, 0.9);
     // Two flat steps, the lower half brighter, rather than a fade
@@ -224,6 +226,129 @@ export function drawWard(g: Graphics, f: { x: number; y: number }, now: number) 
     const m = (now / 1800 + i / GLINTS) % 1,
       a = (i * TAU) / GLINTS + 0.7;
     // Fading in and out, so a glint never pops onto the ring
-    px(g, cx + Math.cos(a) * 14, cy + Math.sin(a) * 7 - m * 14, 1, 1, C.wardLight, 0.9 * Math.sin(Math.PI * m));
+    px(g, Math.cos(a) * 14, Math.sin(a) * 7 - m * 14, 1, 1, C.wardLight, 0.9 * Math.sin(Math.PI * m));
   }
+}
+
+// Work is a ward cast on the ground: a teal ring round a gold one whose nodes turn slowly, and a faint ivory ring
+// inside, so nothing above the head moves; each ring's size, color, and strength, outermost first
+const RINGS = [
+  { rx: 20, ry: 10, color: hex(C.ward), alpha: 0.85 },
+  { rx: 15, ry: 7.5, color: hex(C.wardGold), alpha: 0.75 },
+  { rx: 9, ry: 4.5, color: hex(C.wardLight), alpha: 0.4 },
+];
+// The turning parts step about 15 times a second, however often the camp is drawn
+const TURN = 60;
+
+// Every ward shares its drawings, so one more person at work costs a few placed copies and no new drawing
+export function createWards() {
+  const rings = RINGS.map((r) => {
+    const g = new GraphicsContext();
+    drawRing(g, r.rx, r.ry);
+    return g;
+  });
+  const turning = new GraphicsContext();
+  let drawn = -Infinity;
+  return {
+    make: () => new Ward(rings, turning),
+    draw(now: number) {
+      if (Math.abs(now - drawn) < TURN) return;
+      drawn = now;
+      turning.clear();
+      drawTurning(turning, now);
+    },
+    destroy() {
+      for (const g of [...rings, turning]) g.destroy();
+    },
+  };
+}
+
+// One person's ward, on whole scene units so its edges step like the props' pixels
+// Someone who waits on the user stands in the same ring gone gold and still, which brightens and dims slowly
+const WAIT = { color: hex(C.flame), beat: 380 };
+
+export class Ward {
+  root = new Container();
+  rings: Graphics[];
+  turning: Graphics;
+  constructor(rings: GraphicsContext[], turning: GraphicsContext) {
+    this.rings = rings.map((g) => new Graphics(g));
+    this.turning = new Graphics(turning);
+    this.root.addChild(...this.rings, this.turning);
+    this.root.visible = false;
+  }
+  show(kind: 'work' | 'wait' | null, f: { x: number; y: number }, now: number) {
+    this.root.visible = !!kind;
+    if (!kind) return;
+    this.root.position.set(Math.round(f.x), Math.round(f.y));
+    this.turning.visible = kind === 'work';
+    const glow = kind === 'work' ? 1 : 0.8 + 0.2 * Math.sin(now / WAIT.beat);
+    this.rings.forEach((g, i) => {
+      g.tint = kind === 'work' ? RINGS[i].color : WAIT.color;
+      g.alpha = kind === 'work' ? RINGS[i].alpha : glow;
+    });
+  }
+}
+
+// Fireflies over the dark front and along the trees: where each hovers, how high, and how long it takes to come and go
+const FLIES = [28, 41, 55, 68, 83, 101, 112, 168, 196, 243, 268, 312].map((deg, i) => {
+  const d = 10 + hash(i, 3) * 2;
+  return {
+    ...iso(
+      FIRE.x + d * Math.cos((deg * Math.PI) / 180),
+      FIRE.y + d * Math.sin((deg * Math.PI) / 180),
+      8 + hash(i, 5) * 14,
+    ),
+    period: 7000 + hash(i, 7) * 6000,
+    phase: hash(i, 9) * TAU,
+  };
+});
+// An owl looks out from one of these places among the pines for a few seconds, once in a stretch of about a minute
+const PERCHES = [
+  [238, 12.6, 58],
+  [270, 12.8, 50],
+  [290, 12.4, 44],
+].map(([deg, d, z]) =>
+  iso(FIRE.x + d * Math.cos((deg * Math.PI) / 180), FIRE.y + d * Math.sin((deg * Math.PI) / 180), z),
+);
+const OWL = { round: 65000, open: 4500 };
+
+// What stirs in the dark past the fire, faint enough never to be taken for a sign of work
+export function createNight(layer: Container, glow: Texture) {
+  const dot = (tint: number, w: number, h: number, texture: Texture = Texture.WHITE) => {
+    const s = new Sprite(texture);
+    s.anchor.set(0.5);
+    s.setSize(w, h);
+    s.tint = tint;
+    s.blendMode = 'add';
+    layer.addChild(s);
+    return s;
+  };
+  const flies = FLIES.map((f) => ({ f, halo: dot(0xb8e05a, 11, 11, glow), core: dot(0xe6ffa0, 1, 1) })),
+    eyes = [-3, 3].map((x) => ({ x, eye: dot(hex(C.flame), 2, 2) }));
+  return {
+    draw(now: number) {
+      for (const { f, halo, core } of flies) {
+        const a = now / f.period + f.phase,
+          x = f.x + 14 * Math.sin(a * 1.7) + 5 * Math.sin(a * 4.1),
+          y = f.y + 6 * Math.sin(a * 2.3 + 1),
+          lit = Math.max(0, Math.sin(a * TAU));
+        for (const s of [halo, core]) {
+          s.visible = lit > 0.02;
+          s.position.set(s === core ? Math.round(x) : x, s === core ? Math.round(y) : y);
+        }
+        halo.alpha = 0.3 * lit;
+        core.alpha = 0.75 * lit;
+      }
+      const round = Math.floor(now / OWL.round),
+        ms = (now % OWL.round) - hash(round, 1) * (OWL.round - OWL.open),
+        perch = PERCHES[Math.floor(hash(round, 2) * PERCHES.length)],
+        // It blinks once while it looks
+        open = ms > 0 && ms < OWL.open && !(ms > 2600 && ms < 2800);
+      for (const { x, eye } of eyes) {
+        eye.visible = open;
+        eye.position.set(Math.round(perch.x + x), Math.round(perch.y));
+      }
+    },
+  };
 }

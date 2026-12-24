@@ -17,6 +17,10 @@ type Turn = {
   tool?: { name: string; input: Record<string, unknown> };
   write?: { file: string; text: string } | { file: string; text: string }[];
   call?: { name: string; input: Record<string, unknown> };
+  // Said after the tool call, as a second stretch of the same answer
+  then?: string;
+  // The service turns the request down, with the label and status the SDK gives, and after a refusal at the plan's limit
+  fail?: { text: string; error?: string; status?: number; limit?: boolean; resetsAt?: number };
   // Milliseconds the turn takes, so a recording shows the crew at work instead of done at once
   wait?: number;
 };
@@ -38,6 +42,7 @@ export function scriptSdk(file: string): Sdk {
     let cut = () => {};
     const cutOff = new Promise<'cut'>((resolve) => (cut = () => resolve('cut')));
     async function* run(): AsyncGenerator<SDKMessage> {
+      let failed: string | undefined;
       for await (const msg of prompt as AsyncIterable<SDKUserMessage>) {
         // The conductor's judgment reads from its own lines, judge, and passes when none is given
         const judging = role === 'conductor' && JSON.stringify(msg.message.content).includes('Your step: judge.');
@@ -49,14 +54,23 @@ export function scriptSdk(file: string): Sdk {
           ? ((await tools.get(turn.call.name)!(turn.call.input)) as { content: { text: string }[] })
           : null;
         // {{result}} in the text stands for what the app tool answered, as a model would quote it
-        const text = (turn.text ?? '').replace('{{result}}', result?.content[0]?.text ?? '');
+        const quote = (said: string) => said.replace('{{result}}', result?.content[0]?.text ?? '');
+        const text = quote(turn.text ?? '');
+        const then = turn.then && quote(turn.then);
         yield { type: 'system', subtype: 'init', session_id: `script-${role}`, model: options!.model } as never;
-        // The words stream before a guarded call waits, as a model says what it is about to do
-        yield {
+        const top = { parent_tool_use_id: null };
+        const words = (said: string) => ({
+          ...top,
+          type: 'assistant',
+          message: { content: [{ type: 'text', text: said }] },
+        });
+        const delta = (said: string) => ({
+          ...top,
           type: 'stream_event',
-          parent_tool_use_id: null,
-          event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
-        } as never;
+          event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: said } },
+        });
+        // The words stream before a guarded call waits, as a model says what it is about to do
+        yield delta(text) as never;
         const asked =
           turn.tool &&
           options!.canUseTool!(turn.tool.name, turn.tool.input, {
@@ -69,16 +83,31 @@ export function scriptSdk(file: string): Sdk {
           fs.mkdirSync(path.dirname(path.join(options!.cwd!, w.file)), { recursive: true });
           fs.writeFileSync(path.join(options!.cwd!, w.file), w.text);
         }
+        if (text) yield words(text) as never;
+        if (then) {
+          yield delta(then) as never;
+          yield words(then) as never;
+        }
+        failed = turn.fail?.text;
+        if (turn.fail) {
+          const { limit, resetsAt, error } = turn.fail;
+          if (limit) yield { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } } as never;
+          yield { ...words(turn.fail.text), error } as never;
+        }
         yield {
           type: 'result',
           subtype: 'success',
-          result: text,
+          is_error: !!turn.fail,
+          api_error_status: turn.fail?.status ?? null,
+          result: failed ?? then ?? text,
           structured_output: turn.structured,
           num_turns: 1,
           total_cost_usd: 0,
           modelUsage: {},
         } as never;
       }
+      // The program leaves with an error after one, which the SDK throws
+      if (failed) throw new Error(`Claude Code returned an error result: ${failed}`);
     }
     // A connection check reads the account and closes, as it does with the real SDK
     return Object.assign(run(), {

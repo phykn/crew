@@ -70,4 +70,41 @@ export const MIGRATIONS = [
   `ALTER TABLE tasks ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;`,
   // OpenCode 1 keeps its sessions apart from OpenCode 2's, so each member starts anew there and is handed what came before
   `UPDATE agent_sessions SET opencode_model = NULL;`,
+  // Every screen reads its rows by session or task, and a delete looks for what points at each row it takes
+  `CREATE INDEX messages_session ON messages (session_id);
+   CREATE INDEX messages_question ON messages (question_id);
+   CREATE INDEX questions_session ON questions (session_id);
+   CREATE INDEX events_session ON events (session_id);
+   CREATE INDEX events_task ON events (task_id);
+   CREATE INDEX tasks_session ON tasks (session_id);
+   CREATE INDEX step_runs_task ON step_runs (task_id);
+   CREATE INDEX step_runs_version ON step_runs (version_id);
+   CREATE INDEX versions_task ON versions (task_id);
+   CREATE INDEX requests_task ON requests (task_id);
+   CREATE INDEX runs_agent_session ON runs (agent_session_id);
+   CREATE INDEX runs_task ON runs (task_id);`,
+  // A run cut by a restart was never closed before, and an old one must not be told as cut by the last
+  `UPDATE runs SET status = 'stopped' WHERE status = 'running';`,
+  // A task used to hold the hash of every project file twice over, in rows the lists read. The whole project is now kept
+  // once and shared, and a task keeps what differed from it. Only a task's latest version is ever compared with
+  `CREATE TABLE snapshots (
+     id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE, files TEXT NOT NULL);
+   CREATE TABLE task_snapshots (
+     task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE, version_id INTEGER NOT NULL DEFAULT 0,
+     snapshot_id INTEGER NOT NULL REFERENCES snapshots (id), changes TEXT NOT NULL, PRIMARY KEY (task_id, version_id));
+   UPDATE versions SET snapshot = '' WHERE id NOT IN (SELECT MAX(id) FROM versions GROUP BY task_id);
+   INSERT INTO snapshots SELECT 2 * t.id, s.project_id, t.baseline FROM tasks t JOIN sessions s ON s.id = t.session_id;
+   INSERT INTO task_snapshots SELECT id, 0, 2 * id, '{}' FROM tasks;
+   ALTER TABLE tasks DROP COLUMN baseline;
+   INSERT INTO snapshots SELECT 2 * t.id + 1, s.project_id, v.snapshot
+     FROM versions v JOIN tasks t ON t.id = v.task_id JOIN sessions s ON s.id = t.session_id WHERE v.snapshot <> '';
+   INSERT INTO task_snapshots SELECT task_id, id, 2 * task_id + 1, '{}' FROM versions WHERE snapshot <> '';
+   ALTER TABLE versions DROP COLUMN snapshot;
+   CREATE INDEX snapshots_project ON snapshots (project_id);
+   CREATE INDEX task_snapshots_snapshot ON task_snapshots (snapshot_id);
+   CREATE INDEX events_member ON events (member_id);
+   CREATE INDEX step_runs_member ON step_runs (member_id);
+   CREATE INDEX agent_sessions_member ON agent_sessions (member_id);
+   CREATE INDEX requests_member ON requests (from_member);
+   CREATE INDEX assignees_member ON assignees (member_id);`,
 ];

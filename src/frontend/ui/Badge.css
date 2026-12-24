@@ -4,7 +4,7 @@
   border: var(--bw) solid var(--border-subtle);
   border-radius: var(--r-sm);
   color: var(--text-muted);
-  font-size: var(--fs-xs);
+  font: var(--type-label);
   white-space: nowrap;
 }
 .ui-badge--ok {

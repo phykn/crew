@@ -1,7 +1,5 @@
-import { FIRE, RUGS } from '../layout.js';
 import { COLOR as C } from '../palette.js';
 import { TW, TH, iso } from '../projection.js';
-import { drawProp } from './props.js';
 
 // Ground is painted in blocks of this many world pixels, so every edge on it steps like the pixel art over it
 const BLOCK = 2;
@@ -36,27 +34,28 @@ const tileOf = (sx, sy) => {
 
 // What the ground is at a point: one grass field in broad, quiet patches of two close tones; what the fire does to it
 // is left to the light map
-const grassAt = (x, y) => (patch(x, y, 11, 5) > 0.55 ? C.grassLight : C.grass);
+const word = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return ((255 << 24) | ((n & 255) << 16) | (n & 0xff00) | (n >> 16)) >>> 0;
+};
+const [GRASS, GRASS_LIGHT] = [C.grass, C.grassLight].map(word);
 
-// Everything flat that never moves, painted once per resize; view is the visible area in world pixels
-export function paintGround(ctx, view) {
-  // One pixel per block, stretched in one draw, since blocks filled one by one at a fractional scale leave seams
-  const x0 = Math.floor(view.x / BLOCK) * BLOCK,
-    y0 = Math.floor(view.y / BLOCK) * BLOCK,
-    cols = Math.ceil((view.x + view.w - x0) / BLOCK),
-    rows = Math.ceil((view.y + view.h - y0) / BLOCK),
-    field = new OffscreenCanvas(cols, rows),
-    f = field.getContext('2d');
+// The grass under an area of the world, one pixel a block, with the area the picture covers; it is stretched when it is
+// drawn, since blocks filled one by one at a fractional scale leave seams
+export function paintGrass(view) {
+  const x = Math.floor(view.x / BLOCK) * BLOCK,
+    y = Math.floor(view.y / BLOCK) * BLOCK,
+    cols = Math.ceil((view.x + view.w - x) / BLOCK),
+    rows = Math.ceil((view.y + view.h - y) / BLOCK),
+    canvas = new OffscreenCanvas(cols, rows),
+    ctx = canvas.getContext('2d', { willReadFrequently: true }),
+    img = ctx.createImageData(cols, rows),
+    tones = new Uint32Array(img.data.buffer);
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
-      const [x, y] = tileOf(x0 + (i + 0.5) * BLOCK, y0 + (j + 0.5) * BLOCK);
-      f.fillStyle = grassAt(x, y);
-      f.fillRect(i, j, 1, 1);
+      const [tx, ty] = tileOf(x + (i + 0.5) * BLOCK, y + (j + 0.5) * BLOCK);
+      tones[j * cols + i] = patch(tx, ty, 11, 5) > 0.55 ? GRASS_LIGHT : GRASS;
     }
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(field, x0, y0, cols * BLOCK, rows * BLOCK);
-  ctx.imageSmoothingEnabled = true;
-  // The hearth and the rugs lie low enough to be part of the ground; the flames themselves move, so they are painted each frame
-  drawProp(ctx, { kind: 'hearth', ...FIRE });
-  for (const r of RUGS) drawProp(ctx, { kind: 'rug', ...r });
+  ctx.putImageData(img, 0, 0);
+  return { canvas, x, y, w: cols * BLOCK, h: rows * BLOCK };
 }

@@ -1,4 +1,5 @@
 import { changedFiles, type DiffLine, type Handback, type Member, type Task } from '../domain/records';
+import { pauses } from '../domain/failure';
 import { ancestors, type Step } from '../domain/workflow';
 import {
   isReplan,
@@ -14,7 +15,7 @@ import {
   JUDGE,
   whyText,
 } from '../domain/task';
-import { type Say, baseKey } from '../../shared';
+import { type Say, baseKey, lineNumbers } from '../../shared';
 import type { Tasks } from './tasks';
 
 // What a run whose answer could not be used is told on its retry, in the session that holds its brief
@@ -30,7 +31,7 @@ export const retryText = {
 };
 
 // What one member needs to do its step: the request, its step, and every earlier step's handback
-export function brief(t: Tasks, task: Task, step: Step) {
+export async function brief(t: Tasks, task: Task, step: Step) {
   const { store } = t.chat;
   const w = task.workflow;
   const runs = store.listStepRuns(task.id);
@@ -41,7 +42,7 @@ export function brief(t: Tasks, task: Task, step: Step) {
   // The run this brief is for is already open, so the one before it is the one that may have been cut
   const cut = runs.filter((r) => r.stepId === step.id && r.status !== 'running').at(-1)?.error === RESTARTED;
   const saved =
-    cut && !step.verdict ? changedFiles(store.readBaseline(task.id), t.chat.files.snapshot(project.path)) : [];
+    cut && !step.verdict ? changedFiles(store.readBaseline(task.id), await t.chat.files.snapshot(project.path)) : [];
   const earlier = w.steps
     .filter(
       (s) =>
@@ -174,8 +175,8 @@ export function report(t: Tasks, task: Task, outcome: Say, full = false) {
   const head =
     outcome.code === 'done'
       ? `[Task #${task.id} finished] "${task.title}" passed every check.`
-      : outcome.code === 'limit'
-        ? `[Task #${task.id} paused] "${task.title}" stopped at the model usage limit; it can resume once the limit resets.`
+      : pauses(outcome)
+        ? `[Task #${task.id} paused] "${task.title}" had to stop: ${whyText(outcome)}. The work so far is kept, and the user can resume it once that is out of the way.`
         : `[Task #${task.id} stopped] "${task.title}" could not finish: ${whyText(outcome)}.`;
   return [
     head,
@@ -210,18 +211,10 @@ export function notesText(
 ) {
   const quote = (lines: DiffLine[], from: number, to: number) => {
     // A removed line keeps its number from before the task; any other, its number in the version
-    let before = 0;
-    let after = 0;
+    const numbers = lineNumbers(lines);
     return lines.flatMap((line, n) => {
-      if (line.kind === 'hunk') {
-        const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line.text);
-        before = Number(hunk?.[1] ?? 1);
-        after = Number(hunk?.[2] ?? 1);
-        return [];
-      }
-      const number = line.kind === 'del' ? before++ : after++;
-      if (line.kind === 'same') before++;
-      if (n < from || n > to) return [];
+      if (line.kind === 'hunk' || n < from || n > to) return [];
+      const number = numbers[n].after ?? numbers[n].before;
       return [`  ${line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '} ${number} | ${line.text}`];
     });
   };

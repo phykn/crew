@@ -4,13 +4,20 @@ import type {
   ModelUsage,
   Options,
   Query,
+  SDKAssistantMessageError,
   SDKMessage,
+  SDKRateLimitInfo,
+  SDKResultMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import type { Image } from '../../../shared';
 import type { Agent, AgentInput, AgentRun } from '../../app/ports';
+import { type Cause, causeOf } from '../../domain/failure';
 import type { RunOutput } from '../../domain/records';
 import type { Account } from '../../domain/providers';
+import { Words } from '../words';
 
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 // The parts of the SDK the app uses; tests hand in stand-ins with the same shape
@@ -98,7 +105,10 @@ export class ClaudeAgent implements Agent {
   // A session that is never given a prompt is enough for Claude Code to say whose login it runs on, and costs nothing
   async checkLogin(): Promise<Account> {
     const { query } = await this.sdk();
-    const q = query({ prompt: silence(), options: { settingSources: [], env: envWith(null) } });
+    const q = query({
+      prompt: silence(),
+      options: { settingSources: [], env: envWith(null), pathToClaudeCodeExecutable: carriedClaude() },
+    });
     try {
       const info = await q.accountInfo();
       const who = info.email ?? info.organization ?? '';
@@ -109,6 +119,13 @@ export class ClaudeAgent implements Agent {
       q.close();
     }
   }
+}
+
+// The Claude Code a package carries, whose SDK has no node_modules to find one in; undefined leaves the finding to the SDK
+export function carriedClaude(platform = process.platform) {
+  const resources = (process as { resourcesPath?: string }).resourcesPath;
+  const file = resources && path.join(resources, 'claude', platform === 'win32' ? 'claude.exe' : 'claude');
+  return file && existsSync(file) ? file : undefined;
 }
 
 // Claude Code prefers a key in its environment to the login, so a run on the subscription drops any key it inherited
@@ -152,6 +169,12 @@ class ClaudeRun implements AgentRun {
   stopped = false;
   // The Claude session this run is on, known from the start when resumed and from init otherwise
   sessionRef: string | null;
+  private words: Words;
+  // What the service said against the turn under way: the label on its error, and the limit it refused the request for
+  private label?: SDKAssistantMessageError;
+  private refused?: SDKRateLimitInfo;
+  // Whether the last turn has come to its result, so an error after that is only the program closing
+  private settled = false;
 
   constructor(
     private sdk: () => Promise<Sdk>,
@@ -159,6 +182,7 @@ class ClaudeRun implements AgentRun {
     private env: Record<string, string>,
   ) {
     this.sessionRef = input.fork ? null : (input.resume ?? null);
+    this.words = new Words(input.onText);
   }
 
   get model() {
@@ -182,6 +206,7 @@ class ClaudeRun implements AgentRun {
         options: {
           cwd: input.cwd,
           env: this.env,
+          pathToClaudeCodeExecutable: carriedClaude(),
           model: input.model,
           resume: input.resume ?? undefined,
           forkSession: input.fork,
@@ -200,18 +225,28 @@ class ClaudeRun implements AgentRun {
       let answered = 0;
       for await (const msg of this.query) {
         out = this.read(msg, out);
-        if (msg.type === 'result') answered++;
-        if (msg.type === 'result' && msg.subtype === 'success' && out.status === 'done')
-          this.input.onReply?.(msg.result, this.inbox.taken > answered);
+        if (msg.type !== 'result') continue;
+        answered++;
+        if (out.status === 'done') {
+          // Claude Code folds lines said mid-turn into the turn, so its own count of those left says more than ours
+          const left = msg.queued_turn_count ?? this.inbox.taken - answered;
+          this.input.onReply?.(out.text, this.inbox.queue.length > 0 || left > 0);
+          this.words.clear();
+        }
         // The inbox stays open while the agent works, so more can be said to it; a result with nothing queued ends the run
-        if (msg.type === 'result' && this.inbox.queue.length === 0) this.inbox.close();
+        if (this.inbox.queue.length === 0) this.inbox.close();
       }
     } catch (err) {
-      out = { ...out, status: 'failed', error: String(err) };
+      // After an error result the SDK throws its words again as its own, which would hide what the result said
+      if (!this.settled || (out.status === 'done' && !this.inbox.closed))
+        out = { ...out, ...this.failed(err instanceof Error ? err.message : String(err)) };
     }
     // A stop makes the SDK throw an abort error; it says nothing the stopped status does not
-    if (this.stopped) out = { ...out, status: 'stopped', error: undefined };
-    return out;
+    if (this.stopped) out = { ...out, status: 'stopped', error: undefined, cause: undefined, until: undefined };
+    if (out.status === 'done') return out;
+    // Claude Code clears old sessions away on its own
+    const lost = !!input.resume && !!out.error?.includes('No conversation found with session ID');
+    return { ...out, text: this.words.text, ...(lost ? { lost } : {}) };
   }
 
   read(msg: SDKMessage, out: RunOutput): RunOutput {
@@ -221,25 +256,74 @@ class ClaudeRun implements AgentRun {
     }
     if (msg.type === 'stream_event') {
       const ev = msg.event;
-      if (msg.parent_tool_use_id === null && ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
-        this.input.onText?.(ev.delta.text);
-      }
+      if (msg.parent_tool_use_id !== null) return out;
+      this.settled = false;
+      if (ev.type === 'content_block_start' && ev.content_block.type === 'text') this.words.restart();
+      if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') this.words.add(ev.delta.text);
       return out;
     }
-    if (msg.type === 'rate_limit_event' && msg.rate_limit_info.status === 'rejected') {
-      return { ...out, status: 'limit', error: 'usage limit reached' };
+    if (msg.type === 'assistant') {
+      const own = msg.parent_tool_use_id === null;
+      if (own) this.settled = false;
+      if (own && msg.error) this.label = msg.error;
+      // After a refusal Claude Code answers again and names the messages the new ones replace
+      if (msg.supersedes) this.words.drop((b) => !!b.id && (msg.supersedes as string[]).includes(b.id));
+      for (const part of msg.message.content)
+        if (part.type === 'tool_use') this.input.onTool?.(part.name, part.input as Record<string, unknown>);
+        // The words of an error are the run's failure, not something the agent said
+        else if (part.type === 'text' && own && !msg.error) this.words.settle(part.text, msg.uuid);
+      return out;
+    }
+    // A plan may still serve a refused request out of extra usage, so only a request that fails has met the limit
+    if (msg.type === 'rate_limit_event') {
+      this.refused = msg.rate_limit_info.status === 'rejected' ? msg.rate_limit_info : undefined;
+      return out;
     }
     if (msg.type !== 'result') return out;
-    const usage = {
-      turns: msg.num_turns,
-      inputTokens: sumUsage(msg.modelUsage, 'inputTokens'),
-      outputTokens: sumUsage(msg.modelUsage, 'outputTokens'),
-      costUsd: msg.total_cost_usd,
+    this.settled = true;
+    out = {
+      ...out,
+      usage: {
+        turns: msg.num_turns,
+        inputTokens: sumUsage(msg.modelUsage, 'inputTokens'),
+        outputTokens: sumUsage(msg.modelUsage, 'outputTokens'),
+        costUsd: msg.total_cost_usd,
+      },
     };
-    if (out.status === 'limit') return { ...out, usage };
-    if (msg.subtype === 'success')
-      return { ...out, text: msg.result, status: 'done', usage, structured: msg.structured_output };
-    return { ...out, status: 'failed', usage, error: msg.errors.join('\n') || msg.subtype };
+    if (msg.subtype === 'success' && !msg.is_error) {
+      this.label = undefined;
+      this.refused = undefined;
+      return {
+        ...out,
+        text: this.words.text || msg.result,
+        status: 'done',
+        structured: msg.structured_output,
+        error: undefined,
+        cause: undefined,
+        until: undefined,
+      };
+    }
+    const said = msg.subtype === 'success' ? msg.result : msg.errors.join('\n') || msg.subtype;
+    this.words.drop((b) => b.text === said);
+    return { ...out, ...this.failed(said, msg) };
+  }
+
+  // How a request the service turned down ends the run: at the usage limit, or failed with its cause
+  private failed(error: string, msg?: SDKResultMessage): Pick<RunOutput, 'status' | 'error' | 'cause' | 'until'> {
+    const status = msg?.subtype === 'success' ? msg.api_error_status : undefined;
+    const { label, refused } = this;
+    if (refused && (label === 'rate_limit' || status === 429 || (!label && !status)))
+      return { status: 'limit', error, cause: undefined, until: refused.resetsAt && refused.resetsAt * 1000 };
+    return { status: 'failed', error, cause: this.cause(status), until: undefined };
+  }
+
+  private cause(status: number | null | undefined): Cause | undefined {
+    const keyed = !!this.env.ANTHROPIC_API_KEY;
+    if (this.label === 'authentication_failed') return keyed ? 'key' : 'login';
+    if (this.label === 'billing_error') return 'billing';
+    // A busy service may be labelled a rate limit too; the plan's own limit comes with a refusal, read above
+    if (['overloaded', 'rate_limit', 'server_error'].includes(this.label ?? '')) return 'overloaded';
+    return causeOf(status, keyed);
   }
 
   say(text: string, images: Image[] = []) {
@@ -261,7 +345,7 @@ function sumUsage(models: Record<string, ModelUsage>, key: 'inputTokens' | 'outp
   }, 0);
 }
 
-// The SDK is an ES module kept out of the bundle so it can find its bundled Claude Code binary
+// The SDK is a large ES module, left as its own file (vite.main.config.mts) and read on the first run
 export async function loadSdk(): Promise<Sdk> {
   const sdk = await import('@anthropic-ai/claude-agent-sdk');
   return { query: sdk.query as QueryFn, tool: sdk.tool, createSdkMcpServer: sdk.createSdkMcpServer };

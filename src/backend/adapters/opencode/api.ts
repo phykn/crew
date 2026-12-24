@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import type { Image } from '../../../shared';
+import { type Cause, causeOf } from '../../domain/failure';
 import type { OpenCodeModel } from '../../domain/providers';
 import { type OpenCodeHost, supportedOpenCode } from './host';
 import { v1 } from './v1';
@@ -20,17 +22,63 @@ export type Ask = {
   call?: { message: string; id: string };
 };
 
-export type Event = { kind: 'text'; session: string; delta: string } | { kind: 'idle'; session: string } | Ask;
+// A piece of what the model says; `block` tells one stretch of its words from the next, as before and after a tool call
+export type Event =
+  | { kind: 'text'; session: string; block: string; delta: string }
+  | { kind: 'idle'; session: string }
+  | Ask;
 
 // What a run adds to the config: the app's own servers, which guard their calls themselves, and the gate plugin's file
 export type Run = { guarded: string[]; plugin?: string };
 
 export type Turn = {
   done: boolean;
+  // Everything said over the turn, each stretch apart by a blank line
   text: string;
-  error?: string;
+  error?: OpenCodeFailure;
   tokens: { input: number; output: number };
 };
+
+// A reply the model's provider refused or broke off, with what stood in the way where its error says so
+export class OpenCodeFailure extends Error {
+  constructor(
+    message: string,
+    readonly why?: Cause,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+const failed = z.looseObject({
+  name: z.string().optional(),
+  type: z.string().optional(),
+  message: z.string().optional(),
+  statusCode: z.number().optional(),
+  status: z.number().optional(),
+  data: z.looseObject({ message: z.string().optional(), statusCode: z.number().optional() }).optional(),
+});
+
+// Both versions name an error and give its HTTP status when there was one, 1 inside `data`
+export function openCodeFailure(error: unknown) {
+  const e = failed.safeParse(error).data;
+  const text = e?.data?.message ?? e?.message ?? (typeof error === 'string' ? error : JSON.stringify(error));
+  const named = e?.data?.statusCode ?? e?.statusCode ?? e?.status;
+  const status = named ?? (/\b429\b/.test(JSON.stringify(error)) ? 429 : undefined);
+  const name = `${e?.name ?? ''} ${e?.type ?? ''}`;
+  // Providers word an empty balance under several statuses, 429 among them
+  const why = /insufficient[ _](credit|balance|quota|funds)|credit balance|payment required/i.test(text)
+    ? 'billing'
+    : /ProviderAuth|authentication/i.test(name)
+      ? 'key'
+      : /overloaded|rate[ _]?limit|too many requests/i.test(`${name} ${text}`)
+        ? 'overloaded'
+        : causeOf(status, true);
+  return new OpenCodeFailure(`OpenCode reply failed: ${text.slice(0, 500)}`, why, status);
+}
+
+// The text of a turn's parts, a blank one left out, as it is streamed
+export const joined = (texts: (string | undefined)[]) => texts.filter((text) => text?.trim()).join('\n\n');
 
 // What a version needs said before its server runs, and how to reach that server once it does
 export interface OpenCodeShape {

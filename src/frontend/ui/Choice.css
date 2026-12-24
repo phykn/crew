@@ -31,15 +31,15 @@
   min-width: var(--w-field-sm);
   height: var(--h-sm);
   padding-left: var(--sp-2);
-  font-size: var(--fs-sm);
+  font: var(--type-label);
 }
 .ui-choice--md {
   height: var(--h-md);
-  font-size: var(--fs-md);
+  font: var(--type-ui);
 }
 .ui-choice--lg {
   height: var(--h-lg);
-  font-size: var(--fs-md);
+  font: var(--type-ui);
 }
 .ui-choice--wide {
   width: 100%;
@@ -51,4 +51,15 @@
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The same mark as on a tab that needs the user, ahead of the value */
+.ui-choice[data-waiting]::after {
+  content: '';
+  flex: none;
+  order: -1;
+  width: var(--mark-lg);
+  height: var(--mark-lg);
+  background: var(--status-wait-edge);
+  border: var(--bw) solid var(--status-wait-text);
+  border-radius: 50%;
 }

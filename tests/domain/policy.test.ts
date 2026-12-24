@@ -317,3 +317,25 @@ test('a project under a folder with a short or odd name can be written, but no s
   expect(write(path.join(project, 'a.md.'))).toBe('deny');
   expect(write(path.resolve('/Users/RUNNER~1/other/a.ts'))).toBe('deny');
 });
+
+test('a very long command is judged at once, so the window does not stop while a pasted file is read', () => {
+  const policy: Policy = {
+    key: 'coder',
+    role: 'coder',
+    tools: ['Bash'],
+    write: 'project',
+    mcp: [],
+    project: '/p',
+    output: '/out',
+    protected: [],
+    mode: 'manual',
+  };
+  const judged = (command: string) => checkCall(policy, 'Bash', { command });
+  const pasted = 'QUJDabc0'.repeat(12_500);
+  const start = performance.now();
+  expect(judged(`echo ${pasted} | base64 -d`).kind).toBe('allow');
+  expect(judged(`echo ${pasted}; tools/x.venv/bin/pip install a`).kind).toBe('allow');
+  expect(judged(`echo ${pasted}; .venv/bin/pip install a; pip install b`).kind).toBe('deny');
+  // Seconds each when the time grew with the square of the length
+  expect(performance.now() - start).toBeLessThan(3000);
+});

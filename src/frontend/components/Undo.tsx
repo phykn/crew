@@ -1,60 +1,54 @@
-import { type ReactNode, useEffect, useState } from 'react';
-import { call, follow } from '../api';
+import { type ReactNode, useState } from 'react';
+import type { TaskResult } from '../../backend/app/tasks';
+import { call } from '../api';
 import { Confirm } from '../ui/Confirm';
 import { say } from '../locale';
 import { t } from '../lang';
 
-// Undo for an ended task, offered only when git kept its versions; the question names every file that goes back
+// Undo for an ended task and, once undone, taking the undo back, offered only when git kept its versions; the question
+// names every file that moves
 export function Undo({
-  sessionId,
-  taskId,
   title,
+  result,
   trigger,
 }: {
-  sessionId: number;
-  taskId: number;
   title: string;
-  trigger: (open: () => void) => ReactNode;
+  result: TaskResult | undefined;
+  trigger: (open: () => void, label: string) => ReactNode;
 }) {
-  const [files, setFiles] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  // What the undo did or why it could not, in the words of its log line
-  const [result, setResult] = useState<{ done: boolean; text: string } | null>(null);
-  // A task that just stopped keeps its last version a moment later, and a reopened one makes more
-  useEffect(
-    () =>
-      follow(
-        () => call('tasks.versions', { id: taskId }),
-        (vs) => setFiles(vs.at(-1)?.files ?? []),
-        (topic) => topic === 'tasks',
-        sessionId,
-      ),
-    [sessionId, taskId],
-  );
+  // Why it could not be done, or which files stayed as they were; that it was done shows on the report itself
+  const [note, setNote] = useState<string | null>(null);
+  if (!result?.kept || !result.files.length) return null;
+  const { taskId, files, undone } = result;
+  const label = t(undone ? 'undo.back' : 'undo.button');
 
-  async function undo() {
+  async function move() {
     setAsking(false);
     setBusy(true);
-    const out = await call('tasks.revert', { id: taskId }).catch(() => null);
+    setNote(null);
+    const out = await call(undone ? 'tasks.putBack' : 'tasks.revert', { id: taskId }).catch(() => null);
     setBusy(false);
-    if (!out) return setResult({ done: false, text: t('undo.failed') });
-    setResult({
-      done: out.ok,
-      text: say(out.ok ? { code: 'task.reverted', title, restored: out.restored, kept: out.kept } : out.why),
-    });
+    if (!out) return setNote(t(undone ? 'undo.backFailed' : 'undo.failed'));
+    if (!out.ok) return setNote(say(out.why));
+    if (out.kept.length || !out.restored.length)
+      setNote(say({ code: undone ? 'task.remade' : 'task.reverted', title, restored: out.restored, kept: out.kept }));
   }
 
-  if (!files.length) return null;
   return (
     <>
-      {!result?.done && !busy && trigger(() => setAsking(true))}
-      {result && <span className="muted">{result.text}</span>}
+      {!busy && trigger(() => setAsking(true), label)}
+      {note && (
+        <span className="muted" role="status">
+          {note}
+        </span>
+      )}
       {asking && (
         <Confirm
-          label={t('undo.button')}
-          text={say({ code: 'confirm.revert', title, files })}
-          actions={[{ label: t('undo.button'), danger: true, run: () => void undo() }]}
+          label={label}
+          text={say({ code: undone ? 'confirm.remake' : 'confirm.revert', title, files })}
+          actions={[{ label, danger: !undone, run: () => void move() }]}
           onCancel={() => setAsking(false)}
         />
       )}

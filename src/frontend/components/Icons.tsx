@@ -1,3 +1,6 @@
+import type { CSSProperties } from 'react';
+import { COLORS } from '../crew';
+
 // Kit icons drawn on a 20px grid; every tile shares one color, so a new skill needs only its shape
 const ICONS: Record<string, React.ReactNode> = {
   list: <path d="M6 6h9M6 10h9M6 14h9M3.5 6h.5M3.5 10h.5M3.5 14h.5" />,
@@ -78,9 +81,10 @@ function Glyph({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function KitIcon({ icon, label }: { icon: string; label: string }) {
+// Always beside its name, so a screen reader skips it
+export function KitIcon({ icon }: { icon: string }) {
   return (
-    <span className="kit-icon" title={label} aria-label={label} role="img">
+    <span className="kit-icon" aria-hidden="true">
       <Glyph>{ICONS[icon] ?? ICONS.puzzle}</Glyph>
     </span>
   );
@@ -105,6 +109,12 @@ export function TabIcon({ tab }: { tab: string }) {
       <Glyph>{TAB_ICONS[tab]}</Glyph>
     </span>
   );
+}
+
+// A member's color in the camp, beside their name
+export function MemberDot({ base }: { base: string }) {
+  const color = COLORS[base];
+  return <span className="hired-dot" style={color ? ({ '--tag': color } as CSSProperties) : undefined} />;
 }
 
 export function Chevron() {
@@ -144,6 +154,22 @@ export function DownIcon() {
   );
 }
 
+export function UpIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="icon" aria-hidden="true">
+      <path d="M10 16V5M5 9.5l5-5 5 5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
+export function CloseIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="icon" aria-hidden="true">
+      <path d="M6 6l8 8M14 6l-8 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function PencilIcon() {
   return (
     <svg viewBox="0 0 20 20" className="icon" aria-hidden="true">
@@ -161,6 +187,14 @@ export function ExplorerIcon() {
         stroke="currentColor"
         strokeWidth="1.5"
       />
+    </svg>
+  );
+}
+
+export function FitIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="icon" aria-hidden="true">
+      <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" fill="none" stroke="currentColor" strokeWidth="2.5" />
     </svg>
   );
 }

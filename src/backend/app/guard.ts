@@ -5,6 +5,17 @@ import { ALLOW, REFUSE } from '../domain/answers';
 import type { Questions } from './questions';
 import type { Say } from '../../shared';
 
+// Enough for any command a person would read to its end; what is longer says how much is left out
+const SHOWN = 20_000;
+
+// What a call reaches, as its card shows it: the command, file, or address, or for any other tool, such as a server's, all it was given
+function reach(tool: string, input: Record<string, unknown>) {
+  const { command, file_path, notebook_path, url, query } = input;
+  const main = tool.startsWith('mcp__') ? undefined : (command ?? file_path ?? notebook_path ?? url ?? query);
+  const text = main !== undefined ? String(main) : Object.keys(input).length ? JSON.stringify(input, null, 2) : '';
+  return { what: text.slice(0, SHOWN), left: Math.max(0, text.length - SHOWN) };
+}
+
 function refused(reason: string) {
   return `Blocked by the crew guard: ${reason}. Do not work around it; say what you needed and why when you hand back your work.`;
 }
@@ -17,6 +28,8 @@ type GuardDeps = {
   taskId: number | null;
   member: Member;
   nickname: string;
+  // Tells the window of a new line in the log
+  logged: () => void;
   // Holds the write reservation for an allowed call; a reason comes back when the call must not go ahead yet
   reserve: (tool: string, input: Record<string, unknown>) => Promise<string | null>;
 };
@@ -30,10 +43,13 @@ export function guardMember({
   taskId,
   member,
   nickname,
+  logged,
   reserve,
 }: GuardDeps): ToolGate {
-  const record = (kind: 'denied' | 'approved' | 'refused', say: Say) =>
+  const record = (kind: 'denied' | 'approved' | 'refused', say: Say) => {
     store.addEvent({ sessionId, taskId, memberId: member.id, kind, say, detail: null });
+    logged();
+  };
   const allow = async (tool: string, input: Record<string, unknown>) => {
     const late = await reserve(tool, input);
     return late
@@ -41,13 +57,12 @@ export function guardMember({
       : ({ behavior: 'allow', updatedInput: input } as const);
   };
   const ask = async (tool: string, input: Record<string, unknown>, reason: Say) => {
-    const what = String(input.command ?? input.file_path ?? input.url ?? '').slice(0, 300);
     const answer = await questions.ask({
       sessionId,
       taskId,
       kind: 'approval',
       // The card itself says it asks, so it names only who and why
-      say: { code: 'card.approval', role: member.key, nickname, reason, what },
+      say: { code: 'card.approval', role: member.key, nickname, reason, ...reach(tool, input) },
       // The last option is the card's main button, so allowing is the one that stands out
       options: [REFUSE, ALLOW],
       payload: { memberId: member.id, tool },

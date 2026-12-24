@@ -1,7 +1,7 @@
 {
   "name": "crew",
   "productName": "crew",
-  "version": "2.6.2",
+  "version": "2.6.3",
   "private": true,
   "description": "An AI dev team you can watch work: agents plan, build, review, and test your code in a pixel-art camp",
   "keywords": [
@@ -23,6 +23,7 @@
   "scripts": {
     "start": "electron-forge start",
     "package": "electron-forge package",
+    "package:check": "node scripts/check-package.mjs",
     "package:mac": "electron-forge make --platform darwin --arch arm64 --targets @electron-forge/maker-zip",
     "make:mac": "electron-forge make --platform darwin --arch arm64",
     "test": "vitest run --project unit",

@@ -143,6 +143,10 @@ test('outside a git repository the task runs as before and offers no diff', asyn
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
   expect(store.latestVersion(task.id)!.files).toEqual(['search.js']);
   expect(await chat.tasks.versions(task.id)).toEqual([]);
+  // The names are still known, so the report can say what changed though it cannot show or undo it
+  expect(await chat.tasks.results(s.id)).toEqual([
+    { taskId: task.id, versionId: expect.any(Number), files: ['search.js'], kept: false, undone: false },
+  ]);
   const made = store.listEvents(s.id).find((e) => words(e).startsWith('코드 작성: 코드 작성 완료'))!;
   expect(JSON.parse(made.detail!).version).toBeUndefined();
 });
@@ -253,6 +257,11 @@ test(
     await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
     const read = (file: string) => fs.readFileSync(path.join(project, file), 'utf8');
     const librarian = vi.spyOn(chat.librarian, 'run').mockImplementation(() => {});
+    // Every report of the session is answered from one listing of the kept commits
+    const listed = vi.spyOn(chat.versions, 'kept');
+    const result = async () => (await chat.tasks.results(s.id)).map((r) => [r.files, r.kept, r.undone]);
+    expect(await result()).toEqual([[['new.js', 'search.js'], true, false]]);
+    expect(listed).toHaveBeenCalledTimes(1);
 
     // Another task holding one of its files refuses the undo rather than waiting
     const locks = chat.runs.locksOf(store.readProject(p.id));
@@ -261,7 +270,7 @@ test(
       ok: false,
       why: { code: 'revert.busy', title: '검색', tasks: [99] },
     });
-    locks.release(99);
+    await locks.release(99);
 
     // The interpreter's undo waits for the user's card, and nothing changes before it
     appServer(fake.sdk, chat, s.id);
@@ -275,11 +284,21 @@ test(
     expect(await undone).toContain('Put back new.js, search.js');
     expect(read('search.js')).toBe('v0\n');
     expect(fs.existsSync(path.join(project, 'new.js'))).toBe(false);
+    // The undo shows wherever the report is read again, not only where it was pressed
+    expect(await result()).toEqual([[['new.js', 'search.js'], true, true]]);
     const line = store.listEvents(s.id).find((e) => e.say?.code === 'task.reverted')!;
     expect(say(line.say!)).toBe('검색 업무 되돌림: new.js, search.js');
     expect(librarian.mock.calls.map(([, prompt]) => prompt)).toEqual([
       expect.stringContaining(`[Task #${task.id} undone]`),
     ]);
+
+    // The undo is taken back: both files hold the task's work again, except one changed since, which is left
+    fs.writeFileSync(path.join(project, 'search.js'), 'mine\n');
+    expect(await chat.tasks.revert(task.id, true)).toEqual({ ok: true, restored: ['new.js'], kept: ['search.js'] });
+    expect(fs.existsSync(path.join(project, 'new.js'))).toBe(true);
+    expect(read('search.js')).toBe('mine\n');
+    expect(await result()).toEqual([[['new.js', 'search.js'], true, false]]);
+    expect(librarian.mock.lastCall![1]).toContain(`[Task #${task.id} back]`);
 
     store.writeTaskStatus(task.id, 'running', '', { code: 'task.reopen', title: '검색', text: 'x' });
     expect(await chat.tasks.revert(task.id)).toEqual({ ok: false, why: { code: 'revert.active', title: '검색' } });
@@ -341,6 +360,44 @@ test('a changed line that itself starts with dashes or pluses stays in the diff'
   ]);
 });
 
+test('a version’s files are counted in one git process, by their own names, and a very long line is cut', async () => {
+  const project = fs.mkdtempSync(path.join(tmpdir(), 'crew-count-'));
+  const folder = path.join(project, 'app');
+  fs.mkdirSync(path.join(folder, '[id]'), { recursive: true });
+  const write = (file: string, text: string | Buffer) => fs.writeFileSync(path.join(folder, file), text);
+  write('[id]/페이지.js', 'a\nb\nc\n');
+  write('gone.js', '1\n2\n');
+  write('logo.png', Buffer.from([0, 1, 2]));
+  git(project, 'init', '-q');
+  git(project, 'add', '-A');
+  git(project, 'commit', '-qm', 'start');
+  const versions = new GitVersions();
+  await versions.mark(folder, 1, 'base');
+  write('[id]/페이지.js', 'a\nB\nc\nd\n');
+  fs.rmSync(path.join(folder, 'gone.js'));
+  write('logo.png', Buffer.from([0, 1, 3]));
+  write('min.js', 'x'.repeat(5000));
+  write('d', 'someone else\n');
+  await versions.mark(folder, 1, 'version-1');
+
+  const files = ['[id]/페이지.js', 'gone.js', 'logo.png', 'min.js'];
+  const counted = await versions.count(folder, 1, 'base', 'version-1', files);
+  expect(counted).toEqual([
+    { file: '[id]/페이지.js', status: 'changed', binary: false, added: 2, removed: 1 },
+    { file: 'gone.js', status: 'deleted', binary: false, added: 0, removed: 2 },
+    { file: 'logo.png', status: 'changed', binary: true, added: 0, removed: 0 },
+    { file: 'min.js', status: 'added', binary: false, added: 1, removed: 0 },
+  ]);
+  // More names than a command line takes are counted all the same
+  const many = [...files, ...Array.from({ length: 2000 }, (_, n) => `long/name/that/is/not/there/${n}.js`)];
+  expect(await versions.count(folder, 1, 'base', 'version-1', many)).toEqual(counted);
+
+  const [long] = await versions.diff(folder, 1, 'base', 'version-1', ['min.js']);
+  expect(long.cut).toBe(true);
+  expect(long.lines.at(-1)!.text).toHaveLength(2001);
+  fs.rmSync(project, { recursive: true, force: true });
+});
+
 test('an edit of the same size made right after a git add is in the version', { timeout: 60_000 }, async () => {
   const { project } = openChat({}, { files: { 'a.txt': 'v0\n' } });
   git(project, 'init', '-q');
@@ -355,3 +412,41 @@ test('an edit of the same size made right after a git add is in the version', { 
   await new GitVersions().mark(project, 1, 'base');
   expect(git(project, 'show', 'refs/crew/task-1/base:a.txt')).toBe('v1');
 });
+
+test(
+  'the kept versions are listed once, stay true as versions come and go, and are listed again after refs removed by hand',
+  { timeout: 60_000 },
+  async () => {
+    const dir = fs.mkdtempSync(path.join(tmpdir(), 'crew-refs-'));
+    git(dir, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(dir, 'a.js'), 'a\n');
+    const other = new GitVersions();
+    await other.mark(dir, 1, 'base');
+    const versions = new GitVersions();
+    const kept = async () => [...(await versions.kept(dir, [1, 2]))];
+    // A version kept while the first listing is under way is in it
+    const [first] = await Promise.all([kept(), versions.mark(dir, 1, 'version-1')]);
+    expect(first[0][1]).toContain('base');
+    await versions.mark(dir, 2, 'base');
+    await versions.mark(dir, 2, 'base');
+    expect(await kept()).toEqual([
+      [1, ['base', 'version-1']],
+      [2, ['base']],
+    ]);
+    const path0 = process.env.PATH;
+    try {
+      // With no git to start, only what is remembered can answer
+      process.env.PATH = '';
+      expect((await kept())[0][1]).toEqual(['base', 'version-1']);
+    } finally {
+      process.env.PATH = path0;
+    }
+    await versions.forget(dir, [2]);
+    expect((await kept())[1]).toEqual([2, []]);
+    expect(git(dir, 'for-each-ref', '--format=%(refname)')).not.toContain('task-2');
+
+    git(dir, 'update-ref', '-d', 'refs/crew/task-1/version-1');
+    await expect(versions.diff(dir, 1, 'base', 'version-1', ['a.js'])).rejects.toThrow();
+    expect((await kept())[0]).toEqual([1, ['base']]);
+  },
+);

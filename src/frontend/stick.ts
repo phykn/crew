@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // A list that glides to its bottom as it grows, while the user is there, and stays put once they scroll up to read
 export function useStickToBottom<T extends HTMLElement>(reset: unknown[]) {
@@ -68,10 +68,16 @@ export function useStickToBottom<T extends HTMLElement>(reset: unknown[]) {
     };
   }, [follow]);
 
-  // A new session or view starts at its bottom
+  // A new session or view starts at its bottom, there at once rather than gliding past all of it
   useLayoutEffect(() => {
     stuck.current = true;
-    follow();
+    stop();
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    placed.current = el.scrollTop;
+    measure(el);
+    setAway(false);
   }, reset);
 
   const onScroll = useCallback(() => {

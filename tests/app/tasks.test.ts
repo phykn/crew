@@ -1,10 +1,13 @@
+import crypto from 'node:crypto';
 import { expect, test, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   assigns,
   judges,
+  limited,
   broken,
+  fails,
   type fakeCrew,
   handback,
   never,
@@ -16,6 +19,7 @@ import {
   words,
 } from '../support';
 import { DiskFiles } from '../../src/backend/adapters/files/files';
+import { say } from '../../src/frontend/locale';
 import { usage } from '../../src/backend/domain/usage';
 
 const snapshot = (dir: string) => new DiskFiles().snapshot(dir);
@@ -193,6 +197,128 @@ test("지휘's question to the user waits on a card under 통역's message, and 
   expect(store.readQuestion(id).answer).toBe('cancel');
 });
 
+test("지휘's question takes an answer in the user's own words, and hands it on as such", async () => {
+  let asked: Promise<unknown> = Promise.resolve();
+  const asks: Turn = () => {
+    asked = fake.tools.get('ask_user')!({ question: '어느 쪽인가요?', options: ['화면', '서버'] });
+    return new Promise(() => {});
+  };
+  const { store, fake, chat, s } = openChat({ 지휘: [asks] });
+  const task = chat.tasks.open(s.id, '조사', 'r');
+  await vi.waitFor(() => expect(store.openQuestionIds(s.id, task.id)).toHaveLength(1));
+  const [id] = store.openQuestionIds(s.id, task.id);
+  expect(store.readQuestion(id).payload).toMatchObject({ free: true });
+  expect(() => chat.questions.answer(id, '  ')).toThrow('not one of the options');
+  chat.questions.answer(id, ' 둘 다 아니고 게이트웨이 ');
+  expect(await asked).toMatchObject({
+    content: [{ text: 'The user answered in their own words: 둘 다 아니고 게이트웨이' }],
+  });
+});
+
+test.each([
+  ['login', { error: 'authentication_failed', status: 401 }, 'chat.noLogin'],
+  ['billing', { error: 'billing_error', status: 400 }, 'chat.billing'],
+])(
+  'a task that meets a %s problem stops at once with that as its reason, and goes on once it is put right',
+  async (_n, o, code) => {
+    const { store, fake, chat, s } = openChat({
+      조사: [fails('no', o), handback('r', { summary: '조사' })],
+      통역: [reply('멈춤 보고'), reply('끝 보고')],
+    });
+    const task = chat.tasks.start(s.id, 'research', '조사', 'r');
+    await vi.waitFor(() =>
+      expect(store.listMessages(s.id).at(-1)).toMatchObject({ text: '멈춤 보고', taskId: task.id }),
+    );
+    expect(fake.calls.filter((c) => c.role === '조사')).toHaveLength(1);
+    expect(store.readTask(task.id).status).toBe('stopped');
+    expect(chat.tasks.progress(s.id)[0].why).toMatchObject({ code: 'task.blocked', why: { code } });
+    expect(chat.tasks.resume(task.id)).toBe(true);
+    await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
+  },
+);
+
+test('a limit met by one of two steps side by side stops the other too, so the task pauses at once', async () => {
+  const { store, chat, p, s } = openChat({
+    '코드 작성': [handback('c', { summary: 'x' })],
+    '코드 검토': [limited()],
+    시험: [never],
+    통역: [reply('보고')],
+  });
+  const task = chat.tasks.start(s.id, 'code', 't', 'r', store.readMember(p.id, 'coder'), true);
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('stopped'));
+  expect(store.lastSay(task.id)!.code).toBe('task.limit');
+  expect(store.listStepRuns(task.id).some((r) => r.status === 'running')).toBe(false);
+});
+
+test('a task stopped and resumed while a limit is settling goes on instead of failing on the pause it left', async () => {
+  const pass = handback('v', { summary: '통과', verdict: 'pass', checks: ['ok'] });
+  const { store, chat, p, s } = openChat({
+    '코드 작성': [handback('c', { summary: 'x' })],
+    '코드 검토': [limited(), pass],
+    시험: [never, pass],
+    통역: [reply('보고')],
+  });
+  const finish = store.finishStepRun.bind(store);
+  let cuts = 0;
+  vi.spyOn(store, 'finishStepRun').mockImplementation((id, status, ...rest) => {
+    finish(id, status, ...rest);
+    if (status !== 'stopped' || ++cuts !== 2) return;
+    chat.tasks.stop(task.id);
+    chat.tasks.resume(task.id);
+  });
+  const task = chat.tasks.start(s.id, 'code', 't', 'r', store.readMember(p.id, 'coder'), true);
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
+});
+
+test('an overloaded service is tried again after the waits, and the failure names it and carries its task', async () => {
+  const busy = fails('API Error: 529 Overloaded', { error: 'rate_limit', status: 529 });
+  const { store, fake, chat, s } = openChat({ 조사: [busy, busy, busy, busy], 통역: [reply('실패 보고')] });
+  chat.tasks.retryWaits = [0, 0, 0];
+  const task = chat.tasks.start(s.id, 'research', '조사', 'r');
+  await vi.waitFor(() => expect(store.listMessages(s.id).at(-1)).toMatchObject({ text: '실패 보고', taskId: task.id }));
+  expect(store.readTask(task.id).status).toBe('failed');
+  expect(fake.calls.filter((c) => c.role === '조사')).toHaveLength(4);
+  expect(say(store.lastSay(task.id)!)).toBe(
+    '조사 업무 실패: 조사가 3번 다시 시도해도 실패했습니다. 마지막 오류: 모델 서비스가 붐비거나 문제가 있었습니다',
+  );
+  expect(fake.calls.at(-1)!.prompt).toContain('the last error: the model service was overloaded or in trouble');
+});
+
+test('a restart that cut tasks says so once in the chat of each session, and once for an answer or a report it cut', async () => {
+  const { store, chat, db, paths, p, s } = openChat({ 조사: [never, never], 통역: [never] });
+  chat.tasks.start(s.id, 'research', '하나', 'r');
+  chat.tasks.start(s.id, 'research', '둘', 'r');
+  const other = chat.createSession(p.id);
+  void chat.send(other.id, '설명해줘');
+  const third = chat.createSession(p.id);
+  const told = store.createTask({
+    sessionId: third.id,
+    kind: 'research',
+    title: '셋',
+    request: 'r',
+    workflow: chat.workflows.shipped[0],
+  });
+  for (const status of ['running', 'done'] as const) store.writeTaskStatus(told.id, status, '', { code: 'task.done' });
+  await vi.waitFor(() => expect(chat.runs.live(other.id)).toBeDefined());
+  const { store: after, chat: again, fake } = reopenChat({ db, paths }, { 통역: [reply('셋 보고')] });
+  const last = (id: number) => after.listMessages(id).map((m) => m.say && [m.say.code, m.taskId, say(m.say)]);
+  expect(last(s.id)).toEqual([
+    [
+      'chat.restarted',
+      null,
+      '앱이 닫혀 하나, 둘 업무가 멈췄습니다. 업무 카드의 재개 버튼으로 멈춘 곳부터 이어서 할 수 있습니다.',
+    ],
+  ]);
+  expect(last(other.id).at(-1)).toEqual(['chat.restarted', null, '앱이 닫혀 답변이 끊겼습니다. 다시 시도해 주세요.']);
+  expect(last(third.id)).toEqual([['chat.untold', told.id, '셋 업무는 끝났지만, 앱이 닫혀 결과를 전하지 못했습니다.']]);
+  // Sent again, the report is given as it would have been
+  await again.retry(third.id);
+  expect(fake.calls[0].prompt).toContain(`[Task #${told.id} finished]`);
+  expect(after.listMessages(third.id).at(-1)).toMatchObject({ text: '셋 보고', taskId: told.id });
+  // The next start finds nothing more to say
+  expect(reopenChat({ db, paths }).store.listMessages(s.id)).toHaveLength(1);
+});
+
 test('a task past its loop limit goes back to 지휘 once to re-plan, and stops for the user when it fails again', async () => {
   const opens = opening(() => fake, { title: '검색 개선' });
   const again = handback('claude-review', { summary: '범위 누락', verdict: 'rework', points: ['빈 검색어'] });
@@ -309,18 +435,19 @@ test('a step queued before a stop is not run again by the resume', async () => {
 });
 
 test('a usage limit pauses the task and 통역 reports what is done and left; usage adds up per role and model', async () => {
-  const limited: Turn = (p, o) => [
-    { type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } } as never,
-    ...(reply('', 'r')(p, o) as never[]),
-  ];
+  const lifts = Math.floor(Date.now() / 1000) + 3600;
   const { store, fake, chat, s } = openChat({
     지휘: [handback('p', { summary: '계획 완료' })],
-    '코드 검토': [limited],
+    '코드 검토': [limited(lifts)],
     통역: [reply('한도 보고')],
   });
   const task = chat.tasks.start(s.id, 'code', '검색', 'r');
   await vi.waitFor(() => expect(fake.calls.at(-1)!.role).toBe('통역'));
   expect(store.readTask(task.id).status).toBe('stopped');
+  // No retry was spent on it, and the card says until when
+  expect(fake.calls.filter((c) => c.role === '코드 검토')).toHaveLength(1);
+  expect(chat.tasks.progress(s.id)[0].why).toEqual({ code: 'task.limit', title: '검색', until: lifts * 1000 });
+  await vi.waitFor(() => expect(store.listMessages(s.id).at(-1)).toMatchObject({ text: '한도 보고', taskId: task.id }));
   const report = fake.calls.at(-1)!.prompt;
   expect(report).toContain(`[Task #${task.id} paused]`);
   expect(report).toContain('계획 완료');
@@ -414,7 +541,7 @@ test('a step cut off right after saving resumes from that step and checks the sa
     request: 'r',
     workflow: chat.workflows.shipped.find((w) => w.kind === 'code')!,
   });
-  store.writeBaseline(task.id, snapshot(project));
+  store.writeBaseline(task.id, await snapshot(project));
   const member = (key: string) => store.readMember(p.id, key).id;
   store.finishStepRun(store.startStepRun(task.id, 'plan', member('conductor')), 'done', {
     summary: '계획',
@@ -562,7 +689,7 @@ test('a step that ends first leaves the write reservation of the step still at w
     request: 'r',
     workflow: { kind: 'code', label: '둘', use: 'u', steps: [step('make', 'coder'), step('check', 'tester')] },
   });
-  store.writeBaseline(task.id, snapshot(project));
+  store.writeBaseline(task.id, await snapshot(project));
   void chat.tasks.drive(task.id);
   const locks = chat.runs.locksOf(p);
   await vi.waitFor(() => expect(store.listStepRuns(task.id).find((r) => r.stepId === 'check')?.status).toBe('done'));
@@ -628,24 +755,20 @@ test('a step that keeps handing back without what the next step needs fails with
 });
 
 test('a stop pressed while a usage limit is settling stops the task instead of leaving it stopping', async () => {
-  const limited: Turn = (p, o) => [
-    { type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } } as never,
-    ...(reply('', 'r')(p, o) as never[]),
-  ];
   const { store, chat, p, s } = openChat({
     '코드 작성': [handback('c', { summary: 'x' })],
-    '코드 검토': [limited],
+    '코드 검토': [limited()],
     시험: [never],
     통역: [reply('보고')],
   });
+  const finish = store.finishStepRun.bind(store);
+  vi.spyOn(store, 'finishStepRun').mockImplementation((id, status, ...rest) => {
+    finish(id, status, ...rest);
+    if (status === 'stopped') chat.tasks.stop(task.id);
+  });
   const task = chat.tasks.start(s.id, 'code', 't', 'r', store.readMember(p.id, 'coder'), true);
-  await vi.waitFor(() =>
-    expect(store.listStepRuns(task.id).map((r) => `${r.stepId} ${r.status}`)).toEqual(
-      expect.arrayContaining(['review stopped', 'test running']),
-    ),
-  );
-  chat.tasks.stop(task.id);
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('stopped'));
+  expect(store.lastSay(task.id)!.code).toBe('task.stopped');
   expect(chat.tasks.resume(task.id)).toBe(true);
   chat.tasks.stop(task.id);
 });
@@ -658,4 +781,75 @@ test('an error nobody expected ends the task with its words, instead of leaving 
   const task = chat.tasks.start(s.id, 'code', 't', 'r');
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('failed'));
   expect(JSON.stringify(store.listEvents(s.id))).toContain('disk gone');
+});
+
+test("a file one task made goes to the next only once the first task's version is kept, stopped or not", async () => {
+  let release = () => {};
+  const signal = new AbortController().signal;
+  const write =
+    (text: string, end: (options: Parameters<Turn>[1]) => Promise<void>): Turn =>
+    async (prompt, options) => {
+      const file = path.join(project, 'a.js');
+      for (let i = 0; i < 2; i++) {
+        const said = await options.canUseTool!('Write', { file_path: file, content: text }, { signal } as never);
+        if (said!.behavior === 'allow') break;
+      }
+      fs.writeFileSync(file, text);
+      await end(options);
+      return handback('c', { summary: text })(prompt, options);
+    };
+  const { store, chat, p, s, project } = openChat(
+    {
+      통역: [reply('보고'), reply('보고')],
+      '코드 작성': [write('one', () => new Promise((r) => (release = r)))],
+      시험: [write('two', async () => {})],
+    },
+    { files: { 'a.js': 'zero' } },
+  );
+  const step = (role: string) => ({ id: 'make', role, label: 'make', does: 'd', after: [], loops: 3, requires: [] });
+  const make = (role: string) => {
+    const workflow = { kind: 'code', label: '', use: '', steps: [{ ...step(role), verdict: false }] };
+    return chat.tasks.create(s.id, 'code', role, 'r', workflow);
+  };
+  // Writing is outside the tester's role, so no card may hold it up here
+  store.setMode(p.id, 'auto');
+  chat.members.setPermissions(store.readMember(p.id, 'tester').id, { write: 'project' });
+  const first = make('coder');
+  await vi.waitFor(() => expect(fs.readFileSync(path.join(project, 'a.js'), 'utf8')).toBe('one'));
+  // From here a snapshot takes a while, as in a big project
+  const { files } = chat;
+  const snapshot = files.snapshot.bind(files);
+  files.snapshot = async (dir) => {
+    await new Promise((r) => setTimeout(r, 60));
+    return snapshot(dir);
+  };
+  const second = make('tester');
+  const log = () => store.listEvents(s.id).map((e) => e.kind);
+  await vi.waitFor(() => expect(log()).toContain('waiting'));
+  chat.tasks.stop(first.id);
+  release();
+  await vi.waitFor(() => expect(fs.readFileSync(path.join(project, 'a.js'), 'utf8')).toBe('two'));
+  const one = store.versionSnapshot(store.latestVersion(first.id)!.id)['a.js'];
+  expect(one).toBe(crypto.createHash('sha1').update('one').digest('hex'));
+  await vi.waitFor(() => expect(store.latestVersion(second.id)?.files).toEqual(['a.js']));
+});
+
+test('a task cut before its start was kept has it kept when it resumes, and one whose folder is gone fails saying so', async () => {
+  const { store, chat, s, project } = openChat(
+    { 통역: [reply('보고'), reply('보고')], 조사: [handback('r', { summary: '조사' })] },
+    { files: { 'a.js': 'a' } },
+  );
+  const [step] = chat.workflows.shipped.find((w) => w.kind === 'research')!.steps;
+  const workflow = { kind: 'research', label: '', use: '', steps: [{ ...step, role: 'researcher' }] };
+  const task = store.createTask({ sessionId: s.id, kind: 'research', title: 't', request: 'r', workflow });
+  store.recoverInterrupted();
+  store.writeTaskStatus(task.id, 'stopped', '', { code: 'task.restarted' });
+  expect(chat.tasks.resume(task.id)).toBe(true);
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
+  expect(Object.keys(store.readBaseline(task.id))).toEqual(['a.js']);
+
+  fs.rmSync(project, { recursive: true });
+  const gone = chat.tasks.create(s.id, 'research', 't', 'r', workflow);
+  await vi.waitFor(() => expect(store.readTask(gone.id).status).toBe('failed'));
+  expect(JSON.stringify(store.lastSay(gone.id))).toContain('ENOENT');
 });

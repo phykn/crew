@@ -5,13 +5,13 @@ crew runs on the [OpenCode](https://opencode.ai) you already use, with your own 
 ## Which OpenCode
 
 - crew works with OpenCode 1.18, 1.19, and 2.2, the versions its guard was checked against. OpenCode 2 has no Windows build.
-- It finds the program on its own, or takes the path you enter in **Connect → OpenCode**.
+- It finds the program on its own, or takes the path you enter in **Connect → OpenCode → Set where OpenCode is**.
 - With no OpenCode installed, or another version, it uses the OpenCode 1 it carries.
 - The first time, OpenCode may take a few minutes to get ready.
 
 ## Picking a model
 
-Select a model in **Connect → OpenCode** and choose **Use this**. The list holds the models that can call tools, local ones first, and shows each one's provider and whether it reads images. A hosted model sends your prompts and attachments to its provider.
+In **Connect → OpenCode**, press **Show the models I can use** (this starts OpenCode; the first time can take a few minutes), select a model, and choose **Use this**. The list holds the models that can call tools, local ones first, and shows each one's provider and whether it reads images. A hosted model sends your prompts and attachments to its provider.
 
 ## What the guard checks
 

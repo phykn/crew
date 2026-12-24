@@ -10,9 +10,10 @@ const around = (deg, d) => ({
 const place = (kind, deg, d, more) => ({ kind, ...around(deg, d), ...more });
 
 // Seats round the fire, each a rug a person sits on cross-legged, far enough apart that two sitters never crowd
-export const RUGS = [15, 85, 155, 225, 295].map((deg) => around(deg, 3.3));
+export const RUGS = [20, 85, 155, 225, 295].map((deg) => around(deg, 3.3));
 
-export const TORCHES = [...Array(6)].map((_, i) => around(30 + i * 60, 7.6));
+// Six in a ring, the first turned a little so its flame stands clear of the rug before it
+export const TORCHES = [24, 90, 150, 210, 270, 330].map((deg) => around(deg, 7.6));
 // A torch's cup stands this high, a little over everyone's heads, with its flame on top
 export const TORCH_TOP = 50;
 
@@ -36,7 +37,7 @@ export const blocked = (x, y) =>
   Math.hypot(x - FIRE.x, y - FIRE.y) > GROUND || SOLID.some((s) => Math.hypot(x - s.x, y - s.y) < s.r + 0.35);
 
 // Every ridge runs along y, so each tent's open end faces the camera and the fire behind it
-const TENTS = [place('tent', 227, 11.8), place('tent', 256, 11.4), place('tent', 302, 11.4)];
+const TENTS = [place('tent', 227, 11.8), place('tent', 256, 11.4)];
 const TENT_LANTERNS = TENTS.map((t) => ({ kind: 'lantern', x: t.x + 1, y: t.y + 1.9 }));
 // Three staggered rows with a fixed rhythm of heights read as a treeline, not scatter
 const TREELINE = [0, 1, 2].flatMap((row) =>
@@ -76,6 +77,7 @@ export const WILDS = [
   ...grove(92, 14.5, [1.3, 1, 0.8]),
   ...grove(-2, 14.5, [0.9, 1.3, 1]),
   ...grove(140, 12.8, [1, 1.2]),
+  ...grove(303, 12.6, [1, 1.25, 0.9]),
   ...grove(318, 13.4, [1.1, 0.9]),
   place('wagon', 152, 11),
   place('drum', 240, 10.4),

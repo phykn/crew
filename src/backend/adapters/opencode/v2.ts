@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Ask, OpenCodeApi, OpenCodeShape, Turn } from './api';
-import { openCodeModelRef, toolPrefix, pluginName, sortModels } from './api';
+import { joined, openCodeFailure, openCodeModelRef, toolPrefix, pluginName, sortModels } from './api';
 
 const list = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item) });
 const model = z.looseObject({
@@ -45,10 +45,7 @@ const toAsk = (p: z.infer<typeof asked>): Ask => ({
   call: p.source?.messageID && p.source.id ? { message: p.source.messageID, id: p.source.id } : undefined,
 });
 const textOf = (parts: z.infer<typeof content>) =>
-  parts
-    .filter((part) => part.type === 'text')
-    .map((part) => part.text ?? '')
-    .join('');
+  joined(parts.filter((part) => part.type === 'text').map((part) => part.text));
 
 // OpenCode 2's own tools that ask before they run (write and its worktree removal ask as edit); its shell is left out
 // for crew's own, since it runs a command it reads as only changing folder unasked, and a member's skills are in its prompt
@@ -194,13 +191,15 @@ export const v2: OpenCodeShape = {
         }
         return {
           done: !!fresh?.time.completed,
-          text: fresh ? textOf(fresh.content) : '',
-          error: fresh?.error ? JSON.stringify(fresh.error).slice(0, 500) : undefined,
+          text: joined(replies.map((reply) => textOf(reply.content)).reverse()),
+          error: fresh?.error ? openCodeFailure(fresh.error) : undefined,
           tokens,
         };
       },
 
+      // A piece of text does not say which stretch it is of, so what happens in between parts them
       reader() {
+        let block = 0;
         return (data) => {
           const parsed = event.safeParse(data);
           if (!parsed.success) return undefined;
@@ -212,7 +211,8 @@ export const v2: OpenCodeShape = {
           }
           if (!body?.sessionID) return undefined;
           if (type === 'session.text.delta' && typeof body.delta === 'string')
-            return { kind: 'text', session: body.sessionID, delta: body.delta };
+            return { kind: 'text', session: body.sessionID, block: String(block), delta: body.delta };
+          if (/^session\.(text\.(started|ended)|reasoning|step|tool)/.test(type)) block++;
           if (type === 'session.execution.succeeded' || type === 'session.execution.failed')
             return { kind: 'idle', session: body.sessionID };
           return undefined;
@@ -288,7 +288,7 @@ export const v2: OpenCodeShape = {
               idle++;
               continue;
             }
-            if (turn.error?.includes('429')) return 'rate';
+            if (turn.error?.status === 429) return 'rate';
             return turn.error || !turn.text.trim() ? 'failed' : 'ok';
           }
           return 'failed';

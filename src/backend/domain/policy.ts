@@ -54,7 +54,7 @@ const CHECKER_FORBIDDEN: [RegExp, string][] = [
 ];
 // A pip install is safe only into a virtual environment named by its path
 const VENV_PIP =
-  /(?:[\w.-]*[\\/])?\.?venv[\\/](?:Scripts|bin)[\\/](?:python[\d.]*(?:\.exe)?\s+-m\s+pip|pip[\d.]*(?:\.exe)?)\s+install\b/gi;
+  /\.?venv[\\/](?:Scripts|bin)[\\/](?:python[\d.]*(?:\.exe)?\s+-m\s+pip|pip[\d.]*(?:\.exe)?)\s+install\b/gi;
 const SILENT = ['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty', 'nul', '$null'];
 const EDITS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 // A path the shell builds, such as ~/x, $HOME/x, or a/%X%/b, which cannot be resolved here

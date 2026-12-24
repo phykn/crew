@@ -1,13 +1,19 @@
-import { BrowserWindow, Notification, clipboard, dialog, ipcMain, shell } from 'electron';
+import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell } from 'electron';
 import path from 'node:path';
 import { z } from 'zod';
 import { campState } from './camp';
+import { questionShown, quitNow } from './leave';
+import { setMenu } from './menu';
+import { reveal, sendCommand } from './window';
 import type { Chat } from '../../app/chat';
+import type { Store } from '../sqlite/store';
 import { Config } from '../../domain/crew';
 import { PROVIDERS } from '../../domain/providers';
-import { IMAGE_TYPES, MODELS, MODES, Names } from '../../../shared';
+import { IMAGE_TYPES, MAX_MESSAGE, MODELS, MODES, MenuWords, Names, View } from '../../../shared';
 
 const id = z.number().int().positive();
+// The last line of the log the window has, so only later ones are sent
+const since = z.number().int().min(0).optional();
 const provider = z.enum(PROVIDERS.map((p) => p.id) as [(typeof PROVIDERS)[number]['id']]);
 // The window writes as the user; names on record are keys the screen words
 const USER = { name: 'user' };
@@ -15,24 +21,61 @@ const USER = { name: 'user' };
 // The run's argument type comes from its schema, so the two cannot drift apart
 const handle = <S extends z.ZodType, R>(args: S, run: (a: z.infer<S>) => R) => ({ args, run });
 
-// Every call the window can make, with the schema its arguments must pass
+// In the user's own editor; a system that has none for the file shows where it is instead
+async function openFile(file: string) {
+  if (await shell.openPath(file)) shell.showItemInFolder(file);
+}
+
+// The first language the user's system is set to, among the two the window speaks; --lang names another
+const systemLang = () =>
+  /^ko\b/i.test(app.commandLine.getSwitchValue('lang') || app.getPreferredSystemLanguages()[0] || '') ? 'ko' : 'en';
+
+// Held while they show: one the garbage collector takes no longer hears its click
+const notes = new Set<Notification>();
+
+// The window's own state, answered from the record alone, so the window draws before the crew is ready
+export function windowHandlers(store: Store, win: () => BrowserWindow | null) {
+  const readView = () => View.parse(JSON.parse(store.readSetting('view') ?? '{}'));
+  return {
+    // The window's language, the system's until the user picks one
+    'lang.read': handle(z.undefined(), () => z.enum(['ko', 'en']).catch(systemLang).parse(store.readSetting('lang'))),
+    'lang.write': handle(z.enum(['ko', 'en']), (a) => store.writeSetting('lang', a)),
+    'view.read': handle(z.undefined(), () => readView()),
+    'view.write': handle(View, (a) => store.writeSetting('view', JSON.stringify({ ...readView(), ...a }))),
+    'window.words': handle(MenuWords, (a) => setMenu(a, sendCommand)),
+    // A report or a card that comes while the user is in another window would otherwise wait unseen
+    'window.notify': handle(
+      z.object({ sessionId: id, questionId: id.optional(), title: z.string(), body: z.string() }),
+      (a) => {
+        const w = win();
+        if (!w || w.isFocused() || !Notification.isSupported()) return;
+        const note = new Notification({
+          title: a.title,
+          body: a.body.length > 200 ? `${a.body.slice(0, 200)}…` : a.body,
+        });
+        note.on('close', () => notes.delete(note));
+        note.on('click', () => {
+          notes.delete(note);
+          reveal();
+          if (!store.hasSession(a.sessionId)) return;
+          const session = store.readSession(a.sessionId);
+          const project = store.projectOf(a.sessionId);
+          w.webContents.send('navigate', { view: 'chat', project, session, questionId: a.questionId });
+        });
+        notes.add(note);
+        note.show();
+      },
+    ),
+    // The question before a quit: the window has it up, and the user's yes
+    'window.asked': handle(z.undefined(), () => questionShown()),
+    'window.quit': handle(z.undefined(), () => quitNow()),
+  };
+}
+
+// Every other call the window can make, with the schema its arguments must pass
 export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
   const { store, crew, members, workflows, wiki, tasks } = chat;
   return {
-    // A report or a card that comes while the user is in another window would otherwise wait unseen
-    'window.notify': handle(z.object({ title: z.string(), body: z.string() }), (a) => {
-      const w = win();
-      if (!w || w.isFocused() || !Notification.isSupported()) return;
-      const note = new Notification({
-        title: a.title,
-        body: a.body.length > 200 ? `${a.body.slice(0, 200)}…` : a.body,
-      });
-      note.on('click', () => {
-        w.show();
-        w.focus();
-      });
-      note.show();
-    }),
     'projects.list': handle(z.undefined(), () => store.listProjects()),
     // The window's only door onto the clipboard, so what lands there is a copy the user asked for
     'clipboard.write': handle(z.object({ text: z.string().max(200_000) }), (a) => clipboard.writeText(a.text)),
@@ -53,19 +96,24 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'projects.remove': handle(z.object({ projectId: id }), (a) => chat.removeProject(a.projectId)),
     // Projects, then their sessions, then each session's agent sessions
     'tree.list': handle(z.undefined(), () =>
-      store.listProjects().map((project) => ({
-        project,
-        sessions: store.listSessions(project.id).map((session) => ({
-          session,
-          agents: store.listAgentTree(session.id).map((a) => {
-            const m = store.readMemberById(a.memberId);
-            return { ...a, role: crew.defOf(m).role, nickname: crew.nicknameOf(m) };
-          }),
-        })),
-      })),
+      store.listProjects().map((project) => {
+        const who = new Map(
+          store.listMembers(project.id).map((m) => [m.id, { role: crew.defOf(m).role, nickname: crew.nicknameOf(m) }]),
+        );
+        return {
+          project,
+          sessions: store.listSessions(project.id).map((session) => ({
+            session,
+            agents: store.listAgentTree(session.id).map((a) => ({ ...a, ...who.get(a.memberId)! })),
+          })),
+        };
+      }),
     ),
     'sessions.list': handle(z.object({ projectId: id }), (a) => store.listSessions(a.projectId)),
     'sessions.create': handle(z.object({ projectId: id }), (a) => chat.createSession(a.projectId)),
+    'sessions.rename': handle(z.object({ sessionId: id, title: z.string().trim().min(1).max(80) }), (a) =>
+      chat.renameSession(a.sessionId, a.title),
+    ),
     'sessions.impact': handle(z.object({ sessionId: id }), (a) => store.impact(a)),
     'sessions.delete': handle(z.object({ sessionId: id }), (a) => chat.deleteSession(a.sessionId)),
     'last.read': handle(
@@ -75,9 +123,6 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'last.write': handle(z.object({ projectId: id.optional(), sessionId: id.optional() }), (a) =>
       store.writeSetting('last', JSON.stringify(a)),
     ),
-    // The window's language, kept with the record so it opens the way it was left
-    'lang.read': handle(z.undefined(), () => (store.readSetting('lang') === 'en' ? 'en' : 'ko')),
-    'lang.write': handle(z.enum(['ko', 'en']), (a) => store.writeSetting('lang', a)),
     'messages.list': handle(z.object({ sessionId: id }), (a) => store.listMessages(a.sessionId)),
     // A window coming back to a session learns whether the interpreter is still answering there
     'messages.busy': handle(z.object({ sessionId: id }), (a) => !!chat.runs.live(a.sessionId)),
@@ -86,7 +131,7 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
       z
         .object({
           sessionId: id,
-          text: z.string().trim().max(20_000),
+          text: z.string().trim().max(MAX_MESSAGE),
           images: z
             .array(z.object({ mediaType: z.enum(IMAGE_TYPES), data: z.string().min(1).max(7_000_000) }))
             .max(5)
@@ -97,6 +142,10 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
         void chat.send(a.sessionId, a.text, a.images);
       },
     ),
+    // Asks the last message again, as once the user has logged in, without saying it twice in the chat
+    'messages.retry': handle(z.object({ sessionId: id }), (a) => {
+      void chat.retry(a.sessionId);
+    }),
     // Stops only the interpreter's answer; tasks it started go on and have their own stop
     'messages.stop': handle(z.object({ sessionId: id }), (a) => {
       void chat.runs.live(a.sessionId)?.stop();
@@ -108,7 +157,9 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
       const sessionId = store.dismissTask(a.id);
       if (sessionId !== null) chat.emit('changed', { topic: 'tasks', sessionId });
     }),
-    'tasks.versions': handle(z.object({ id }), (a) => tasks.versions(a.id)),
+    'tasks.progress': handle(z.object({ sessionId: id }), (a) => tasks.progress(a.sessionId)),
+    'tasks.results': handle(z.object({ sessionId: id }), (a) => tasks.results(a.sessionId)),
+    'changes.list': handle(z.object({ taskId: id, versionId: id }), (a) => tasks.changed(a.taskId, a.versionId)),
     'changes.file': handle(z.object({ taskId: id, versionId: id, file: z.string().min(1) }), (a) =>
       tasks.change(a.taskId, a.versionId, a.file),
     ),
@@ -130,31 +181,46 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
       (a) => tasks.notes(a.taskId, a.versionId, a.notes),
     ),
     'tasks.revert': handle(z.object({ id }), (a) => tasks.revert(a.id)),
+    'tasks.putBack': handle(z.object({ id }), (a) => tasks.revert(a.id, true)),
     'wiki.list': handle(z.object({ projectId: id }), (a) => wiki.list(a.projectId)),
     'wiki.timeline': handle(z.object({ projectId: id }), (a) => wiki.timeline(a.projectId)),
     'wiki.graph': handle(z.object({ projectId: id }), (a) => wiki.graph(a.projectId)),
     'memories.list': handle(z.object({ projectId: id, memberId: id.optional() }), (a) =>
       wiki.memories(a.projectId, a.memberId),
     ),
+    // Named by title or member, never by path, so nothing outside the project's .crew folder opens
+    'wiki.open': handle(z.object({ projectId: id, title: z.string().min(1).max(500) }), (a) =>
+      openFile(wiki.docFile(a.projectId, a.title)),
+    ),
+    'memories.open': handle(z.object({ projectId: id, memberId: id }), (a) =>
+      openFile(wiki.notesFile(a.projectId, a.memberId)),
+    ),
     'usage.list': handle(z.object({ sessionId: id }), (a) => chat.runs.spend(a.sessionId)),
     'workflows.kinds': handle(z.undefined(), () => workflows.shipped.map((w) => ({ kind: w.kind, label: w.label }))),
-    'workflows.read': handle(z.object({ projectId: id, kind: z.string() }), (a) =>
-      workflows.current(a.projectId, a.kind),
-    ),
+    'workflows.read': handle(z.object({ projectId: id, kind: z.string() }), (a) => workflows.read(a.projectId, a.kind)),
     'workflows.save': handle(
       z.object({
         projectId: id,
         kind: z.string(),
         base: z.number().int().min(0),
         rules: z.unknown(),
-        layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
+        layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
+        reason: z.string().optional(),
       }),
       (a) => workflows.save({ ...a, by: USER, scope: 'future' }),
     ),
-    'camp.state': handle(z.object({ sessionId: id }), (a) => campState(chat, a.sessionId)),
-    'events.list': handle(z.object({ sessionId: id }), (a) => store.listEvents(a.sessionId)),
+    'camp.state': handle(z.object({ sessionId: id, after: since }), (a) => campState(chat, a.sessionId, a.after)),
+    'events.list': handle(z.object({ sessionId: id, after: since }), (a) => store.listEvents(a.sessionId, a.after)),
     'questions.answer': handle(z.object({ id, choice: z.string().min(1) }), (a) =>
       chat.questions.answer(a.id, a.choice),
+    ),
+    // Every card waiting for the user, in any session of any project
+    'questions.waiting': handle(z.undefined(), () =>
+      store.listWaiting().map((q) => ({
+        id: q.id,
+        session: store.readSession(q.sessionId),
+        project: store.projectOf(q.sessionId),
+      })),
     ),
     'crew.names': handle(Names, (a) => {
       crew.useNames(a);
@@ -209,11 +275,13 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
   };
 }
 
-export type Handlers = ReturnType<typeof createHandlers>;
+type CrewHandlers = ReturnType<typeof createHandlers>;
+type WindowHandlers = ReturnType<typeof windowHandlers>;
+export type Handlers = WindowHandlers & CrewHandlers;
 
-export function registerHandlers(handlers: Handlers) {
+export function registerHandlers(own: WindowHandlers, crew: Promise<CrewHandlers>) {
   ipcMain.handle('call', async (_event, name: string, args: unknown) => {
-    const handler = handlers[name as keyof Handlers];
+    const handler = own[name as keyof WindowHandlers] ?? (await crew)[name as keyof CrewHandlers];
     if (!handler) throw new Error(`unknown call ${name}`);
     // The window is untrusted input: nothing reaches a handler without passing its schema
     return (handler.run as (a: unknown) => unknown)(handler.args.parse(args));

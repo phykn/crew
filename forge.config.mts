@@ -7,7 +7,7 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { bundleOpenCode } from './scripts/opencode.mjs';
+import { bundleClaude, bundleOpenCode } from './scripts/programs.mjs';
 import { VITE } from './scripts/vite.mjs';
 
 const config: ForgeConfig = {
@@ -21,9 +21,11 @@ const config: ForgeConfig = {
   },
   rebuildConfig: {},
   hooks: {
-    // buildPath is resources/app, so the program lands beside it in resources/opencode
-    packageAfterCopy: async (_config, buildPath, _electron, platform, arch) =>
-      bundleOpenCode(platform, arch, path.dirname(buildPath)),
+    // buildPath is resources/app, so the programs land beside it in resources/opencode and resources/claude
+    packageAfterCopy: async (_config, buildPath, _electron, platform, arch) => {
+      bundleOpenCode(platform, arch, path.dirname(buildPath));
+      bundleClaude(platform, arch, path.dirname(buildPath));
+    },
     // Windows packages one folder, so its contents are lifted into build itself and the app is build/crew.exe; the macOS
     // package stays in its folder, where its makers look for it
     postPackage: async (_config, { platform, outputPaths }) => {

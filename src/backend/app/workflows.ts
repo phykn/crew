@@ -19,6 +19,15 @@ export class Workflows {
     return { version: 0, rules: shipped, layout: null };
   }
 
+  // The same with the shipped rules beside them while they differ, so either can be gone back to
+  read(projectId: number, kind: string) {
+    const now = this.current(projectId, kind);
+    const shipped = this.shipped.find((w) => w.kind === kind);
+    // Read through the schema, so a default written out is no difference
+    const same = shipped && JSON.stringify(Workflow.parse(shipped)) === JSON.stringify(Workflow.parse(now.rules));
+    return { ...now, shipped: shipped && !same ? shipped : null };
+  }
+
   // One place for the editor's and the interpreter's changes, so both make the same kind of version
   save(o: {
     projectId: number;

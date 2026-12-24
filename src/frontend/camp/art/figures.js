@@ -49,7 +49,7 @@ function paint(colors, rows, fire) {
     });
   });
   const canvas = new OffscreenCanvas(W, rows.length);
-  canvas.getContext('2d').putImageData(img, 0, 0);
+  canvas.getContext('2d', { willReadFrequently: true }).putImageData(img, 0, 0);
   return canvas;
 }
 
@@ -63,6 +63,8 @@ export function personPicture(role, pose, frame = 0, fire = 0) {
   }
   return made.get(key);
 }
+
+export const forgetPeople = () => made.clear();
 
 // How many frames a role's pose has
 export const framesOf = (role, pose) => PEOPLE[role].poses[pose].length;

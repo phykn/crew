@@ -17,6 +17,7 @@
   color: var(--text-emphasis);
   font: inherit;
   font-weight: var(--fw-bold);
+  text-shadow: var(--bold);
   cursor: pointer;
 }
 .ui-fold-head:hover {
@@ -28,7 +29,7 @@
 }
 .ui-fold--lg > .ui-fold-head {
   color: var(--text-heading);
-  font-size: var(--fs-lg);
+  font: var(--type-title);
 }
 .ui-fold-chevron {
   flex: none;

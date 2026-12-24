@@ -1,0 +1,57 @@
+.ui-steps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ui-step {
+  position: relative;
+  flex: none;
+  width: var(--mark-lg);
+  height: var(--mark-lg);
+  background: var(--surface-field);
+  border: var(--bw) solid var(--border-control);
+  border-radius: var(--r-sm);
+}
+/* The line from the step before; it takes the colour of the step it leads to */
+.ui-step + .ui-step {
+  margin-left: var(--sp-2);
+}
+.ui-step + .ui-step::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: calc(100% + var(--bw));
+  width: var(--sp-2);
+  height: var(--bw);
+  background: var(--border-control);
+  transform: translateY(-50%);
+}
+.ui-step[data-state='done'] {
+  background: var(--status-ok-edge);
+  border-color: var(--status-ok-text);
+}
+.ui-step[data-state='done']::before {
+  background: var(--status-ok-text);
+}
+.ui-step[data-state='work'] {
+  background: var(--status-ok-bg);
+  border-color: var(--status-ok-text);
+  animation: ui-step-work var(--t-blink) ease-in-out infinite;
+}
+.ui-step[data-state='back'] {
+  background: var(--status-wait-edge);
+  border-color: var(--status-wait-text);
+}
+@keyframes ui-step-work {
+  50% {
+    background: var(--status-ok-edge);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-step[data-state='work'] {
+    animation: none;
+  }
+}

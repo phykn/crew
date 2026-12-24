@@ -1,44 +1,47 @@
-import { useEffect, useState } from 'react';
-import { onNavigate } from './api';
-import { useWorkspace } from './workspace';
+import { type ReactNode, useEffect, useState } from 'react';
+import type { Project, Session } from '../backend/domain/records';
+import { type Leaving, call, onCommand, onNavigate, onQuit } from './api';
+import { type First, useSessions, useWorkspace } from './workspace';
 import { TitleBar } from './components/TitleBar';
 import { ProjectBar } from './components/ProjectBar';
 import { Chat } from './components/Chat';
-import { Legend } from './components/Legend';
 import { Log } from './components/Log';
 import { ProjectTree } from './components/ProjectTree';
-import { Memory } from './components/Memory';
+import { Memory, type MemoryView } from './components/Memory';
 import { WorkflowView } from './components/WorkflowView';
-import { Camp } from './components/Camp';
+import { CampSide } from './components/CampSide';
+import { Elsewhere } from './components/Elsewhere';
+import { Split } from './components/Split';
 import { TabIcon } from './components/Icons';
 import { Changes, type ChangesTarget } from './components/Changes';
 import { Connections } from './components/Connections';
-import { Tab, TabList, TabPanel, Tabs } from './ui/Tabs';
+import { KeptPanel, Tab, TabList, TabPanel, Tabs } from './ui/Tabs';
 import { Confirm } from './ui/Confirm';
-import { Empty } from './ui/Empty';
 import { Button } from './ui/Button';
+import { withKey } from './keys';
 import { t, useLang } from './lang';
+import { type Command, TABS, type Tab as TabName, type View } from '../shared';
 
-const TABS = [
-  ['chat', 'tab.chat'],
-  ['log', 'tab.log'],
-  ['memory', 'tab.memory'],
-  ['workflow', 'tab.workflow'],
-  ['connect', 'tab.connect'],
-] as const;
+const messageBox = () => document.getElementById('composer-text');
+const asking = () => document.querySelector('[role="dialog"], [role="alertdialog"]');
+const isTab = (c: Command): c is TabName => (TABS as readonly string[]).includes(c);
 
-export function App() {
+export function App({ first, view }: { first: First | null; view: View }) {
   useLang();
-  const ws = useWorkspace();
+  const ws = useWorkspace(first);
   const { project, session, members } = ws;
-  const [tab, setTab] = useState('chat');
+  const { sessions, waiting: cards } = useSessions(first, project);
+  const [tab, setTab] = useState<TabName>('chat');
   const [tree, setTree] = useState(false);
+  const [memoryView, setMemoryView] = useState<MemoryView>('wiki');
   // The member whose memory the memory tab shows; null shows everyone's
   const [memoryOf, setMemoryOf] = useState<number | null>(null);
   // The workflow kind the workflow tab shows
   const [kind, setKind] = useState('code');
   // The task the log shows; null shows every task in the session
   const [logTask, setLogTask] = useState<number | null>(null);
+  // Which of its rows it shows: one member's, or those in trouble; null shows every row
+  const [logOnly, setLogOnly] = useState<string | null>(null);
   // A card waits for the user's answer, which the chat tab shows while another tab is open
   const [waiting, setWaiting] = useState(false);
   // The file whose diff the popup shows; the crew keeps working while it is open
@@ -47,94 +50,190 @@ export function App() {
   const [workflowDirty, setWorkflowDirty] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const guard = (go: () => void) => (workflowDirty ? setLeaving(() => go) : go());
+  const [listing, setListing] = useState(false);
+  // The card a notification or a click in the camp was about
+  const [card, setCard] = useState<{ questionId: number } | null>(null);
+  const [quitting, setQuitting] = useState<Leaving | null>(null);
+
+  // Where the keyboard goes once the screen has changed: a tab a key opened, the message box, or the box unless the user
+  // has gone somewhere else meanwhile
+  const [focus, setFocus] = useState<{ on: 'tab' | 'box' | 'free' }>({ on: 'free' });
+  useEffect(() => {
+    if (focus.on === 'tab') return document.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus();
+    const at = document.activeElement;
+    const free = !asking() && (!at || at === document.body || !!at.closest('.project-bar'));
+    if (focus.on === 'box' || free) messageBox()?.focus();
+  }, [focus]);
+  // A session or a project picked: whoever picks one goes on to type in it
+  async function talk(pick: Promise<void> | void) {
+    await pick;
+    setFocus({ on: 'free' });
+  }
+  function newSession() {
+    setTab('chat');
+    void talk(ws.newSession());
+  }
+  const openFolder = () => guard(() => void talk(ws.openFolder()));
+  // The unsaved workflow belongs to the project, so only leaving that asks
+  function openSession(p: Project, sessionId: number) {
+    const go = () => void talk(ws.selectProject(p, sessionId));
+    if (p.id === project?.id) go();
+    else guard(go);
+  }
+  function openPlace(place: { project: Project; session: Session }, questionId?: number) {
+    setTree(false);
+    setChanges(null);
+    setTab('chat');
+    setCard(questionId === undefined ? null : { questionId });
+    if (place.session.id !== session?.id) openSession(place.project, place.session.id);
+  }
+  function run(command: Command) {
+    if (asking()) return;
+    setListing(command === 'sessions' && !!project);
+    if (isTab(command)) setTab(command);
+    if (command === 'message') setTab('chat');
+    if (isTab(command) || command === 'message')
+      setFocus({ on: command === 'chat' || command === 'message' ? 'box' : 'tab' });
+    if (command === 'newSession' && project) newSession();
+    if (command === 'openFolder') openFolder();
+  }
+  useEffect(() => onCommand(run));
+  useEffect(
+    () =>
+      onQuit((ev) => {
+        setQuitting(ev);
+        void call('window.asked');
+      }),
+    [],
+  );
 
   // A task filter belongs to its session, a member filter to its project
-  useEffect(() => setLogTask(null), [session?.id]);
+  useEffect(() => {
+    setLogTask(null);
+    setLogOnly(null);
+  }, [session?.id]);
   useEffect(() => setMemoryOf(null), [project?.id]);
 
   function openLog(taskId: number | null) {
     setLogTask(taskId);
+    setLogOnly(null);
     setTab('log');
   }
 
-  // 통역 moves the window the way the user would by clicking
-  useEffect(
-    () =>
-      onNavigate((ev) => {
-        if (ev.sessionId !== session?.id) return;
-        if (ev.view === 'log') openLog(ev.taskId ?? null);
-        else if (ev.view === 'wiki') setTab('memory');
-        else {
-          setKind(ev.kind ?? 'code');
-          setTab('workflow');
-        }
-      }),
-    [session?.id],
+  // The conversation comes to the front first, since a card in a hidden tab cannot be scrolled to
+  function openCard(questionId: number) {
+    setTab('chat');
+    setCard({ questionId });
+  }
+
+  // 통역 moves the window the way the user would by clicking, and a notification opens what it was about
+  useEffect(() =>
+    onNavigate((ev) => {
+      if (ev.view === 'chat') return openPlace(ev, ev.questionId);
+      if (ev.sessionId !== session?.id) return;
+      if (ev.view === 'log') openLog(ev.taskId ?? null);
+      else if (ev.view === 'wiki') {
+        setMemoryView('wiki');
+        setTab('memory');
+      } else {
+        setKind(ev.kind ?? 'code');
+        setTab('workflow');
+      }
+    }),
   );
 
-  // With nothing open the one thing to do is open a folder, so every tab about a project says so with a button
-  const start = (
+  // With nothing open the one thing to do is open a folder, so the first screen says what comes of it, and every other tab
+  // about a project just offers it
+  const start = (intro?: ReactNode) => (
     <div className="no-project">
-      <Empty>{t('app.noProject')}</Empty>
-      <Button variant="primary" size="lg" onClick={() => guard(ws.openFolder)}>
+      {intro ?? <p>{t('app.noProject')}</p>}
+      <Button variant="primary" size="lg" title={withKey(t('project.open'), 'openFolder')} onClick={openFolder}>
         {t('project.open')}
       </Button>
     </div>
   );
+  const welcome = (
+    <>
+      <h2>{t('app.start.title')}</h2>
+      <p>{t('app.start.what')}</p>
+      <p>
+        {t('app.start.needs')}{' '}
+        <Button variant="link" onClick={() => setTab('connect')}>
+          {t('app.start.connect')}
+        </Button>
+      </p>
+    </>
+  );
 
   return (
     <div className="app">
-      <TitleBar />
+      <TitleBar>
+        {/* The first stop of the Tab key, seen only while it has the focus: the whole crew stands before the message box */}
+        {session && (
+          <Button className="to-message" title={withKey(t('menu.message'), 'message')} onClick={() => run('message')}>
+            {t('menu.message')}
+          </Button>
+        )}
+      </TitleBar>
       <ProjectTree
         open={tree}
         current={session?.id ?? null}
         onOpen={(p, sessionId) => {
           setTree(false);
-          // The unsaved workflow belongs to the project, so only leaving that asks
-          if (p.id === project?.id) void ws.selectProject(p, sessionId);
-          else guard(() => ws.selectProject(p, sessionId));
+          openSession(p, sessionId);
         }}
         onClose={() => setTree(false)}
         onDeleted={ws.afterDelete}
       />
-      <main className="body">
-        <section className="camp" aria-label={t('app.camp')}>
-          <Camp members={members} session={session} onPick={openLog} />
-          {project && (
-            <Legend
-              members={members}
-              onMemory={(id) => {
-                setMemoryOf(id);
-                setTab('memory');
-              }}
-            />
-          )}
-        </section>
+      <Split
+        view={view}
+        camp={
+          <CampSide
+            members={members}
+            project={project}
+            session={session}
+            view={view}
+            onLog={openLog}
+            onCard={openCard}
+            onMemory={(id) => {
+              setMemoryOf(id);
+              setMemoryView('agents');
+              setTab('memory');
+            }}
+          />
+        }
+      >
         <aside className="panel">
           <ProjectBar
             projects={ws.projects}
             project={project}
-            sessions={ws.sessions}
+            sessions={sessions}
             session={session}
-            onProject={(p) => guard(() => ws.selectProject(p))}
-            onOpenFolder={() => guard(ws.openFolder)}
+            waiting={cards}
+            listing={listing}
+            onListing={setListing}
+            onProject={(p) => guard(() => void talk(ws.selectProject(p)))}
+            onOpenFolder={openFolder}
             onOpenList={ws.refreshProjects}
-            onSession={(s) => ws.selectSession(s)}
-            onNewSession={ws.newSession}
+            onSession={(s) => void talk(ws.selectSession(s))}
+            onNewSession={newSession}
             onExplorer={() => setTree(true)}
           />
-          <Tabs className="tabs" value={tab} onValueChange={setTab}>
+          <Elsewhere project={project} session={session} waiting={cards} onOpen={openPlace} />
+          <Tabs className="tabs" value={tab} onValueChange={(v) => setTab(v as TabName)}>
             <TabList>
-              {TABS.map(([value, name]) => {
+              {TABS.map((value) => {
+                const name = t(`tab.${value}`);
                 const marked = value === 'chat' && waiting && !!session;
                 return (
                   <Tab
                     key={value}
                     value={value}
                     icon={<TabIcon tab={value} />}
-                    name={t(name)}
+                    name={name}
+                    title={withKey(name, value)}
                     waiting={marked}
-                    aria-label={marked ? t('tab.waiting', { name: t(name) }) : t(name)}
+                    aria-label={marked ? t('tab.waiting', { name }) : name}
                   />
                 );
               })}
@@ -143,12 +242,14 @@ export function App() {
             <TabPanel value="chat" className="tab-body" forceMount>
               {session ? (
                 <Chat
+                  first={first}
+                  members={members}
                   session={session}
                   mode={project!.mode}
                   onMode={ws.setMode}
                   onWaiting={setWaiting}
                   commands={[
-                    { name: 'clear', label: t('chat.newSession'), run: ws.newSession },
+                    { name: 'clear', label: t('chat.newSession'), run: newSession },
                     { name: 'log', label: t('tab.log'), run: () => setTab('log') },
                     { name: 'memory', label: t('tab.memory'), run: () => setTab('memory') },
                     { name: 'workflow', label: t('tab.workflow'), run: () => setTab('workflow') },
@@ -156,29 +257,50 @@ export function App() {
                   ]}
                   onLog={openLog}
                   onChanges={setChanges}
+                  onConnect={() => setTab('connect')}
+                  show={card}
                 />
               ) : (
-                start
+                start(welcome)
               )}
             </TabPanel>
             <TabPanel value="log" className="tab-body">
               {!session ? (
-                start
+                start()
               ) : (
-                <Log session={session} members={members} taskId={logTask} onTask={setLogTask} onChanges={setChanges} />
+                <Log
+                  key={session.id}
+                  session={session}
+                  members={members}
+                  taskId={logTask}
+                  onTask={setLogTask}
+                  only={logOnly}
+                  onOnly={setLogOnly}
+                  onChanges={setChanges}
+                />
               )}
             </TabPanel>
-            <TabPanel value="memory" className="tab-body">
+            {/* Kept so a look at another tab loses neither the document nor the place in it */}
+            <KeptPanel value="memory" className="tab-body" open={tab === 'memory'}>
               {!project ? (
-                start
+                start()
               ) : (
-                <Memory projectId={project.id} members={members} memberId={memoryOf} onMember={setMemoryOf} />
+                <Memory
+                  key={project.id}
+                  projectId={project.id}
+                  members={members}
+                  active={tab === 'memory'}
+                  view={memoryView}
+                  onView={setMemoryView}
+                  memberId={memoryOf}
+                  onMember={setMemoryOf}
+                />
               )}
-            </TabPanel>
-            {/* Kept mounted so unsaved edits survive a look at another tab */}
-            <TabPanel value="workflow" className="tab-body" forceMount>
+            </KeptPanel>
+            {/* Kept so unsaved edits survive a look at another tab */}
+            <KeptPanel value="workflow" className="tab-body" open={tab === 'workflow'}>
               {!project ? (
-                start
+                start()
               ) : (
                 <WorkflowView
                   project={project}
@@ -189,13 +311,13 @@ export function App() {
                   onDirty={setWorkflowDirty}
                 />
               )}
-            </TabPanel>
+            </KeptPanel>
             <TabPanel value="connect" className="tab-body">
               <Connections />
             </TabPanel>
           </Tabs>
         </aside>
-      </main>
+      </Split>
       {leaving && (
         <Confirm
           label={t('app.unsaved')}
@@ -211,6 +333,15 @@ export function App() {
             },
           ]}
           onCancel={() => setLeaving(null)}
+        />
+      )}
+      {quitting && (
+        <Confirm
+          label={t('quit.title')}
+          text={quitting.tasks ? t('quit.tasks', { n: quitting.tasks }) : t('quit.answering')}
+          actions={[{ label: t('quit.yes'), danger: true, run: () => void call('window.quit') }]}
+          cancel={t('quit.no')}
+          onCancel={() => setQuitting(null)}
         />
       )}
       <Changes

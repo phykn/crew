@@ -88,6 +88,28 @@ export class Wiki {
     );
   }
 
+  // Where a document is kept, and where a member's memory is, for the user to put right in their own editor
+  docFile(projectId: number, title: string) {
+    return this.own(projectId, this.file(projectId, title));
+  }
+
+  notesFile(projectId: number, memberId: number) {
+    return this.own(projectId, this.memoryFile(projectId, this.records.readMemberById(memberId).key));
+  }
+
+  // A project may come with links in its .crew folder, and none of them may lead out of it
+  private own(projectId: number, file: string) {
+    const real = this.files.realPath(file);
+    const way = path.relative(this.files.realPath(this.root(projectId)), real);
+    if (
+      way.startsWith('..') ||
+      path.isAbsolute(way) ||
+      !this.files.listFiles(path.dirname(file)).includes(path.basename(file))
+    )
+      throw new Error(`${path.basename(file)} is not a file of this project's .crew folder`);
+    return real;
+  }
+
   // Documents and the [[links]] between them; a title linked to with no document is a topic still to write
   graph(projectId: number) {
     const docs = this.list(projectId);

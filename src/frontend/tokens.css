@@ -1,13 +1,12 @@
 /* Every size and color the window uses lives here; styles.css only refers to these, so the UI stays consistent */
+/* The plain files, not the packed ones: unpacking those held the start up by 20 ms each */
 @font-face {
-  font-family: Galmuri11;
-  font-weight: 400;
-  src: url('../../node_modules/galmuri/dist/Galmuri11.woff2') format('woff2');
+  font-family: Galmuri14;
+  src: url('../../node_modules/galmuri/dist/Galmuri14.ttf') format('truetype');
 }
 @font-face {
   font-family: Galmuri11;
-  font-weight: 700;
-  src: url('../../node_modules/galmuri/dist/Galmuri11-Bold.woff2') format('woff2');
+  src: url('../../node_modules/galmuri/dist/Galmuri11.ttf') format('truetype');
 }
 
 :root {
@@ -105,17 +104,27 @@
   /* What floats over the window casts a soft shadow, never a solid one that would read as a thicker edge */
   --shadow-float: 0 var(--sp-1) var(--sp-3) var(--wood-shade-45);
 
-  /* Type */
-  --font-ui: Galmuri11, 'Malgun Gothic', sans-serif;
+  /* Type: the pixel faces are drawn on a grid, so each is used only where its dots land on whole pixels, 15 for one and 12, 18, and 24 for the other */
+  --font-ui: Galmuri14, 'Malgun Gothic', sans-serif;
+  --font-small: Galmuri11, 'Malgun Gothic', sans-serif;
   --font-text: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
   --font-code: 'Cascadia Code', Consolas, Menlo, monospace;
   --fs-xs: 12px;
   --fs-sm: 13px;
-  --fs-md: 14px;
-  --fs-lg: 16px;
-  --fs-xl: 18px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 24px;
+  /* A pixel face with its size, for `font`: a label, a control or a line, a title, and the one big line of an empty screen */
+  --type-label: var(--fs-xs) var(--font-small);
+  --type-ui: var(--fs-md) var(--font-ui);
+  --type-title: var(--fs-lg) var(--font-small);
+  --type-display: var(--fs-xl) var(--font-small);
   --fw-normal: 400;
   --fw-bold: 700;
+  /* The bold cut of the pixel face drops strokes of Korean letters (통 reads as 동), so bold is the letter drawn once more half a pixel over; areas in the text face, which has a true bold, set it to none */
+  --bold: 0.5px 0 currentColor;
+  /* Two lines of a title in a small box */
+  --lh-tight: 1.2;
   --lh-text: 1.6;
   --lh-doc: 1.7;
 
@@ -149,18 +158,23 @@
   --icon-lg: 20px;
   --icon-logo: 24px;
   --mark: 8px;
+  --mark-lg: 12px;
   --mark-sm: 6px;
   --switch-h: 22px;
   --switch-thumb: var(--icon-sm);
 
   /* Widths and fixed areas */
   --camp-share: 64%;
-  --camp-share-stacked: 35vh;
+  --camp-share-stacked: 37%;
   /* Five tabs side by side, plus the panel's padding and its left frame */
   --w-panel-min: calc(5 * var(--w-tab) + 4 * var(--sp-1) + 2 * var(--sp-4) + var(--bw-frame));
+  /* Under the camp the panel keeps its pickers, its tabs, and a few lines of the chat over the message box */
+  --h-panel-min: 340px;
   --w-tab: 76px;
   --w-legend-role: 3.6em;
   --w-legend-nick: 3.4em;
+  /* A step's name is longer than a model's, and the board must not change its width as people start and stop */
+  --w-legend-now: 7em;
   --w-field: 120px;
   /* Every workflow node is this wide and at least this tall, so the arranged rows and columns line up */
   --w-node: 150px;
@@ -184,20 +198,34 @@
   /* A picture waiting in the box, and one in a sent message */
   --w-thumb: 56px;
   --w-picture: 240px;
-  --w-toc: 140px;
-  --h-workflow-side: 45%;
+  /* The wiki's list grows with the panel, up to where its titles fit on a line */
+  --w-toc-max: 240px;
+  --w-toc: clamp(120px, 32%, var(--w-toc-max));
+  --h-workflow-side: 50%;
+  --w-workflow-side: 300px;
   --w-dialog: 720px;
+  /* Room for a list of files beside a diff */
+  --w-dialog-lg: 1200px;
+  --w-files: 280px;
   /* A dialog never covers the whole window */
   --w-dialog-max: 90vw;
   --h-dialog-max: 80vh;
   --w-tree: 520px;
   --w-confirm: 400px;
   --w-bubble-max: 84%;
-  --h-compose-max: 160px;
+  /* The message box grows with its words, but leaves the conversation most of a short window */
+  --h-compose-max: min(24vh, 240px);
+  /* A command on an approval card */
+  --h-code-max: 180px;
+  /* Notes waiting to go leave the diff most of the popup */
+  --h-notes-max: 92px;
   --h-wiki-min: 200px;
   --h-side-textarea: 70px;
   --h-def-max: 240px;
   --timeline-share: 35%;
+  --timeline-share-short: 20%;
+  /* The usage table leaves the log most of its room */
+  --h-usage-max: 45%;
 
   /* Layers and motion */
   --z-legend: 2;

@@ -1,6 +1,18 @@
 import { expect, test } from '@playwright/test';
 import { launchApp, makeScratch, openProject } from './launch';
 
+test("a first start speaks the system's language, Korean or else English, until the user picks one", async () => {
+  // The last --lang is the one that counts
+  for (const [system, tab] of [
+    ['ko-KR', '대화'],
+    ['fr', 'Chat'],
+  ]) {
+    const app = await launchApp(makeScratch().db, undefined, {}, [`--lang=${system}`]);
+    await expect((await app.firstWindow()).getByRole('tab', { name: tab })).toBeVisible();
+    await app.close();
+  }
+});
+
 test('the title bar switches the window to English beside the window buttons, and it opens that way again', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);

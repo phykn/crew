@@ -1,10 +1,34 @@
 import { _electron as electron, type ElectronApplication } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NAMES } from '../src/frontend/locale';
 
+const ROOT = path.join(__dirname, '..');
 const KEY_OF = Object.fromEntries(Object.entries(NAMES.roles).map(([key, role]) => [role, key]));
+
+// macOS puts an app in the Dock as it starts, before any of its own code runs, unless its Info.plist says otherwise, so
+// the tests run a copy of Electron whose plist does; Playwright's Electron looks where this variable points
+if (process.platform === 'darwin') process.env.ELECTRON_OVERRIDE_DIST_PATH = unseenElectron();
+
+function unseenElectron() {
+  const electron = path.join(ROOT, 'node_modules', 'electron');
+  const { version } = JSON.parse(fs.readFileSync(path.join(electron, 'package.json'), 'utf8')) as { version: string };
+  const copy = path.join(electron, '..', '.cache', 'crew-unseen', version);
+  if (fs.existsSync(copy)) return copy;
+  // Made aside and moved in whole, so a copy cut short is never taken for a finished one; on APFS it takes no room
+  const making = `${copy}.${process.pid}`;
+  fs.cpSync(path.join(electron, 'dist'), making, {
+    recursive: true,
+    verbatimSymlinks: true,
+    mode: fs.constants.COPYFILE_FICLONE,
+  });
+  const plist = path.join(making, 'Electron.app', 'Contents', 'Info.plist');
+  execFileSync('plutil', ['-replace', 'LSUIElement', '-bool', 'true', plist]);
+  fs.renameSync(making, copy);
+  return copy;
+}
 
 // A scratch record and a scratch project folder per test, so the real app data is never touched
 export function makeScratch(files: Record<string, string> = {}) {
@@ -38,7 +62,14 @@ export async function launchApp(
   // Set by editors that host Node in Electron; it would start Electron as plain Node
   delete env.ELECTRON_RUN_AS_NODE;
   // A first launch after a new package is slow, so the wait is long enough for the warm-up below
-  const app = await electron.launch({ args: ['.', ...OFFSCREEN, ...args], env, timeout: 120_000 });
+  // A profile of its own beside the record, or the tests would write into the real app's
+  const profile = `--user-data-dir=${path.join(path.dirname(db), 'profile')}`;
+  const app = await electron.launch({
+    // The tests are written in Korean, whatever language the computer they run on speaks
+    args: ['-r', path.join(__dirname, 'quiet.cjs'), ROOT, profile, '--lang=ko', ...OFFSCREEN, ...args],
+    env,
+    timeout: 120_000,
+  });
   await app.firstWindow();
   // An unfocused test window would pop real notifications; they are kept for the tests to read instead
   await app.evaluate(({ Notification }) => {

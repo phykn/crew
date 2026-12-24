@@ -25,18 +25,19 @@ export const Workflow = z.object({
 export type Workflow = z.infer<typeof Workflow>;
 export type Step = z.infer<typeof Step>;
 
-// A workflow the engine can run to the end: known roles, real references, no cycle (so some step can start), rework only backwards
+// A workflow the engine can run to the end: known roles, steps that say what to do, real references, no cycle (so some step can start), rework only backwards
 export function validateWorkflow(w: Workflow, roles: string[]): Say[] {
   const ids = w.steps.map((s) => s.id);
   const problems: Say[] = [];
   if (new Set(ids).size !== ids.length) problems.push({ code: 'wf.dupId' });
   for (const s of w.steps) {
     const step = s.label || s.id;
-    if (!roles.includes(s.role)) problems.push({ code: 'wf.noRole', step, role: s.role });
-    for (const a of s.after) if (!ids.includes(a)) problems.push({ code: 'wf.noAfter', step, after: a });
-    if (s.verdict && !s.rework) problems.push({ code: 'wf.noRework', step });
+    if (!roles.includes(s.role)) problems.push({ code: 'wf.noRole', id: s.id, step, role: s.role });
+    if (!s.does.trim()) problems.push({ code: 'wf.noDoes', id: s.id, step });
+    for (const a of s.after) if (!ids.includes(a)) problems.push({ code: 'wf.noAfter', id: s.id, step, after: a });
+    if (s.verdict && !s.rework) problems.push({ code: 'wf.noRework', id: s.id, step });
     if (s.rework && !ancestors(w, s.id).includes(s.rework))
-      problems.push({ code: 'wf.reworkLate', step, rework: s.rework });
+      problems.push({ code: 'wf.reworkLate', id: s.id, step, rework: s.rework });
   }
   if (problems.length === 0 && hasCycle(w)) problems.push({ code: 'wf.cycle' });
   return problems;
@@ -50,6 +51,8 @@ export function problemText(p: Say): string {
       return 'two steps have the same id';
     case 'wf.noRole':
       return `${a.step}: no hired member is ${a.role}`;
+    case 'wf.noDoes':
+      return `${a.step}: does is empty; say what to do in the step`;
     case 'wf.noAfter':
       return `${a.step}: no step ${a.after} to come after`;
     case 'wf.noRework':

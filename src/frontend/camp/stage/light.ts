@@ -1,4 +1,4 @@
-import { BlurFilter, Container, Graphics, Matrix, type Renderer, RenderTexture, Sprite, Texture } from 'pixi.js';
+import { Container, Matrix, type Renderer, RenderTexture, Sprite, Texture } from 'pixi.js';
 import { FIRE, LANTERNS, TORCHES, TORCH_TOP } from '../layout.js';
 import { iso, TH, TW } from '../projection.js';
 import { BIG, FIGURE, isCasting } from '../figure.js';
@@ -10,7 +10,7 @@ export type Box = { w: number; h: number; scale: number; ox: number; oy: number;
 
 // A pool of light lies on the ground, so it is flattened like the ground; a round one reads as a spotlight
 const SQUASH = 0.62;
-type Light = { x: number; y: number; z: number; reach: number; rgb: number; blocks: boolean };
+export type Light = { x: number; y: number; z: number; reach: number; rgb: number; blocks: boolean };
 const LIGHTS: Light[] = [
   { ...FIRE, z: 14, reach: 430, rgb: 0xffc482, blocks: true },
   ...TORCHES.map((t: { x: number; y: number }) => ({ ...t, z: TORCH_TOP, reach: 170, rgb: 0xffaa64, blocks: true })),
@@ -36,8 +36,10 @@ function radial(stops: [number, number][], size = 256) {
   d.fillRect(0, 0, size, size);
   return textureOf(c);
 }
+// Made again after the graphics card lost everything
+export const forgetGradients = () => (made = null);
 let made: { pool: Texture; glow: Texture; blot: Map<number, Texture> } | null = null;
-function textures() {
+export function textures() {
   made ??= {
     pool: radial([...Array(17)].map((_, i) => [i / 16, falloff(i / 16)] as [number, number])),
     glow: radial([
@@ -64,83 +66,112 @@ export function blotTexture(core: number) {
   return t.blot.get(core)!;
 }
 
+// Right at the light, such as the stones round the fire, nothing stands between it and the ground; past its reach there
+// is no light to block
+export const inReach = (light: { x: number; y: number; reach: number }, c: { x: number; y: number }) => {
+  const d = Math.hypot(c.x - light.x, c.y - light.y);
+  return d >= 0.6 && d <= light.reach / TW;
+};
+
+// The floor's diamond, a turn on it, and the blot's size there, in one: no shadow needs containers of its own
+const flat = new Matrix();
+
 // One cast shadow: a soft blot lying flat on the ground, pointing away from its light
 class Cast {
-  ground = new Container();
-  turn = new Container();
   blot = new Sprite(blotTexture(0.35));
-  constructor(layer: Container) {
+  constructor(
+    readonly light: Light,
+    layer: Container,
+  ) {
     this.blot.anchor.set(0.5);
     this.blot.tint = 0x000000;
-    this.turn.addChild(this.blot);
-    this.ground.addChild(this.turn);
-    layer.addChild(this.ground);
+    layer.addChild(this.blot);
   }
   // Longer the farther the caster stands and the lower the light burns, darkest at the caster's feet; sway turns it
-  place(light: Light, c: Caster, sway: number) {
-    const dx = c.x - light.x,
-      dy = c.y - light.y,
-      dist = Math.hypot(dx, dy);
-    // Right at the light, such as the stones round the fire, nothing stands between it and the ground
-    if (dist < 0.6 || dist > light.reach / TW) return (this.ground.visible = false);
-    const length = Math.min(4, Math.max(0.5, (dist * c.h) / (light.z * 1.8))) * (1 + sway),
-      base = iso(c.x, c.y),
-      lit = iso(light.x, light.y);
-    this.ground.visible = true;
-    this.ground.setFromMatrix(new Matrix(TW / 2, TH / 2, -TW / 2, TH / 2, base.x, base.y));
-    this.turn.rotation = Math.atan2(dy, dx) + sway;
-    this.blot.position.set(length * 0.45, 0);
-    this.blot.width = length * 1.2;
-    this.blot.height = c.r * 2.6;
+  place(x: number, y: number, { r, h }: { r: number; h: number }, sway: number) {
+    const { light, blot } = this;
+    blot.visible = inReach(light, { x, y });
+    if (!blot.visible) return;
+    const dx = x - light.x,
+      dy = y - light.y,
+      length = Math.min(4, Math.max(0.5, (Math.hypot(dx, dy) * h) / (light.z * 1.8))) * (1 + sway),
+      base = iso(x, y),
+      lit = iso(light.x, light.y),
+      turn = Math.atan2(dy, dx) + sway,
+      cos = Math.cos(turn),
+      sin = Math.sin(turn),
+      long = (length * 1.2) / blot.texture.width,
+      wide = (r * 2.6) / blot.texture.height,
+      [w, d] = [TW / 2, TH / 2];
+    flat.set(
+      w * (cos - sin) * long,
+      d * (cos + sin) * long,
+      -w * (sin + cos) * wide,
+      d * (cos - sin) * wide,
+      base.x + w * (cos - sin) * length * 0.45,
+      base.y + d * (cos + sin) * length * 0.45,
+    );
+    blot.setFromMatrix(flat);
     // As dark as the light is strong where it falls
-    this.blot.alpha = 0.9 * falloff(Math.hypot(base.x - lit.x, (base.y - lit.y) / SQUASH) / light.reach);
+    blot.alpha = 0.9 * falloff(Math.hypot(base.x - lit.x, (base.y - lit.y) / SQUASH) / light.reach);
   }
 }
 
-// The light over the scene, and the shadows under everything that stands in it
-export function createLight(renderer: Renderer, box: Box, casters: Caster[]) {
-  const t = textures();
-  // Shadows lie on the ground before anything stands on it, so they go under the pieces and never across them
-  const shade = new Container();
-  shade.filters = [new BlurFilter({ strength: 1.5 * box.scale, quality: 3 })];
-  const blocking = LIGHTS.filter((l) => l.blocks);
-  const still = blocking.map(() => casters.map(() => new Cast(shade)));
-  const moving = new Map<object, Cast[]>();
+// What the night leaves lit with no fire at all
+const NIGHT = 'rgb(54, 60, 92)';
+// Still shadows sway slowly, so they are placed again no more often than this, in ms
+const SWAY = 60;
 
-  // The map: the night everywhere, each light added on top; the scene is multiplied by it
-  const root = new Container(),
-    // What the night leaves lit with no fire at all
-    night = new Graphics().rect(0, 0, box.w, box.h).fill('rgb(38, 42, 66)'),
-    world = new Container();
-  world.position.set(box.ox, box.oy);
-  world.scale.set(box.scale);
-  root.addChild(night, world);
-  const pools = LIGHTS.map((l) => {
-    const s = new Sprite(t.pool),
-      p = iso(l.x, l.y);
-    s.anchor.set(0.5);
-    s.position.set(p.x, p.y);
-    s.width = l.reach * 2;
-    s.height = l.reach * 2 * SQUASH;
-    s.tint = l.rgb;
-    s.blendMode = 'add';
-    world.addChild(s);
-    return s;
-  });
-  const own = new Map<object, { self: Sprite; spell: Sprite }>();
-  const pool = (rgb: number, alpha: number) => {
+// The light over the scene, and the shadows under everything that stands in it, in camp units until `fit` says how large
+// the camp is shown
+export function createLight(renderer: Renderer, casters: Caster[]) {
+  const t = textures(),
+    // Light and shade are soft, so half the screen's resolution looks the same and costs far less
+    half = () => RenderTexture.create({ width: 1, height: 1, dynamic: true }),
+    // Shadows lie on the ground before anything stands on it, so they go under the pieces and never across them
+    casts = new Container(),
+    shadeMap = half(),
+    shade = new Sprite(shadeMap),
+    // The night everywhere, each light added on top; the scene is multiplied by it
+    pools = new Container(),
+    lightMap = half(),
+    over = new Sprite(lightMap);
+  over.blendMode = 'multiply';
+
+  const blocking = LIGHTS.flatMap((light, i) => (light.blocks ? [{ light, i }] : []));
+  const still = blocking.flatMap(({ light }, i) =>
+    casters.filter((c) => inReach(light, c)).map((c) => ({ c, i, cast: new Cast(light, casts) })),
+  );
+  let placed = -Infinity;
+
+  const pool = (rgb: number, x: number, y: number, w: number, alpha = 1) => {
     const s = new Sprite(t.pool);
     s.anchor.set(0.5);
+    s.position.set(x, y);
+    s.width = w;
+    s.height = w * SQUASH;
     s.tint = rgb;
     s.alpha = alpha;
     s.blendMode = 'add';
-    world.addChild(s);
+    pools.addChild(s);
     return s;
   };
-  // Light and shade are soft gradients, so half the screen resolution looks the same and costs far less
-  const map = RenderTexture.create({ width: box.w, height: box.h, resolution: box.dpr * 0.5 });
-  const over = new Sprite(map);
-  over.blendMode = 'multiply';
+  const steady = LIGHTS.map((l) => {
+    const p = iso(l.x, l.y);
+    return pool(l.rgb, p.x, p.y, l.reach * 2);
+  });
+  // Each person's shadows, one a light, and the light they bring along
+  const own = new Map<Person, { casts: Cast[]; self: Sprite; spell: Sprite }>();
+  const arrive = (p: Person) => {
+    const o = {
+      casts: blocking.map(({ light }) => new Cast(light, casts)),
+      // A faint light of their own keeps everyone findable at the dark edge of the camp; a ward lights the ground teal
+      self: pool(0x787896, 0, 0, 96, 0.35),
+      spell: pool(0x78d2be, 0, 0, 180),
+    };
+    own.set(p, o);
+    return o;
+  };
 
   // The warm haze of each flame, added after the scene so it glows instead of only tinting
   const haze = new Container();
@@ -164,49 +195,56 @@ export function createLight(renderer: Renderer, box: Box, casters: Caster[]) {
     return { s, ...g };
   });
 
-  function draw(now: number, people: Iterable<Person>) {
-    const sways = blocking.map((_, i) => (flicker(now, LIGHTS.indexOf(blocking[i])) - 1) * 0.6);
-    blocking.forEach((light, i) => casters.forEach((c, k) => still[i][k].place(light, c, sways[i])));
-    const here = new Set<object>();
-    for (const p of people) {
-      here.add(p);
-      let casts = moving.get(p);
-      if (!casts) moving.set(p, (casts = blocking.map(() => new Cast(shade))));
-      blocking.forEach((light, i) => casts![i].place(light, { x: p.x, y: p.y, ...PERSON }, sways[i]));
-      let o = own.get(p);
-      // A faint light of their own keeps everyone findable at the dark edge of the camp; a ward lights the ground teal
-      if (!o) own.set(p, (o = { self: pool(0x787896, 0.35), spell: pool(0x78d2be, 0) }));
-      const f = iso(p.x, p.y);
-      o.self.position.set(f.x, f.y - 18);
-      o.self.width = 96;
-      o.self.height = 96 * SQUASH;
-      o.spell.position.set(f.x, f.y);
-      o.spell.width = 180;
-      o.spell.height = 180 * SQUASH;
-      o.spell.alpha = isCasting(p) ? 0.55 + 0.05 * Math.sin(now / 1200) : 0;
-    }
-    // Someone who left takes their shadows and light with them
-    for (const [p, casts] of moving)
-      if (!here.has(p)) {
-        casts.forEach((c) => c.ground.destroy({ children: true }));
-        moving.delete(p);
-        own.get(p)!.self.destroy();
-        own.get(p)!.spell.destroy();
-        own.delete(p);
-      }
-    pools.forEach((s, i) => (s.alpha = Math.min(1, flicker(now, i))));
-    glows.forEach((g) => (g.s.alpha = g.a * flicker(now, g.i)));
-    renderer.render({ container: root, target: map, clear: true });
-  }
-
   return {
     shade,
     over,
     haze,
-    draw,
+    fit(box: Box) {
+      for (const map of [shadeMap, lightMap]) map.resize(box.w, box.h, box.dpr * 0.5);
+      for (const c of [casts, pools]) {
+        c.position.set(box.ox, box.oy);
+        c.scale.set(box.scale);
+      }
+      // The shade lies in the scene, which is moved and scaled to the box already
+      shade.position.set(-box.ox / box.scale, -box.oy / box.scale);
+      shade.scale.set(1 / box.scale);
+    },
+    draw(now: number, people: Set<Person>, swell: number) {
+      const sways = blocking.map(({ i }) => (flicker(now, i) - 1) * 0.6);
+      if (Math.abs(now - placed) >= SWAY) {
+        placed = now;
+        for (const { c, i, cast } of still) cast.place(c.x, c.y, c, sways[i]);
+      }
+      for (const p of people) {
+        const o = own.get(p) ?? arrive(p),
+          f = iso(p.x, p.y);
+        o.casts.forEach((c, i) => c.place(p.x, p.y, PERSON, sways[i]));
+        o.self.position.set(f.x, f.y - 18);
+        const waiting = p.state === 'waiting';
+        o.spell.visible = waiting || isCasting(p);
+        o.spell.tint = waiting ? 0xffc060 : 0x78d2be;
+        o.spell.position.set(f.x, f.y);
+        o.spell.alpha = 0.55 + 0.05 * Math.sin(now / 1200);
+      }
+      // Someone who left takes their shadows and light with them
+      for (const [p, o] of own)
+        if (!people.has(p)) {
+          for (const s of [...o.casts.map((c) => c.blot), o.self, o.spell]) s.destroy();
+          own.delete(p);
+        }
+      steady.forEach((s, i) => (s.alpha = Math.min(1, flicker(now, i))));
+      glows.forEach((g) => (g.s.alpha = g.a * flicker(now, g.i)));
+      // The fire is the first light; its pool is as strong as it gets already, so a flare reaches farther instead
+      steady[0].alpha *= Math.min(1, 0.5 + swell / 2);
+      steady[0].width = LIGHTS[0].reach * 2 * (1 + (swell - 1) * 0.25);
+      steady[0].height = steady[0].width * SQUASH;
+      glows.at(-1)!.s.alpha *= swell;
+      if (shade.visible) renderer.render({ container: casts, target: shadeMap, clear: true, clearColor: [0, 0, 0, 0] });
+      renderer.render({ container: pools, target: lightMap, clear: true, clearColor: NIGHT });
+    },
     destroy() {
-      root.destroy({ children: true });
-      map.destroy(true);
+      for (const c of [casts, pools]) c.destroy({ children: true });
+      for (const map of [shadeMap, lightMap]) map.destroy(true);
     },
   };
 }

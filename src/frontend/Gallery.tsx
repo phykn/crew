@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import * as Select from '@radix-ui/react-select';
+import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Chip, ChipButton, ToggleChip } from './ui/Chip';
-import { Choice } from './ui/Choice';
+import { Choice, ChoiceTrigger, ChoiceValue } from './ui/Choice';
 import { Confirm } from './ui/Confirm';
 import { Dialog, DialogActions, DialogClose, DialogHead, DialogTitle } from './ui/Dialog';
 import { Empty } from './ui/Empty';
@@ -10,7 +11,10 @@ import { Checkbox, Input, Label, TextArea } from './ui/Field';
 import { Fold } from './ui/Fold';
 import { Tab, TabList, Tabs } from './ui/Tabs';
 import { ListMenu, ListOption } from './ui/Menu';
+import { Notice } from './ui/Notice';
 import { Segmented } from './ui/Segmented';
+import { Splitter } from './ui/Splitter';
+import { Steps } from './ui/Steps';
 import { Switch } from './ui/Switch';
 import { Toolbar, ToolbarEnd } from './ui/Toolbar';
 import { PencilIcon, TabIcon, TrashIcon } from './components/Icons';
@@ -30,6 +34,7 @@ export function Gallery() {
   const [open, setOpen] = useState<'dialog' | 'confirm' | null>(null);
   const [tab, setTab] = useState('a');
   const [fold, setFold] = useState(true);
+  const [split, setSplit] = useState(60);
   return (
     <main className="gallery">
       <Section title="버튼">
@@ -153,6 +158,11 @@ export function Gallery() {
           <Choice label="작게" size="sm" value={pick} options={OPTIONS} onChange={setPick} />
           <Choice label="보통" value={pick} options={OPTIONS} onChange={setPick} />
           <Choice label="크게" size="lg" value={pick} options={OPTIONS} onChange={setPick} />
+          <Select.Root value="a">
+            <ChoiceTrigger label="답변 대기" size="lg" waiting>
+              <ChoiceValue>답변 대기</ChoiceValue>
+            </ChoiceTrigger>
+          </Select.Root>
         </Row>
         <Row label="menu">
           <ListMenu label="명령">
@@ -199,6 +209,47 @@ export function Gallery() {
           <Badge tone="ok">추가</Badge>
           <Badge tone="wait">수정</Badge>
           <Badge tone="bad">삭제</Badge>
+        </Row>
+        <Row label="steps">
+          <Steps
+            label="진행"
+            steps={[
+              { id: 'a', label: '계획', state: 'done' },
+              { id: 'b', label: '코드 작성', state: 'work' },
+              { id: 'c', label: '코드 검토', state: 'back' },
+              { id: 'd', label: '시험', state: 'left' },
+            ]}
+          />
+        </Row>
+        <Row label="notice">
+          <div className="gallery-wide">
+            <Notice>알리는 말</Notice>
+          </div>
+          <div className="gallery-wide">
+            <Notice tone="wait" actions={<Button size="sm">답하기</Button>}>
+              기다리는 말
+            </Notice>
+          </div>
+          <div className="gallery-wide">
+            <Notice tone="bad" actions={<Button size="sm">다시 보내기</Button>}>
+              실패한 말
+            </Notice>
+          </div>
+        </Row>
+        <Row label="splitter">
+          <div className="gallery-split" style={{ '--share': `${split}%` } as CSSProperties}>
+            <span>왼쪽</span>
+            <Splitter
+              label="너비"
+              value={split}
+              min={20}
+              max={80}
+              onChange={setSplit}
+              onDone={setSplit}
+              onReset={() => setSplit(60)}
+            />
+            <span>오른쪽</span>
+          </div>
         </Row>
         <Row label="toolbar">
           <div className="gallery-wide">

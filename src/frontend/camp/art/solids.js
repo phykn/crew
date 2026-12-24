@@ -164,6 +164,7 @@ export function inPlace(name, draw) {
 // The picture kept for a prop's place at a scale, which a worker paints and hands to the window
 export const pictureOf = (name, k) => kept.get(`${name}@${k}`);
 export const keepPicture = (name, k, picture) => kept.set(`${name}@${k}`, picture);
+export const forgetPictures = () => kept.clear();
 
 // key, when given, names solids that look the same wherever they stand once out of the flames' reach
 export function drawSolids(ctx, parts, bounds, key) {
@@ -279,7 +280,8 @@ export function drawSolids(ctx, parts, bounds, key) {
     }
   // An offscreen canvas, so a worker can paint solids too
   const canvas = new OffscreenCanvas(W, H);
-  canvas.getContext('2d').putImageData(img, 0, 0);
+  // Read back when it is baked, so it stays out of the graphics card
+  canvas.getContext('2d', { willReadFrequently: true }).putImageData(img, 0, 0);
   ctx.drawImage(canvas, x0, y0, W / k, H / k);
   const picture = { canvas, dx: x0 - anchor.x, dy: y0 - anchor.y };
   if (own) kept.set(own, picture);

@@ -1,11 +1,11 @@
 import * as RDialog from '@radix-ui/react-dialog';
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { Button } from './Button';
 import './Dialog.css';
 import './VisuallyHidden.css';
 import { t } from '../lang';
 
-// A parchment sheet in a wood frame over a veiled window; sm is a question, md everything else
+// A parchment sheet in a wood frame over a veiled window; sm is a question, lg something to read across, md everything else
 export function Dialog({
   open,
   onClose,
@@ -18,7 +18,7 @@ export function Dialog({
 }: {
   open: boolean;
   onClose: () => void;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   role?: 'alertdialog';
   label?: string;
   className?: string;
@@ -26,6 +26,8 @@ export function Dialog({
   keepFocus?: boolean;
   children: ReactNode;
 }) {
+  // What had the focus when the dialog opened gets it back, unless closing it sent the user elsewhere
+  const from = useRef<Element | null>(null);
   return (
     <RDialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <RDialog.Portal>
@@ -35,15 +37,16 @@ export function Dialog({
           role={role ?? 'dialog'}
           aria-label={label}
           aria-describedby={undefined}
-          onOpenAutoFocus={
-            keepFocus
-              ? (e) => {
-                  e.preventDefault();
-                  // The sheet itself, so the keyboard and a screen reader are inside it all the same
-                  (e.currentTarget as HTMLElement).focus();
-                }
-              : undefined
-          }
+          onOpenAutoFocus={(e) => {
+            from.current = document.activeElement;
+            if (!keepFocus) return;
+            e.preventDefault();
+            // The sheet itself, so the keyboard and a screen reader are inside it all the same
+            (e.currentTarget as HTMLElement).focus();
+          }}
+          onCloseAutoFocus={() => {
+            if (document.activeElement === document.body) (from.current as HTMLElement | null)?.focus();
+          }}
         >
           {children}
         </RDialog.Content>

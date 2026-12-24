@@ -27,7 +27,7 @@
   import { CAMP, iso } from '../src/frontend/camp/projection.js';
   import { FIRE, PROPS, RUGS, TORCHES, WILDS } from '../src/frontend/camp/layout.js';
   import { drawProp } from '../src/frontend/camp/art/props.js';
-  import { paintGround } from '../src/frontend/camp/art/ground.js';
+  import { paintGrass } from '../src/frontend/camp/art/ground.js';
   import { framesOf, personPicture } from '../src/frontend/camp/art/figures.js';
 
   const q = new URLSearchParams(location.search),
@@ -48,7 +48,11 @@
     c.height = CAMP.h * g;
     const ctx = c.getContext('2d');
     ctx.setTransform(g, 0, 0, g, -CAMP.x * g, -CAMP.y * g);
-    paintGround(ctx, CAMP);
+    const grass = paintGrass(CAMP);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(grass.canvas, grass.x, grass.y, grass.w, grass.h);
+    ctx.imageSmoothingEnabled = true;
+    for (const d of all.filter((d) => d.kind === 'hearth' || d.kind === 'rug')) drawProp(ctx, d);
     if (!q.has('bare'))
       for (const d of all
         .filter((d) => d.kind !== 'hearth' && d.kind !== 'rug')

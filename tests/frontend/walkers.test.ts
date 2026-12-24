@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { FIRE, GROUND, RUGS, blocked } from '../../src/frontend/camp/layout.js';
-import { createWalkers, smallTalk } from '../../src/frontend/camp/walkers.js';
+import { FIRE, GROUND, RUGS, TORCHES, blocked } from '../../src/frontend/camp/layout.js';
+import { iso } from '../../src/frontend/camp/projection.js';
+import { createWalkers } from '../../src/frontend/camp/walkers.js';
+import { smallTalk } from '../../src/frontend/camp/talk.js';
+import { EN } from '../../src/frontend/en';
+import { KO } from '../../src/frontend/ko';
 
 // The same whims every run, so a stroll that happens to bring nobody near anyone cannot fail the test by chance
 function seeded(seed: number) {
@@ -138,4 +142,234 @@ test('an idle sitter sits on a rug and stays a while instead of getting up the m
   }
   expect(sat).toBeGreaterThan(0);
   expect(now - sat).toBeGreaterThanOrEqual(25000);
+});
+
+test('asked for less motion, the crew stands in the camp from the start and nobody strolls, but work is still handed over', () => {
+  let now = 0;
+  const w = createWalkers(() => now);
+  const crew = (state: string) =>
+    ['conductor', 'coder', 'writer'].map((team) => ({ team, name: team, role: team, color: '#fff', state }));
+  w.rest(true);
+  w.applyStaff(crew('idle'));
+  const spots = () => [...w.people.values()].map((p) => [p.x, p.y]);
+  const start = spots();
+  for (let i = 0; i < 2400; i++) w.tick((now += 50), 0.05);
+  expect(spots()).toEqual(start);
+  w.applyStaff(crew('idle').map((s) => (s.team === 'coder' ? { ...s, state: 'working', step: true } : s)));
+  expect(w.people.get('conductor').path.length).toBeGreaterThan(0);
+});
+
+const KEYS = [
+  'interpreter',
+  'conductor',
+  'researcher',
+  'coder',
+  'writer',
+  'reviewer',
+  'proofreader',
+  'tester',
+  'images',
+  'librarian',
+];
+type Now = { state?: string; step?: boolean; done?: boolean };
+const crew = (now: Record<string, Now> = {}) =>
+  KEYS.map((team) => ({
+    team,
+    name: team,
+    role: team,
+    color: '#fff',
+    state: 'idle',
+    step: false,
+    done: true,
+    ...now[team],
+  }));
+const working = { state: 'working', step: true };
+// A camp on a clock of its own, run for so many seconds
+function camp(first = crew()) {
+  let now = 0;
+  const c = {
+    get now() {
+      return now;
+    },
+    w: createWalkers(() => now),
+    run(seconds: number, each = () => {}) {
+      for (let i = 0; i < seconds * 20; i++) {
+        c.w.tick((now += 50), 0.05);
+        each();
+      }
+    },
+    at: (key: string) => c.w.people.get(key),
+  };
+  c.w.applyStaff(first);
+  return c;
+}
+
+test('two people at rest never stand on each other, nor before the fire, however long the crew strolls and works', () => {
+  const c = camp();
+  c.run(15);
+  const resting = () => [...c.w.people.values()].filter((p) => !p.path.length);
+  const bad = { piled: 0, fire: 0 };
+  const look = () => {
+    const at = resting().map((p) => iso(p.x, p.y)),
+      fire = iso(FIRE.x, FIRE.y);
+    for (const [i, a] of at.entries()) {
+      if (Math.abs(a.x - fire.x) < 23 && a.y > fire.y && a.y < fire.y + 57) bad.fire++;
+      for (const b of at.slice(i + 1)) if (Math.abs(a.x - b.x) < 14 && Math.abs(a.y - b.y) < 40) bad.piled++;
+    }
+  };
+  c.run(180, look);
+  expect(bad).toEqual({ piled: 0, fire: 0 });
+  // Whoever stood about beside someone who starts to work makes room for the ring
+  for (const key of ['coder', 'tester', 'writer']) {
+    c.w.applyStaff(crew({ [key]: working }));
+    c.run(20);
+    const p = iso(c.at(key).x, c.at(key).y);
+    const near = resting().filter((o) => {
+      const f = iso(o.x, o.y);
+      return o !== c.at(key) && Math.abs(f.x - p.x) < 20 && Math.abs(f.y - p.y) < 11;
+    });
+    expect(near).toEqual([]);
+  }
+});
+
+test('nobody stops under what floats over the camp', () => {
+  const c = camp();
+  c.run(20);
+  const board = { l: 200, r: 360, t: 100, b: 260 };
+  c.w.cover([board]);
+  // Whoever was headed under it goes elsewhere, and whoever stood there steps out
+  c.run(30);
+  let under = 0;
+  c.run(100, () => {
+    for (const p of c.w.people.values()) {
+      const f = iso(p.x, p.y);
+      if (!p.path.length && f.x < board.r && f.y - 26 < board.b) under++;
+    }
+  });
+  expect(under).toBe(0);
+});
+
+test('answering a card replays neither the assignment nor a check mark; the end of the step brings the mark', () => {
+  const c = camp();
+  c.run(15);
+  const giver = () => c.at('conductor').path.some((q: { say?: unknown }) => q.say);
+  c.w.applyStaff(crew({ coder: working }));
+  expect(giver()).toBe(true);
+  c.run(15);
+  c.w.applyStaff(crew({ coder: { state: 'waiting', step: true }, interpreter: { state: 'waiting' } }));
+  c.run(5);
+  c.w.applyStaff(crew({ coder: working }));
+  expect(giver()).toBe(false);
+  expect(c.at('coder').checkUntil).toBeUndefined();
+  expect(c.at('interpreter').checkUntil).toBeUndefined();
+  c.w.applyStaff(crew());
+  expect(c.at('coder').checkUntil).toBeGreaterThan(c.now);
+  // A step that failed is no finished work, and neither is a run without a step, such as an answer
+  c.w.applyStaff(crew({ tester: working, interpreter: { state: 'working' } }));
+  c.w.applyStaff(crew({ tester: { done: false } }));
+  expect(c.at('tester').checkUntil).toBeUndefined();
+  expect(c.at('interpreter').checkUntil).toBeUndefined();
+});
+
+test('a run without a step plays no assignment, and words for work already over are dropped on arrival', () => {
+  const c = camp();
+  c.run(15);
+  c.w.applyStaff(crew({ librarian: { state: 'working' } }));
+  expect(c.at('conductor').path.some((q: { say?: unknown }) => q.say)).toBe(false);
+  c.w.applyStaff(crew({ coder: working }));
+  c.w.applyStaff(crew());
+  let said = false;
+  c.run(15, () => (said ||= c.at('conductor').bubble?.kind === 'work'));
+  expect(said).toBe(false);
+});
+
+test('small talk is one exchange every two or three minutes, between two people turned to each other, never the same twice running', () => {
+  const c = camp();
+  const lines: { at: number; text: string; who: string }[] = [];
+  const seen = new Set<unknown>();
+  c.run(1800, () => {
+    for (const [who, p] of c.w.people)
+      if (p.bubble?.kind === 'idle' && !seen.has(p.bubble)) {
+        seen.add(p.bubble);
+        lines.push({ at: c.now, text: p.bubble.text, who });
+        const other = lines.at(-2);
+        if (lines.length % 2) continue;
+        const q = c.at(other!.who);
+        expect(c.now - other!.at).toBeGreaterThanOrEqual(1600);
+        expect(c.now - other!.at).toBeLessThan(1700);
+        expect(Math.sign(p.facing)).toBe(-Math.sign(q.facing));
+        expect(Math.sign(iso(q.x, q.y).x - iso(p.x, p.y).x)).toBe(Math.sign(p.facing));
+      }
+  });
+  const talks = lines.filter((_, i) => i % 2 === 0);
+  expect(talks.length).toBeGreaterThanOrEqual(9);
+  expect(talks.length).toBeLessThanOrEqual(16);
+  talks.slice(1).forEach((l, i) => {
+    expect(l.text).not.toBe(talks[i].text);
+    expect(l.at - talks[i].at).toBeGreaterThanOrEqual(120000);
+  });
+});
+
+test('every line of small talk has its answer, in both languages', () => {
+  for (const dict of [KO, EN]) {
+    const answered = Object.keys(dict).filter((k) => k.endsWith('.re'));
+    expect(answered.length).toBeGreaterThanOrEqual(12);
+    for (const key of answered) expect(dict).toHaveProperty([key.slice(0, -3)]);
+  }
+  for (const hour of [2, 8, 13, 19]) for (const key of smallTalk(hour)) expect(KO).toHaveProperty([`${key}.re`]);
+});
+
+test('the one in front is picked where two overlap', () => {
+  const c = camp();
+  c.run(1);
+  for (const [i, p] of [...c.w.people.values()].entries())
+    Object.assign(p, { x: 8 + i * 0.01, y: 22, path: [], sitting: false });
+  Object.assign(c.at('interpreter'), { x: 14, y: 20 });
+  Object.assign(c.at('writer'), { x: 14.6, y: 20.6 });
+  const f = iso(14, 20);
+  expect(c.w.at(f.x, f.y - 20)).toBe('writer');
+  expect(c.w.at(f.x, f.y - 50)).toBe('interpreter');
+  expect(c.w.at(0, 0)).toBeNull();
+});
+
+test('nobody walks in over a tent, and nobody walks in on top of another', () => {
+  const c = camp();
+  const tents = [227, 256].map((deg) => {
+    const a = (deg * Math.PI) / 180,
+      d = deg === 227 ? 11.8 : 11.4;
+    return { x: FIRE.x + d * Math.cos(a), y: FIRE.y + d * Math.sin(a) };
+  });
+  let over = 0,
+    piled = 0,
+    n = 0;
+  c.run(11, () => {
+    const all = [...c.w.people.values()].filter((p) => p.entering && Math.hypot(p.x - FIRE.x, p.y - FIRE.y) < 14);
+    for (const p of all) {
+      n++;
+      if (tents.some((t) => Math.abs(p.x - t.x) < 1.4 && Math.abs(p.y - t.y) < 2)) over++;
+      const f = iso(p.x, p.y);
+      if (all.some((o) => o !== p && Math.abs(iso(o.x, o.y).x - f.x) < 14 && Math.abs(iso(o.x, o.y).y - f.y) < 40))
+        piled++;
+    }
+  });
+  expect(over).toBe(0);
+  expect(piled / n).toBeLessThan(0.15);
+});
+
+test('no torch burns over a rug, where someone sits', () => {
+  for (const t of TORCHES)
+    for (const r of RUGS) {
+      const f = iso(t.x, t.y, 56),
+        g = iso(r.x, r.y);
+      expect(Math.abs(f.x - g.x) < 20 && g.y - f.y > -4 && g.y - f.y < 40).toBe(false);
+    }
+});
+
+test('a report flares the fire once; another session starts with the fire at rest', () => {
+  const c = camp();
+  c.w.applyLog([], true);
+  c.w.applyLog([{ id: 3, who: 'interpreter', scene: 'report', text: '', kind: 'work' }]);
+  expect(c.w.mood).toEqual({ kind: 'report', at: c.now });
+  c.w.applyLog([{ id: 9, who: 'interpreter', scene: 'failed', text: '', kind: 'rework' }], true);
+  expect(c.w.mood).toBeNull();
 });

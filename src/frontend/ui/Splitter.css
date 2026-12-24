@@ -1,0 +1,50 @@
+/* The bar is the frame between the panes, with a grip that says it moves */
+.ui-splitter {
+  position: relative;
+  flex: none;
+  width: var(--bw-wood);
+  background: var(--frame-rim);
+  cursor: col-resize;
+  touch-action: none;
+}
+/* The pointer catches it from a little either side */
+.ui-splitter::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(-1 * var(--sp-1));
+  z-index: 1;
+}
+.ui-splitter::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--bw);
+  height: var(--sp-8);
+  background: var(--frame);
+  transform: translate(-50%, -50%);
+}
+.ui-splitter[aria-orientation='horizontal'] {
+  width: auto;
+  height: var(--bw-wood);
+  cursor: row-resize;
+}
+.ui-splitter[aria-orientation='horizontal']::before {
+  inset: calc(-1 * var(--sp-1)) 0;
+}
+.ui-splitter[aria-orientation='horizontal']::after {
+  width: var(--sp-8);
+  height: var(--bw);
+}
+.ui-splitter:hover,
+.ui-splitter:active {
+  background: var(--emphasis);
+}
+.ui-splitter:hover::after,
+.ui-splitter:active::after {
+  background: var(--highlight);
+}
+.ui-splitter:focus-visible {
+  outline: var(--bw) solid var(--focus-ring);
+  outline-offset: 0;
+}

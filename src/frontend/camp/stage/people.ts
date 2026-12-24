@@ -1,25 +1,36 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, Sprite, Texture } from 'pixi.js';
 import { FIRE } from '../layout.js';
 import { iso } from '../projection.js';
 import { PIXEL, SEAT, isCasting } from '../figure.js';
+import type { Offset } from './labels';
 import { anchorOf, framesOf, personPicture } from '../art/figures.js';
 import { blotTexture } from './light';
 import { textureOf } from './bake';
-import { drawWard } from './effects';
+import type { Ward } from './effects';
 
 export type Person = {
-  room: { team: string; name: string; color: string; role: string };
+  // Who they are, with the words for what they are at and since when, and how the last task ended for whoever tells it
+  room: {
+    team: string;
+    name: string;
+    title: string;
+    color: string;
+    role: string;
+    doing: string | null;
+    since: number | null;
+    ended: { scene: 'report' | 'failed'; text: string } | null;
+  };
   x: number;
   y: number;
   facing: number;
   moving?: boolean;
+  fast?: boolean;
   sitting?: boolean;
   path: unknown[];
   state: string | null;
   bubble?: { text: string; kind: string; until: number } | null;
   checkUntil?: number;
-  doing?: string;
-  lift?: number;
+  tag?: Offset;
 };
 
 // Casting plays its start once, then loops, and plays its end once when the work stops; ms a frame
@@ -27,17 +38,29 @@ const CAST = 180;
 // Eyes close for a moment every few seconds, each person on their own beat
 const BLINK = { every: 4200, for: 160 };
 
-// Each painted frame becomes a texture once; pixels stay square when scaled
-const made = new WeakMap<OffscreenCanvas, Texture>();
-const textureFor = (canvas: OffscreenCanvas) => {
-  if (!made.has(canvas)) made.set(canvas, textureOf(canvas, 1, true));
-  return made.get(canvas)!;
-};
+// Each painted frame becomes a texture once; its pixels stay square when scaled up, and blend when there are more of them
+// than of the screen's, which would otherwise drop every few rows and take the eyes along
+const made = new Map<OffscreenCanvas, Texture>();
+let small = false;
+function textureFor(canvas: OffscreenCanvas) {
+  let t = made.get(canvas);
+  if (!t) made.set(canvas, (t = textureOf(canvas, 1, true)));
+  const mode = small ? 'linear' : 'nearest';
+  if (t.source.scaleMode !== mode) {
+    t.source.autoGenerateMipmaps = small;
+    t.source.style.mipmapFilter = mode;
+    t.source.scaleMode = mode;
+    t.source.update();
+  }
+  return t;
+}
+// `res` is how many screen pixels a scene unit takes
+export const sizePeople = (res: number) => (small = res * PIXEL < 1);
+export const forgetFigures = () => made.clear();
 
 // One person on the stage: the ward on the ground, the spot under the feet, and the figure with its firelit copy over it
 export class PersonView {
   root = new Container();
-  spell = new Graphics();
   spot = new Sprite(blotTexture(0.7));
   // The plain figure and its firelit copy over it, turned and scaled together
   figure = new Container();
@@ -49,14 +72,17 @@ export class PersonView {
   // When the current casting began, and when the last one ended
   castFrom: number | null = null;
   castTo: number | null = null;
-  constructor(layer: Container) {
+  constructor(
+    layer: Container,
+    readonly ward: Ward,
+  ) {
     this.spot.anchor.set(0.5);
     this.spot.tint = 0x000000;
     this.spot.alpha = 0.5;
     this.spot.width = 25.5;
     this.spot.height = 9;
     this.figure.addChild(this.body, this.lit);
-    this.root.addChild(this.spell, this.spot, this.figure);
+    this.root.addChild(ward.root, this.spot, this.figure);
     layer.addChild(this.root);
   }
 
@@ -78,7 +104,8 @@ export class PersonView {
     return end < framesOf(role, 'castEnd') ? ['castEnd', end] : ['idle', blink];
   }
 
-  draw(p: Person, now: number) {
+  // `beat` is the flames' time, which a ring keeps too
+  draw(p: Person, now: number, beat: number) {
     const f = iso(p.x, p.y),
       casting = isCasting(p);
     this.root.zIndex = p.x + p.y;
@@ -101,8 +128,7 @@ export class PersonView {
     this.lit.alpha = Math.max(0, 1 - Math.hypot(p.x - FIRE.x, p.y - FIRE.y) / 10);
     // Someone with nothing to do fades a little, so the eye finds who is at work
     this.figure.alpha = p.state === 'idle' ? 0.85 : 1;
-    this.spell.clear();
-    if (casting) drawWard(this.spell, f, now);
+    this.ward.show(casting ? 'work' : p.state === 'waiting' && !p.moving ? 'wait' : null, f, beat);
   }
 
   destroy() {

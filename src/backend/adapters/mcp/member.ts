@@ -31,7 +31,7 @@ export function memberTools(sdk: Sdk, chat: Chat, task: Task, step: Step, member
         ? [
             sdk.tool(
               'ask_user',
-              'Ask the user a decision only they can make, such as which of two ways the request means. Your run waits for their pick, which comes back as the result. Ask only when going on would otherwise guess.',
+              'Ask the user a decision only they can make, such as which of two ways the request means. Your run waits for their pick, or for an answer in their own words, which comes back as the result. Ask only when going on would otherwise guess.',
               {
                 question: z.string().min(1).describe("The decision in one or two sentences, in the user's language"),
                 options: z
@@ -52,10 +52,12 @@ export function memberTools(sdk: Sdk, chat: Chat, task: Task, step: Step, member
                     question: a.question,
                   },
                   options: a.options,
-                  payload: { memberId: member.id },
+                  payload: { memberId: member.id, free: true },
                 });
                 return text(
-                  answer === CANCEL ? 'The user did not answer; the task was stopped.' : `The user chose: ${answer}`,
+                  answer === CANCEL
+                    ? 'The user did not answer; the task was stopped.'
+                    : `${a.options.includes(answer) ? 'The user chose' : 'The user answered in their own words'}: ${answer}`,
                 );
               },
             ),

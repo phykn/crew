@@ -2,6 +2,7 @@ import type { Say } from '../../shared';
 import { getNextSnapshot, setup } from 'xstate';
 import { z } from 'zod';
 import type { StepRun, TaskStatus } from './records';
+import { failureText } from './failure';
 import { ancestors, type Step, Workflow } from './workflow';
 
 // The error left on a step run cut off by an app restart
@@ -23,6 +24,7 @@ export type TaskEvent = {
     | 'FAIL'
     | 'STOP'
     | 'STOPPED'
+    | 'PAUSE'
     | 'RESUME'
     | 'REOPEN';
 };
@@ -37,6 +39,7 @@ const AT_WORK = {
     DONE: 'done',
     FAIL: 'failed',
     STOP: 'stopping',
+    PAUSE: 'stopped',
   },
 } as const;
 
@@ -188,11 +191,20 @@ export function stuck(w: Workflow, runs: StepRun[], version: number | null): Say
 }
 
 // Why a task stopped, as the interpreter reads it in the report
-export function whyText(why: Say) {
+export function whyText(why: Say): string {
   if (why.code === 'overLimit') return `${why.step} was fixed ${why.loops} times and still did not pass the checks`;
   if (why.code === 'noChange')
     return `${why.step} was redone without changing anything and sent back again; the points and the instructions disagree, so the user must decide`;
-  if (why.code === 'retries') return `${why.step} failed after ${why.n} retries`;
+  if (why.code === 'retries') {
+    const error = why.error as Say | string | undefined;
+    const last = typeof error === 'object' ? whyText(error) : error;
+    return `${why.step} failed after ${why.n} retries${last ? `; the last error: ${last}` : ''}`;
+  }
+  if (why.code === 'overloaded') return 'the model service was overloaded or in trouble';
+  if (why.code === 'noResult') return 'the run ended without a result';
+  if (why.code === 'badFormat') return 'the result did not match the format asked for';
+  if (why.code === 'missing') return `the handback had no ${(why.missing as string[]).join(', ')}`;
+  if (why.code.startsWith('chat.')) return failureText(why);
   if (why.code === 'judged') return String(why.text);
   if (why.code === 'absent')
     return `${why.role} is not hired, so ${why.step} cannot go on; another member must take it`;
@@ -202,6 +214,42 @@ export function whyText(why: Say) {
 export function solo(role: string, key: string, label: string): Workflow {
   const work = { id: 'work', role: key, label, does: 'Do the request.' };
   return Workflow.parse({ kind: 'solo', label: role, use: '', steps: [work] });
+}
+
+// Where one step of a task stands: done, at work, sent back or waiting for its turn, with who has or had it
+export type TrackStep = {
+  id: string;
+  label: string;
+  state: 'done' | 'work' | 'back' | 'left';
+  memberId: number | null;
+  // When the run at work began
+  since: string | null;
+  // How many times it has been run to its end or is being run
+  tries: number;
+};
+
+// A task's steps in order, with the conductor's closing look as the last, for the window's progress line
+export function track(w: Workflow, runs: StepRun[], judge: Step): TrackStep[] {
+  const steps = w.kind === ASSIGN ? w.steps : [...w.steps, judge];
+  const running = (id: string) => runs.findLast((r) => r.stepId === id && r.status === 'running');
+  // A pass on what is being made anew no longer counts, though the check has yet to run again
+  const holds = (id: string) =>
+    id === JUDGE
+      ? runs.at(-1)?.stepId === JUDGE && lastDone(runs, JUDGE)?.verdict === 'pass'
+      : satisfied(w, runs, id) && ancestors(w, id).every((a) => !running(a) && satisfied(w, runs, a));
+  return steps.map((s) => {
+    const own = runs.filter((r) => r.stepId === s.id);
+    const now = running(s.id);
+    const last = now ?? own.at(-1);
+    return {
+      id: s.id,
+      label: s.label,
+      state: now ? 'work' : holds(s.id) ? 'done' : own.some((r) => r.status === 'done') ? 'back' : 'left',
+      memberId: last?.memberId ?? null,
+      since: now?.startedAt ?? null,
+      tries: own.filter((r) => r.status === 'done' || r === now).length,
+    };
+  });
 }
 
 // The steps that make a task's result: not verdicts, and followed by no other making step

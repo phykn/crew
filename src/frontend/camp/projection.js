@@ -6,9 +6,10 @@ export const TW = 32,
 const TOP = 64;
 export const iso = (x, y, z = 0) => ({ x: ((x - y + ROWS) * TW) / 2, y: ((x + y) * TH) / 2 + TOP - z });
 
-// The camera fits the ground and the trees at its edge, plus room above for crowns, names and bubbles
+// The camera fits the trodden ground, where everyone is, plus room above for crowns, names and bubbles; the trees round it
+// are cut by the edge
 export const CAMP = (() => {
-  const reach = GROUND + 1.5;
+  const reach = GROUND + 0.6;
   const pts = [...Array(16)].map((_, i) =>
     iso(FIRE.x + reach * Math.cos((i * Math.PI) / 8), FIRE.y + reach * Math.sin((i * Math.PI) / 8)),
   );

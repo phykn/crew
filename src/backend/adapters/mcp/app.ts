@@ -34,14 +34,19 @@ const action = <S extends z.ZodObject>(
 ) => a as unknown as Action;
 
 // The log lines that say why a task stopped
-const STOPS = ['task.fail', 'task.stopped', 'task.limit', 'task.restarted', 'step.failed'];
+const STOPS = ['task.fail', 'task.stopped', 'task.limit', 'task.blocked', 'task.restarted', 'step.failed'];
 
 // Window calls the interpreter does not get, each with why
 export const OFF_CATALOG: Record<string, string> = {
   'window.notify': 'window state, not an action',
+  'window.words': 'the window hands over the words of the app’s menu; there is nothing to change by talk',
+  'window.asked': 'part of the question before a quit',
+  'window.quit': 'quitting the app the crew works in is for the user',
   'tasks.dismiss': 'whether a failed task stays pinned is the user’s to clear',
   'clipboard.write': 'the copy icon under an answer is the user’s hand, not an action',
   'link.open': 'a link in an answer opens under the user’s hand, not an action',
+  'wiki.open': 'opens a document in the user’s own editor, for the user to put right by hand',
+  'memories.open': 'opens a member’s notes in the user’s own editor, for the user to put right by hand',
   'projects.list': 'the interpreter sees only its own project',
   'projects.open': 'opening a folder needs the native dialog',
   'projects.impact': 'removing the project the crew works in is for the user',
@@ -49,16 +54,22 @@ export const OFF_CATALOG: Record<string, string> = {
   'sessions.create': 'a fresh session is the user’s to start, with /clear or New session',
   'last.read': 'window state, not an action',
   'tasks.notes': 'notes on diff lines are the user’s review; the interpreter reopens a task with reopen_task',
-  'tasks.versions': 'feeds the file links under a report; the interpreter reads a task’s files from its log',
+  'tasks.results': 'feeds the files and the undo under each report; the interpreter reads a task’s files from its log',
+  'tasks.putBack': 'taking an undo back is the user’s to decide, on the report itself',
+  'tasks.progress': 'feeds the open tasks’ cards; the interpreter hears of a task from its log and its report',
   'last.write': 'window state, not an action',
   'lang.read': 'window state, not an action',
+  'view.read': 'window state, not an action',
+  'view.write': 'how wide the camp is and what is folded is set by the user’s hand',
   'lang.write': 'the window’s language is the user’s to pick in the title bar',
   'messages.list': 'the interpreter is the conversation itself',
   'messages.busy': 'the interpreter is the conversation itself',
   'messages.send': 'the interpreter is the conversation itself',
+  'messages.retry': 'the interpreter is the conversation itself',
   'messages.stop': 'the interpreter is the conversation itself',
   'members.reset': 'a reset also drops permission changes, which only the user makes in the window',
   'members.setPermissions': 'only the user changes permissions, skills, and MCP servers, in the window',
+  'questions.waiting': 'marks the sessions that wait for the user, who alone answers cards',
   'questions.answer': 'only the user answers cards',
   'camp.state': 'the camp is drawn from the record, not acted on',
   'workflows.save': 'the interpreter saves workflows with change_workflow, filing the reason',
@@ -72,6 +83,7 @@ export const OFF_CATALOG: Record<string, string> = {
   'connections.checkOpenCode': 'the user checks the OpenCode model from the Connect tab',
   'crew.names': 'the window hands over the names it shows when it starts; there is nothing to change by talk',
   'connections.use': 'which service the crew runs on, and so what it costs, is the user’s to pick in the Connect tab',
+  'changes.list': 'the diff popup lists a version’s files with it; the interpreter reads files itself',
   'changes.file': 'a diff opens from a file the user clicks in the log; the interpreter reads files itself',
 };
 
@@ -147,7 +159,10 @@ export function appActions(chat: Chat, sessionId: number): Action[] {
         if (all.length <= 1) return all.map(describe);
         const label = (t: Task) => `#${t.id} ${t.title} (${t.status})`;
         const choice = await chat.questions.choose(sessionId, { code: 'card.whichTask' }, all.map(label));
-        return [describe(all.find((t) => label(t) === choice)!)];
+        const picked = all.find((t) => label(t) === choice);
+        return picked
+          ? [describe(picked)]
+          : 'The user did not pick a task on the card; if their own words follow, go by those.';
       },
     }),
     action({
@@ -344,7 +359,7 @@ export function appActions(chat: Chat, sessionId: number): Action[] {
       label: 'Rename a session',
       kind: 'act',
       args: z.object({ session_id: z.number().int(), title: z.string().trim().min(1).max(30) }),
-      ui: [],
+      ui: ['sessions.rename'],
       run: (a) => {
         ownSession(a.session_id);
         chat.renameSession(a.session_id, a.title);

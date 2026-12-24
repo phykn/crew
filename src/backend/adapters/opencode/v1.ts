@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import type { Image } from '../../../shared';
 import type { Ask, OpenCodeApi, OpenCodeShape, Turn } from './api';
-import { openCodeModelRef, pluginName, sortModels } from './api';
+import { joined, OpenCodeFailure, openCodeFailure, openCodeModelRef, pluginName, sortModels } from './api';
 
 const catalog = z.object({
   providers: z.array(
@@ -97,10 +97,7 @@ const toAsk = (p: z.infer<typeof asked>): Ask => ({
 });
 
 export const textOf = (list: z.infer<typeof parts>) =>
-  list
-    .filter((part) => part.type === 'text' && !part.synthetic)
-    .map((part) => part.text ?? '')
-    .join('');
+  joined(list.filter((part) => part.type === 'text' && !part.synthetic).map((part) => part.text));
 
 // OpenCode 1's own routes, each run against the project folder
 export const v1: OpenCodeShape = {
@@ -260,7 +257,8 @@ export const CrewGate = async () => {
         const current = status.parse(await json('/session/status', { signal }))[id];
         // OpenCode retries a failing provider without end; a run that fails is retried by the crew after a wait
         if (current?.type === 'retry' && (current.attempt ?? 0) >= 5) {
-          throw new Error(`OpenCode gave up on the model: ${current.message ?? 'retrying'}`);
+          const given = openCodeFailure(current.message ?? 'retrying');
+          throw new OpenCodeFailure(`OpenCode gave up on the model: ${current.message ?? 'retrying'}`, given.why);
         }
         if (current && current.type !== 'idle') return undefined;
         // Message ids rise with time, so the turn's replies are the assistant ones after the last message before it, and
@@ -277,8 +275,8 @@ export const CrewGate = async () => {
         }
         return {
           done: !!last?.info.time.completed,
-          text: last ? textOf(last.parts) : '',
-          error: last?.info.error ? JSON.stringify(last.info.error).slice(0, 500) : undefined,
+          text: joined(replies.map((reply) => textOf(reply.parts))),
+          error: last?.info.error ? openCodeFailure(last.info.error) : undefined,
           tokens,
         };
       },
@@ -300,6 +298,7 @@ export const CrewGate = async () => {
           return {
             kind: 'text',
             session: e.properties.sessionID,
+            block: e.properties.partID,
             delta: e.properties.delta,
           };
         };
