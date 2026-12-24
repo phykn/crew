@@ -145,4 +145,5 @@ test('everything else goes on while a big project is read', async () => {
   await new DiskFiles().snapshot(root);
   clearInterval(other);
   expect(turns).toBeGreaterThan(3);
-});
+  // Making the files alone takes seconds on GitHub's Windows computers
+}, 30_000);
