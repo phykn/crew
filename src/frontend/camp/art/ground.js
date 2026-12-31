@@ -71,12 +71,12 @@ function ground(x, y, i, j) {
     speck = hash(i, j, 3);
   if (worn > 0) {
     if (worn < 0.22) return DIRT_DARK;
-    if (speck > 0.994) return PEBBLE;
+    if (speck > 0.998) return PEBBLE;
     return patch(x, y, 21, 2.2) > 0.56 ? DIRT_LIGHT : DIRT;
   }
   const tone = patch(x, y, 11, 5);
   // Blades stand here and there, thicker where the grass is lighter
-  if (hash(i, j >> 1, 3) > (tone > 0.55 ? 0.985 : 0.993)) return BLADE;
+  if (hash(i, j >> 1, 3) > (tone > 0.55 ? 0.992 : 0.997)) return BLADE;
   return tone > 0.55 ? GRASS_LIGHT : tone < 0.36 ? GRASS_DARK : GRASS;
 }
 
@@ -89,7 +89,7 @@ function flowers(tones, cols, rows, i0, j0) {
       const i = a * SIZE + Math.floor(hash(a * 1.7, b, 31) * SIZE),
         j = b * SIZE + Math.floor(hash(a, b * 1.3, 32) * SIZE),
         [x, y] = tileOf(i * BLOCK, j * BLOCK);
-      if (patch(x, y, 41, 2.6) < 0.6 || hash(a, b, 33) < 0.3 || trodden(x, y) > -0.4) continue;
+      if (patch(x, y, 41, 2.6) < 0.68 || hash(a, b, 33) < 0.4 || trodden(x, y) > -0.4) continue;
       const petal = PETALS[Math.floor(noise(x / 4, y / 4, 51) * 3.99)];
       for (const [di, dj, tone] of [
         [0, 0, petal],

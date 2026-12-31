@@ -1,538 +1,425 @@
-// The ten animals of the crew: what each looks like, and how everyone stands, walks, sits, and casts
-import { ball, blade, blend, draw, hoop, joint, limb, ring } from './model.mjs';
+// The ten animals of the crew: what each looks like, and how everyone stands, walks, sits, and works
+import { any, both, draw, mirror, not, oval, poly, shift, stroke } from './model.mjs';
 
 const DARK = '#2b1a26',
-  PINK = '#f29a9a',
-  CREAM = '#fff1dc',
-  WHITE = '#ffffff',
-  GOLD = '#f2c14e',
-  LEATHER = '#8a5434';
+  PINK = '#e98f92',
+  CREAM = '#fff0da',
+  WHITE = '#fbf8f4',
+  GOLD = '#f0bd4c',
+  BOOT = '#7d4c33';
 
-// Where the head sits on the body and how large it is, and the head's own solids, given around its middle. The body is
-// given short and drawn taller, so nobody is a head on two feet
-const HEAD = [0, 1, 47],
-  SIZE = 0.84,
-  TALL = 1.22;
-const both = (make) => [-1, 1].flatMap((s) => make(s));
-const on = (f) => (x, y, z) => f((x - HEAD[0]) / SIZE, (y - HEAD[1]) / SIZE, (z - HEAD[2]) / SIZE);
-const taller = (j) => ({
-  go: (p) => j.go(p).map((c, a) => (a === 2 ? c * TALL : c)),
-  undo: (x, y, z) => j.undo(x, y, z / TALL),
-});
+// The head is round and seen from the front, with the face set toward the left, where everyone looks
+const HEAD = oval(0, 36.2, 12.8, 10.8, 2.12),
+  AXIS = -3;
+const HEAD_SHADE = not(oval(-2.4, 37.8, 13.6, 11, 2.1));
+const pair = (f) => [f, mirror(f)];
+// The same shape on either side of the face's middle, the far one a pixel nearer to it
+const facing = (f) => any(shift(mirror(f), AXIS + 1, 0), shift(f, AXIS, 0));
+const band = (y0, y1) => (x, y) => y > y0 && y < y1;
 
-const pointed = (fur, tip, long = 25, wide = 7.5) =>
-  both((s) => [
-    { d: blade([s * 11, -2, 10], [s * 15, -3, long], wide, 1.6), color: (x, y, z) => (z > long - 5 ? tip : fur) },
-    { d: blade([s * 11.4, 0.9, 11], [s * 14.6, -0.4, long - 5], wide - 3, 0.8), color: PINK },
-  ]);
-const rounded = (fur, inner, r = 6.6) =>
-  both((s) => [
-    { d: ball(s * 14, -2, 14, r, 4, r), color: fur },
-    { d: ball(s * 14, 0.8, 14, r - 2.8, 2.6, r - 2.8), color: inner },
-  ]);
-const EARS = {
-  fox: () => pointed('#f0843a', '#5a2f2a', 27, 8.5),
-  cat: () => pointed('#8f98cf', '#8f98cf', 24, 8),
-  raccoon: () => rounded('#8d8078', '#e8dccb', 6.2),
-  bear: () => rounded('#a9683f', '#e7b184', 6.8),
-  sheep: () => both((s) => [{ d: limb([s * 15, 0, 2], [s * 25, 1, -3], 4, 2.4), color: '#e8c4a8' }]),
-  owl: () => both((s) => [{ d: limb([s * 10, 1, 13], [s * 17, -1, 23], 5, 0.8), color: '#8d6bb0' }]),
-  rabbit: () => [
-    { d: blade([-7, -2, 13], [-9, -4, 34], 4.6, 3.8, 0.6), color: WHITE },
-    { d: blade([-7, 0.4, 16], [-8.8, -1.7, 32], 2.3, 1.8, 0.6), color: PINK },
-    { d: blade([7, -2, 13], [9, -4, 34], 4.6, 3.8, 0.6), color: WHITE },
-    { d: blade([7, 0.4, 16], [8.8, -1.7, 32], 2.3, 1.8, 0.6), color: PINK },
-  ],
-  dog: () =>
-    both((s) => [{ d: blend(3, ball(s * 16, -1, 8, 5, 5, 6), ball(s * 20, 0, -2, 4.6, 6, 10)), color: '#b9742f' }]),
-  panda: () => rounded('#3b3344', '#3b3344', 6.8),
-  squirrel: () =>
-    both((s) => [
-      { d: limb([s * 11, -2, 12], [s * 13, -3, 24], 5.4, 1), color: '#c96f45' },
-      { d: ball(s * 11.6, 1.6, 14, 2.6, 2.4, 3.4), color: '#f6cfae' },
-    ]),
-};
+const ear = (shape, inner, color, pink = PINK, extra = []) =>
+  pair(shape).map((f, k) => ({ in: f, color, marks: [[pair(inner)[k], pink], ...extra], behind: true }));
+const roundEar = (color, inner, r = 4.6) => ear(oval(9.4, 45, r), oval(9.2, 44.6, r - 2.2), color, inner);
+const pointedEar = (color, tip, top = 55) =>
+  ear(
+    poly([2.6, 42], [10.6, top], [13.6, 36]),
+    poly([5.6, 42], [10.2, top - 5], [11.8, 38]),
+    color,
+    PINK,
+    tip ? [[band(top - 4, 99), tip]] : [],
+  );
 
-// What the face's fur does past one color, by where on the head it is
-const FUR = {
-  fox: (x, y, z) => (z < -3 - 0.25 * Math.abs(x) + (Math.abs(x) > 9 ? 4 : 0) && y > -2 ? CREAM : '#f0843a'),
-  cat: (x, y, z) =>
-    z < -6 && y > 6 && Math.abs(x) < 9
-      ? '#e9ebff'
-      : z > 10 && Math.abs(x) < 7 && Math.round(x / 2.6) % 2 === 0 && y > -4
-        ? '#6b72ad'
-        : '#8f98cf',
-  raccoon: (x, y, z) => {
-    if (y < 1) return '#8d8078';
-    const band = Math.abs(z - 0.2 + Math.abs(x) * 0.18);
-    return band < 5 && Math.abs(x) > 2.6 ? '#4a3d42' : band < 8 || z < -6 ? '#f7ecda' : '#a1948a';
-  },
-  bear: () => '#a9683f',
-  sheep: () => '#ffe3cb',
-  owl: (x, y, z) => (y > 4 && Math.hypot(Math.abs(x) - 7.4, (z + 0.5) * 0.92) < 8.6 ? '#fbeedb' : '#8d6bb0'),
-  rabbit: () => WHITE,
-  dog: (x, y, z) => (y > 0 && (z < -5 || (Math.abs(x) < 2.6 && z < 14)) ? CREAM : '#f0b455'),
-  panda: (x, y, z) =>
-    y > 3 && Math.hypot((Math.abs(x) - 8.2) * 1.05, z + 1.6 - (9 - Math.abs(x)) * 0.35) < 5.7 ? '#3b3344' : WHITE,
-  squirrel: (x, y, z) => (z < -4 && y > 2 ? '#ffe6c8' : Math.abs(x) < 2.4 && z > 6 ? '#8a4630' : '#c96f45'),
-};
-
-const tailOf = {
-  fox: (w) => [
-    {
-      d: blend(6, limb([2, -9, 10], [8 + w, -20, 15], 4, 8), limb([8 + w, -20, 15], [15 + w * 2, -25, 30], 8, 3)),
-      color: (x, y, z) => (z > 25 ? CREAM : '#f0843a'),
-    },
-  ],
-  cat: (w) => [
-    {
-      d: blend(
-        4,
-        limb([2, -9, 9], [10, -18, 9], 2.8),
-        limb([10, -18, 9], [15 + w, -20, 22], 2.8),
-        limb([15 + w, -20, 22], [11 + w * 2, -20, 30], 2.8, 2.6),
-      ),
-      color: (x, y, z) => (z > 26 ? '#e9ebff' : '#8f98cf'),
-    },
-  ],
-  raccoon: (w) => [
-    {
-      d: blend(6, limb([2, -9, 9], [10 + w, -19, 14], 4, 7), limb([10 + w, -19, 14], [16 + w * 2, -23, 28], 7, 3.6)),
-      color: (x, y, z) => (Math.floor((z + x * 0.3) / 4.4) % 2 ? '#4a3d42' : '#a1948a'),
-    },
-  ],
-  bear: () => [{ d: ball(2, -12, 12, 4), color: '#a9683f' }],
-  sheep: () => [{ d: ball(2, -12, 13, 5), color: '#fff6e6' }],
-  owl: (w) => [{ d: blade([2, -9, 11], [6 + w, -20, 4], 6, 4, 0.6), color: '#6f5196' }],
-  rabbit: () => [{ d: ball(3, -13, 12, 5.4), color: WHITE }],
-  dog: (w) => [
-    {
-      d: blend(
-        4,
-        limb([2, -9, 11], [8 + w, -17, 18], 3.6, 4.6),
-        limb([8 + w, -17, 18], [6 + w * 2, -14, 27], 4.6, 2.4),
-      ),
-      color: (x, y, z) => (z > 23 ? CREAM : '#f0b455'),
-    },
-  ],
-  panda: () => [{ d: ball(2, -12, 12, 4), color: WHITE }],
-  // Nearly as big as the squirrel, up the back and curling away at its top
-  squirrel: (w) => [
-    {
-      d: blend(
-        7,
-        limb([3, -9, 8], [11, -20, 14], 4, 8),
-        limb([11, -20, 14], [15 + w, -22, 34], 8, 9),
-        limb([15 + w, -22, 34], [25 + w, -25, 42], 8, 4),
-      ),
-      color: (x, y, z) => (x > 17 + w * 0.5 + (z - 20) * 0.1 ? '#e9a271' : '#c96f45'),
-    },
-  ],
-};
-
-// The solids and pixels each wears or holds; `hand` is where the casting hand is
-const HELD = {
-  // A herald's bell, a planner's rolled plan, a lens, a hammer, a quill, a lantern, a red pencil, a flask, a brush, and a key
-  interpreter: (x, y, z) => [
-    { d: limb([x, y, z], [x, y, z + 5], 1.2), color: LEATHER },
-    {
-      d: blend(2, limb([x, y, z + 11], [x, y, z + 6.5], 2.4, 5.2), ring(x, y, z + 5, 4.6, 1.2)),
-      color: GOLD,
-    },
-    { d: ball(x, y + 1, z + 3.6, 1.7), color: '#fff0a8' },
-  ],
-  conductor: (x, y, z) => [
-    { d: limb([x + 1, y, z - 5], [x - 2, y, z + 13], 2.6), color: '#f3e6c4' },
-    { d: ring(x - 0.4, y, z + 4, 2.4, 1), color: '#b5524a' },
-  ],
-  researcher: (x, y, z) => [
-    { d: limb([x, y, z - 4], [x, y, z + 6], 1.4), color: LEATHER },
-    { d: hoop(x, y, z + 12, 5.6, 1.3), color: GOLD },
-    { d: ball(x, y, z + 12, 5, 0.8, 5), color: '#bdf1ff' },
-  ],
-  coder: (x, y, z) => [
-    { d: limb([x, y, z - 5], [x, y, z + 11], 1.4), color: LEATHER },
-    { d: limb([x - 5, y, z + 12], [x + 5, y, z + 12], 3.6), color: '#9fd9d4' },
-  ],
-  writer: (x, y, z) => [
-    { d: limb([x + 1.5, y, z - 5], [x - 1, y, z + 6], 0.9), color: '#d8c49a' },
-    {
-      d: blade([x - 1, y, z + 5], [x - 6, y, z + 19], 3.6, 0.8, 0.5),
-      color: (px) => (px < x - 3 ? '#e9ffd0' : '#a7d957'),
-    },
-  ],
-  reviewer: (x, y, z) => [
-    { d: limb([x, y, z - 2], [x, y, z + 3], 1), color: GOLD },
-    { d: ball(x, y, z + 8.5, 4, 4, 4.6), color: '#ecc4ff' },
-    { d: ring(x, y, z + 4.2, 3.4, 1.3), color: GOLD },
-    { d: limb([x, y, z + 12.6], [x, y, z + 14], 3.4, 0.6), color: GOLD },
-  ],
-  proofreader: (x, y, z) => [
-    { d: limb([x + 1, y, z - 4], [x - 3, y, z + 12], 1.9), color: '#ec5a58' },
-    { d: limb([x - 3, y, z + 12], [x - 4.2, y, z + 16.6], 1.9, 0.4), color: '#ffe2b8' },
-  ],
-  tester: (x, y, z) => [
-    { d: ball(x, y, z + 6, 5.4), color: (px, py, pz) => (pz < z + 6.6 ? '#ffd84a' : '#e6f6f2') },
-    { d: limb([x, y, z + 10], [x, y, z + 14.5], 1.9), color: '#e6f6f2' },
-    { d: limb([x, y, z + 15], [x, y, z + 16.4], 2.1), color: LEATHER },
-  ],
-  images: (x, y, z) => [
-    { d: limb([x + 1, y, z - 6], [x - 1.4, y, z + 8], 1.3), color: LEATHER },
-    { d: limb([x - 1.4, y, z + 8], [x - 1.9, y, z + 11], 2), color: GOLD },
-    { d: limb([x - 1.9, y, z + 12], [x - 3, y, z + 18], 2.9, 0.6), color: '#ff7fc0' },
-  ],
-  librarian: (x, y, z) => [
-    { d: hoop(x, y, z + 14, 3.6, 1.5), color: GOLD },
-    { d: limb([x, y, z + 10], [x, y, z - 6], 1.3), color: GOLD },
-    { d: limb([x, y, z - 5], [x - 4, y, z - 5], 1.2), color: GOLD },
-    { d: limb([x, y, z - 1], [x - 3.4, y, z - 1], 1.2), color: GOLD },
-  ],
-};
-
-const scarf = (color) => [
-  { d: ring(0, 0, 28.4, 7.4, 3.4), color },
-  { d: blade([-3, 8, 26], [-5, 11, 16], 3, 3.4, 0.5), color },
-];
-const cape = (color, lining) => [
-  { d: blend(3, limb([0, -5, 26], [0, -9, 9], 8, 13)), color: (x, y) => (y > -4 ? lining : color) },
-  { d: ring(0, 0, 28, 7.6, 2.4), color },
-];
-const WHO = {
-  interpreter: {
-    kind: 'fox',
-    arm: '#46688c',
-    coat: '#46688c',
-    trim: GOLD,
-    legs: '#3d3350',
-    hand: '#5a2f2a',
-    body: () => [...scarf('#c9564a')],
-  },
-  conductor: {
-    kind: 'cat',
-    arm: '#635c9c',
-    coat: '#635c9c',
-    trim: '#ffe27a',
-    legs: '#3b3568',
-    hand: '#e9ebff',
-    body: () => [...cape('#473d8f', '#b9a8ff'), { d: ball(0, 9.4, 26, 2.2), color: '#ffe27a' }],
-  },
-  researcher: {
-    kind: 'raccoon',
-    arm: '#f3dfb8',
-    coat: '#b9743c',
-    trim: '#6d4327',
-    legs: '#5d4a3a',
-    hand: '#4a3d42',
-    body: () => [
-      { d: ring(0, 0, 28, 7.4, 3), color: '#d9503f' },
-      { d: limb([-8, 3, 27], [9, 8, 13], 1.3), color: LEATHER },
-      { d: ball(12, 4, 11, 4, 4.6, 5), color: LEATHER },
+// Each animal: `under` lies behind the head and `over` before it, `marks` color its fur, `tail` hangs behind the body
+const KIND = {
+  fox: {
+    fur: '#ee8440',
+    paw: '#5b3431',
+    under: [
+      ...pointedEar('#ee8440', '#5b3431', 56),
+      // Tufts at the cheeks
+      ...pair(poly([9, 36], [15.6, 31], [12.4, 30.4], [13, 27.6], [6, 27])).map((f) => ({
+        in: f,
+        color: CREAM,
+        flat: true,
+      })),
     ],
+    marks: [
+      [band(0, 33), CREAM],
+      [facing(oval(0, 29.4, 4, 4.4)), CREAM],
+      [poly([AXIS - 2.4, 40], [AXIS + 2.4, 40], [AXIS + 0.6, 33], [AXIS - 0.6, 33]), '#ee8440'],
+    ],
+    tail: (w) => ({
+      in: stroke([4, 10, 2], [12, 9, 4.4], [16 + w, 17, 5.4], [15 + w, 25, 3], [13 + w, 29, 0.8]),
+      color: '#ee8440',
+      marks: [[(x, y) => y > 22 + Math.abs(((Math.floor(x) + 60) % 4) - 1.5), CREAM]],
+      shade: (x, y) => x > 17.4 + w && y < 22,
+    }),
   },
-  coder: {
-    kind: 'bear',
-    arm: '#4a978c',
-    coat: '#4a978c',
-    trim: '#f7e6c4',
-    legs: '#4b4a66',
-    hand: '#a9683f',
-    // A hood down on the shoulders
-    body: () => [{ d: ring(0, -1.6, 28, 8.4, 3.8), color: '#3d8076' }],
+  cat: {
+    fur: '#8f9ac4',
+    paw: '#f3f1f6',
+    under: pointedEar('#8f9ac4', null, 54),
+    marks: [
+      [any(both(oval(AXIS, 45, 0.9, 4)), ...[-3, 3].map((d) => oval(AXIS + d, 45, 0.9, 3))), '#636d9c'],
+      [any(poly([9, 34], [14, 35], [14, 33.6]), poly([9, 31], [14, 31.4], [14, 30])), '#636d9c'],
+      [any(oval(AXIS - 1.6, 29.6, 3, 2.6), oval(AXIS + 1.6, 29.6, 3, 2.6), oval(AXIS, 27, 4.4, 2)), '#f3f1f6'],
+    ],
+    tail: (w) => ({
+      in: stroke([4, 10, 1.8], [12, 8, 2], [15 + w, 15, 2], [13 + w, 22, 2], [16 + w, 27, 2]),
+      color: '#8f9ac4',
+      marks: [
+        [(x, y) => y > 11 && Math.floor(y / 3) % 2 === 0, '#636d9c'],
+        [band(25, 99), '#f3f1f6'],
+      ],
+    }),
   },
-  writer: {
-    kind: 'sheep',
-    arm: '#fff6e6',
-    coat: '#83a05a',
-    trim: '#fff1dc',
-    legs: '#5c4632',
-    hand: '#e8c4a8',
-    body: () => [{ d: ring(0, 0, 27.8, 7, 3.6), color: '#fff6e6' }],
-    head: () => [
+  raccoon: {
+    fur: '#9c938e',
+    paw: '#463c42',
+    under: roundEar('#6f6664', '#d9cfc4', 4.4),
+    marks: [
+      [band(0, 38.6), '#f2ebe0'],
+      [any(facing(oval(5.6, 34.4, 5.8, 3.6)), poly([5, 36], [14, 36], [14, 29], [9, 31])), '#463c42'],
+      [both(oval(AXIS, 42, 1.4, 8), band(33, 99)), '#6f6664'],
+      [facing(oval(0, 30, 3.4, 3.4)), '#f2ebe0'],
+    ],
+    tail: (w) => ({
+      in: stroke([4, 10, 2.4], [12, 9, 4], [16 + w, 17, 4.6], [16 + w, 25, 3.2]),
+      color: '#9c938e',
+      marks: [[(x, y) => Math.floor((y + x * 0.2) / 3.5) % 2 === 0 && x > 9, '#463c42']],
+    }),
+  },
+  bear: {
+    fur: '#a56b45',
+    paw: '#8a5636',
+    under: roundEar('#a56b45', '#dca27a', 4.8),
+    marks: [[oval(AXIS, 30, 5, 3.9), '#efcda4']],
+    tail: () => ({ in: oval(9, 11, 3), color: '#a56b45' }),
+  },
+  sheep: {
+    fur: '#f3cfb2',
+    paw: '#e2b899',
+    under: pair(stroke([11, 35, 2], [17, 32.4, 1.6])).map((f) => ({ in: f, color: '#f3cfb2' })),
+    marks: [],
+    over: [
       {
-        d: blend(
-          2.4,
-          ...[
-            [0, 2, 17, 8],
-            [-9, 2, 14.5, 7],
-            [9, 2, 14.5, 7],
-            [-15, -2, 8, 6.4],
-            [15, -2, 8, 6.4],
-            [-4, 9, 13, 5.6],
-            [5, 9, 13, 5.6],
-            [0, -9, 10, 12],
-            [-11, -9, 0, 8],
-            [11, -9, 0, 8],
-            [0, -11, -4, 10],
-            [0, -4, 20, 6],
-          ].map(([x, y, z, r]) => ball(x, y, z, r)),
+        in: any(
+          oval(AXIS, 45.4, 4.6, 3.8),
+          ...[-1, 1].flatMap((s) => [oval(s * 5.4 - 1, 45.6, 4.4), oval(s * 10, 42.4, 4), oval(s * 12, 37.6, 3)]),
+          oval(0, 48, 5.4, 3.6),
         ),
-        color: '#fff6e6',
+        color: '#fff7e8',
+        // Two small curls in the wool
+        marks: [
+          [
+            any(
+              ...[
+                [3.5, 45],
+                [-7.5, 45.6],
+              ].map(([x, y]) => both(oval(x, y, 2.5), not(oval(x, y, 1.5)), (_, v) => v < y + 0.6)),
+            ),
+            '#e3d3c0',
+          ],
+        ],
       },
-      ...both((s) => [
-        {
-          d: blend(2, limb([s * 13, 1, 11], [s * 20, 2, 9], 3.4, 3), limb([s * 20, 2, 9], [s * 21, 5, 3], 3, 1.2)),
-          color: '#c79a62',
-        },
-      ]),
+      ...pair(any(both(oval(14, 38, 4.4), not(poly([13.6, 37], [8, 38], [8, 31], [12.4, 31]))))).map((f) => ({
+        in: f,
+        color: '#c9a06c',
+        marks: [[(x, y) => (Math.floor(Math.atan2(y - 38, Math.abs(x) - 13.6) * 2.2) & 1) === 1, '#a87f50']],
+      })),
     ],
+    tail: () => ({ in: oval(9, 12, 3.6), color: '#fff7e8' }),
   },
-  reviewer: {
-    kind: 'owl',
-    arm: '#7c5aa3',
-    coat: '#4d3a78',
-    trim: '#e6b8ff',
-    legs: '#5b468a',
-    hand: '#8d6bb0',
-    body: () => [...cape('#3b2c60', '#7c5aa3'), { d: ball(0, 9, 26, 2.2), color: GOLD }],
-  },
-  proofreader: {
-    kind: 'rabbit',
-    arm: '#5a83bd',
-    coat: '#5a83bd',
-    trim: WHITE,
-    legs: '#2e4a86',
-    hand: WHITE,
-    body: () => [{ d: ring(0, 0, 28, 6.8, 2.8), color: WHITE }],
-  },
-  tester: {
-    kind: 'dog',
-    arm: CREAM,
-    coat: '#d6ab4a',
-    trim: '#7d4a2c',
-    legs: '#6b5138',
-    hand: CREAM,
-    body: () => [
-      { d: ring(0, 0, 28, 7.2, 3), color: '#d9503f' },
-      { d: ball(0, 9, 24.6, 2.4), color: GOLD },
+  owl: {
+    fur: '#8a6fa8',
+    paw: '#6c538a',
+    under: pair(poly([4, 44], [13, 53], [13, 38])).map((f) => ({
+      in: f,
+      color: '#8a6fa8',
+      marks: [[band(49, 99), '#5d4678']],
+      flat: true,
+    })),
+    marks: [
+      [
+        any(
+          ...[
+            [-9, 45.4],
+            [6, 45.4],
+            [-1.5, 43.6],
+            [9.5, 41],
+            [2, 46],
+          ].map(([x, y]) => oval(x, y, 1, 0.7)),
+        ),
+        '#5d4678',
+      ],
+      [any(oval(AXIS - 4.6, 34.6, 5.6, 6.2), oval(AXIS + 5, 34.6, 6, 6.4)), '#f6ead6'],
+      [poly([AXIS - 1.6, 47], [AXIS + 1.6, 47], [AXIS + 1.4, 36], [AXIS - 1.4, 36]), '#5d4678'],
     ],
+    tail: () => ({ in: poly([4, 13], [12, 5], [14, 9], [9, 16]), color: '#5d4678' }),
   },
-  images: {
-    kind: 'panda',
-    arm: '#3b3344',
-    coat: '#d48aa8',
-    trim: WHITE,
-    legs: '#3b3344',
-    hand: '#3b3344',
-    body: () => [{ d: ring(0, 0, 28, 7, 2.8), color: '#fff1dc' }],
+  rabbit: {
+    fur: WHITE,
+    paw: WHITE,
+    under: ear(
+      stroke([5.6, 44, 3], [7.4, 53, 3.4], [7.8, 60, 2]),
+      stroke([5.8, 46, 1.2], [7.4, 53, 1.7], [7.7, 58, 0.8]),
+      WHITE,
+    ),
+    marks: [],
+    tail: () => ({ in: oval(10, 9.4, 3.4), color: WHITE }),
   },
-  librarian: {
-    kind: 'squirrel',
-    arm: '#f7e6c4',
-    coat: '#5f9a4a',
-    trim: '#f7e6c4',
-    legs: '#6b4a34',
-    hand: '#c96f45',
-    body: () => [{ d: ring(0, 0, 28, 7, 2.8), color: '#c0483a' }],
+  dog: {
+    fur: '#edb765',
+    paw: CREAM,
+    under: [],
+    marks: [
+      [oval(AXIS + 5.4, 35.6, 4.4, 5), '#c98744'],
+      [
+        any(poly([AXIS - 1.4, 47], [AXIS + 1.4, 47], [AXIS + 2.4, 31], [AXIS - 2.4, 31]), oval(AXIS, 29.4, 5.8, 4.6)),
+        CREAM,
+      ],
+    ],
+    // Ears that hang down beside the face
+    over: pair(stroke([9.4, 44, 2.6], [13, 39, 3], [13.6, 32, 3])).map((f) => ({
+      in: f,
+      color: '#a9692f',
+      shade: (x, y) => y < 32,
+    })),
+    tail: (w) => ({
+      in: stroke([4, 11, 2], [11, 13, 2.8], [14 + w, 19, 3], [11 + w, 24, 1.6]),
+      color: '#edb765',
+      marks: [[band(20.5, 99), CREAM]],
+    }),
   },
+  panda: {
+    fur: WHITE,
+    paw: '#3d3644',
+    under: roundEar('#3d3644', '#5a5162', 4.6),
+    marks: [[any(oval(AXIS - 5.4, 34, 3.4, 3.9), oval(AXIS + 5.4, 34, 3.4, 3.9)), '#3d3644']],
+    tail: () => ({ in: oval(9.4, 9, 2.8), color: WHITE }),
+  },
+  squirrel: {
+    fur: '#c4704a',
+    paw: '#a4573a',
+    under: [...pointedEar('#c4704a', '#7c4230', 53)],
+    marks: [
+      [any(oval(AXIS, 45, 1.3, 5.4), oval(AXIS - 4, 45, 0.9, 3), oval(AXIS + 4, 45, 0.9, 3)), '#7c4230'],
+      [any(oval(AXIS - 4.4, 29.6, 4.6, 4), oval(AXIS + 4.6, 29.4, 5.4, 4.2)), CREAM],
+    ],
+    // Nearly as big as the squirrel, up the back and curling away at its top
+    tail: (w) => ({
+      in: any(
+        stroke([4, 8, 2], [12, 8, 4.4], [17 + w, 15, 6], [18 + w, 28, 6.8], [20 + w, 37, 6]),
+        stroke([20 + w, 38, 5], [26 + w, 38, 3.4], [28 + w, 33, 1.8]),
+      ),
+      color: '#c4704a',
+      marks: [[stroke([12, 8, 1], [19 + w, 17, 2.2], [19.4 + w, 30, 2.8], [22 + w, 38, 1.8]), '#e6a279']],
+    }),
+  },
+};
+
+const WHO = {
+  interpreter: { kind: 'fox', coat: '#456a94', trim: GOLD, neck: '#c8483f', scarf: true },
+  conductor: { kind: 'cat', coat: '#5d5599', trim: GOLD, neck: '#443c7c', cape: '#443c7c' },
+  researcher: { kind: 'raccoon', coat: '#b98249', trim: '#f1dfb9', neck: '#c4513f', strap: true, sleeve: '#f1dfb9' },
+  coder: { kind: 'bear', coat: '#3f978c', trim: '#f3e4c4', neck: '#2f7a73', hood: true },
+  writer: { kind: 'sheep', coat: '#7f9f55', trim: '#f7ecd2', neck: '#fff7e8', sleeve: '#fff7e8', wool: true },
+  reviewer: { kind: 'owl', coat: '#6f5aa6', trim: '#d9b5ea', neck: '#46366e', cape: '#46366e', boots: '#e39a3a' },
+  proofreader: { kind: 'rabbit', coat: '#5586c4', trim: WHITE, neck: '#3b659c', collar: true },
+  tester: { kind: 'dog', coat: '#d3a53f', trim: '#7a4b2c', neck: '#c4513f', sleeve: CREAM, tagged: true },
+  images: { kind: 'panda', coat: '#d687a8', trim: WHITE, neck: '#f6e6d4', sleeve: '#3d3644', daubs: true },
+  librarian: { kind: 'squirrel', coat: '#5f9350', trim: '#f3e4c4', neck: '#b8503f', sleeve: '#f3e4c4' },
 };
 export const ROLES = Object.keys(WHO);
 
-// Eyes, nose, and mouth in whole pixels: the far eye is a pixel narrower, being turned away
-const pair = (near, far) => ({ near, far });
-// Small and plain: the animal does the charming, not its eyes
-const OPEN = pair(['.kk', 'kkk', 'kkk', 'kk.'], ['kk', 'kk', 'kk', 'kk']),
-  SHUT = pair(['...', '...', 'lll', '...'], ['..', '..', 'll', '..']);
-// On a dark patch one light pixel keeps the eye from being lost
-const PATCHED = pair(['wkk', 'kkk', 'kkk', 'kk.'], ['wk', 'kk', 'kk', 'kk']);
-const MUZZLE = {
-  fox: [7, 5.4, 5.6, -7.4],
-  cat: [6.2, 3.4, 4, -7],
-  raccoon: [6, 5, 4.4, -7.4],
-  bear: [7.4, 5, 5.4, -7],
-  sheep: [6, 3, 4, -7],
-  rabbit: [5.8, 3, 3.8, -6.8],
-  dog: [7.4, 5.4, 5.4, -7],
-  panda: [6.8, 4, 4.8, -7.2],
-  squirrel: [6.4, 4, 4.4, -7],
+const EYES = {
+  open: ['kk', 'kk', 'kk'],
+  shut: ['..', '..', 'll'],
 };
-const MUZZLE_COLOR = {
-  fox: CREAM,
-  cat: '#e9ebff',
-  raccoon: '#f7ecda',
-  bear: '#f0c89c',
-  sheep: '#fff0e0',
-  rabbit: WHITE,
-  dog: CREAM,
-  panda: WHITE,
-  squirrel: '#ffe6c8',
-};
-
-function face(kind, eyes, at) {
-  // A shut eye on a dark patch is drawn light, or it would be lost there
-  const key = {
-      l: ['raccoon', 'panda'].includes(kind) ? '#f7ecda' : DARK,
-      k: DARK,
-      w: WHITE,
-      o: '#f0a030',
-      O: '#b96a1a',
+function face(kind, eyes, dy) {
+  const patched = ['raccoon', 'panda'].includes(kind),
+    // On a dark patch one light pixel keeps an eye from being lost
+    rows = patched && eyes === 'open' ? ['wk', 'kk', 'kk'] : EYES[eyes],
+    key = {
+      k: patched ? '#1a1019' : DARK,
+      l: patched ? '#efe6da' : DARK,
+      w: '#ffffff',
+      n: DARK,
+      p: '#d9687a',
+      m: '#8a5148',
+      o: '#eb9d35',
+      d: '#b96f22',
     },
-    e = kind === 'owl' ? 7.4 : 8.2,
-    y = 15.4;
-  if (eyes === OPEN && ['raccoon', 'panda'].includes(kind)) eyes = PATCHED;
+    pink = ['cat', 'rabbit', 'sheep'].includes(kind),
+    n = pink ? 'p' : 'n';
   const stamps = [
-    { on: [e, y - 0.6, 0], at, rows: eyes.near, key },
-    { on: [-e, y - 0.6, 0], at, rows: eyes.far, key },
+    { x: AXIS - 6, y: 36, rows },
+    { x: AXIS + 4, y: 36, rows },
   ];
-  if (kind === 'owl') return [...stamps, { on: [0, 18, -4.4], at, rows: ['ooo', 'oOo', '.O.'], key }];
-  const [, deep, , z] = MUZZLE[kind],
-    pink = ['cat', 'rabbit', 'sheep'].includes(kind);
-  const nose = { ...key, n: pink ? '#e56a7c' : DARK };
-  return [
-    ...stamps,
-    { on: [0, 14.6 + deep, z + 2.6], at, rows: ['nnn', '.n.'], key: nose },
-    { on: [0, 14.4 + deep, z + 0.2], at, rows: ['dd'], key: { d: '#7a4242' } },
-  ];
+  if (kind === 'owl') stamps.push({ x: AXIS - 1, y: 33, rows: ['oo', 'oo', 'dd'] });
+  else if (kind === 'bear' || kind === 'dog')
+    stamps.push({ x: AXIS - 2, y: 32, rows: ['nnnn', '.nn.', '....', '.mm.'] });
+  else stamps.push({ x: AXIS - 1, y: 32, rows: [n + n, '..', 'mm'] });
+  return stamps.map((s) => ({ ...s, y: s.y + dy, key }));
 }
 
-// One frame: how far each foot, hand, and the whole body has moved from standing still
+const down = (l, dy) => {
+  const f = (g) => g && shift(g, 0, dy);
+  return { ...l, in: f(l.in), shade: f(l.shade), marks: l.marks?.map(([g, c]) => [f(g), c]) };
+};
+
+// One frame, by how far each foot and paw is from standing still, in whole pixels so nothing shimmers
 function figure(
   role,
   {
     bob = 0,
-    lean = 0,
     feet = [
       [0, 0],
       [0, 0],
     ],
-    hands,
-    head = {},
+    paws,
     wag = 0,
-    eyes = OPEN,
-    held = 0,
+    eyes = 'open',
     sit = false,
   },
 ) {
   const who = WHO[role],
-    { kind } = who,
-    drop = sit ? -8.5 : bob,
-    trunk = joint([0, 0, 10], { nod: lean, move: [0, 0, drop] }),
-    skull = joint([0, 0, 36], {
-      nod: lean * 0.6 + (head.nod ?? 0),
-      tilt: head.tilt ?? 0,
-      turn: head.turn ?? 0,
-      move: [0, lean * 0.12, drop * TALL],
-    }),
-    upright = taller(joint([0, 0, 0])),
-    trunkAt = taller(trunk),
-    fur = FUR[kind],
-    [mw, md, mh, mz] = MUZZLE[kind] ?? [];
-  const onHead = (list) =>
-    list.map((p) => ({ ...p, d: on(p.d), color: typeof p.color === 'string' ? p.color : on(p.color), at: skull }));
-  const headParts = onHead([
-    {
-      d: blend(6, ball(0, 0, 1, 19, 16, 16.4), ball(-10, 4, -6, 9.6, 9, 8.4), ball(10, 4, -6, 9.6, 9, 8.4)),
-      color: fur,
-    },
-    ...(mw ? [{ d: ball(0, 13, mz, mw, md + 1.4, mh), color: MUZZLE_COLOR[kind], shade: -0.8 }] : []),
-    ...EARS[kind](),
-    ...(who.head?.() ?? []),
-  ]);
-  const hem = (x, y, z) => (Math.abs(x) < 1 && y > 0 && z > 9 && kind !== 'owl' ? who.trim : who.coat);
-  const body = [
-    { d: blend(2, limb([0, 0, 14.5], [0, 0, 26], 9.8, 6.6), ring(0, 0, 8.4, 8.8, 1.6)), color: hem },
-    { d: ring(0, 0, 15.6, 10, 1.3, 1.5), color: LEATHER },
-    { d: ball(0, 11, 15.6, 2, 1.2, 2), color: GOLD },
-    ...tailOf[kind](wag),
-    ...who.body(),
-  ].map((p) => ({ ...p, at: trunkAt }));
-  const boots = kind === 'owl' ? '#f0a030' : LEATHER;
+    k = KIND[who.kind],
+    dy = sit ? -6 : bob,
+    boots = who.boots ?? BOOT,
+    sleeve = who.sleeve ?? who.coat;
+  const trunk = poly([-6, 28], [6, 28], [8.6, 8], [7.6, 7], [-7.6, 7], [-8.6, 8]);
+  const marks = [
+    [band(0, 9), who.trim],
+    // The front's opening, with its buttons, sits where the face looks
+    [both((x) => x > AXIS && x < AXIS + 1, band(9, 28)), who.trim],
+    ...(who.strap ? [[poly([-8, 25], [-6, 27], [9, 14], [8, 11.6]), BOOT]] : []),
+    ...(who.daubs
+      ? [
+          [any(oval(3, 12, 1.1), oval(5, 16, 0.8)), '#f0bd4c'],
+          [any(oval(1, 18.6, 1.1), oval(-6, 11, 1)), '#7fb7d6'],
+        ]
+      : []),
+    [band(13, 15), BOOT],
+    [both((x) => x > AXIS - 1 && x < AXIS + 2, band(12.4, 15.6)), GOLD],
+  ];
   const legs = sit
-    ? both((s) => [
-        { d: limb([s * 6, 1, 4.6], [s * 13, 8, 4], 5, 4.4), color: who.legs },
-        { d: limb([s * 13, 8, 4], [s * 2, 13, 3], 4.2, 3.6), color: who.legs },
-        { d: ball(-s * 3, 13.5 + s, 3.2, 5, 4, 3.4), color: boots },
-      ])
-    : [-1, 1].flatMap((s, i) => {
-        const [fy, fz] = feet[i];
+    ? [
+        { in: any(oval(-6, 4.4, 6.6, 4), oval(6, 4.4, 6.6, 4)), color: '#4b4152' },
+        { in: oval(-4.5, 2.4, 3.6, 2.4), color: boots },
+        { in: oval(3.5, 2.4, 3.6, 2.4), color: boots },
+      ]
+    : [1, 0].flatMap((i) => {
+        const x = (i ? 3.5 : -3.5) + feet[i][0],
+          y = feet[i][1];
         return [
-          { d: limb([s * 5, 0, 10 + bob], [s * 5.4, fy, 5 + fz], 4.8, 4.2), color: who.legs },
           {
-            d: blend(
-              2,
-              ball(s * 5.6, fy + 1.8, 3.2 + fz, 4.8, 6.6, 3.6),
-              limb([s * 5.4, fy, 3 + fz], [s * 5.4, fy, 6.4 + fz], 4.4),
+            in: any(
+              poly([x - 2.4, 9], [x + 2.6, 9], [x + 2.6, y + 2], [x - 2.4, y + 2]),
+              oval(x - 0.6, y + 2, 3.6, 2.2),
             ),
             color: boots,
+            marks: [[(_, v) => v > y + 4.6 && v < y + 6, who.trim]],
           },
         ];
       });
-  const arms = [-1, 1].flatMap((s, i) => {
-    const [hx, hy, hz] = hands[i],
-      shoulder = trunk.go([s * 8, 0, 24.6]),
-      hand = trunk.go([hx, hy, hz]),
-      mid = shoulder.map((c, a) => c + (hand[a] - c) * 0.72);
+  const arm = (i) => {
+    const s = i ? 1 : -1,
+      [px, py] = paws[i];
     return [
-      { d: limb(shoulder, mid, 3.4, kind === 'owl' ? 5 : 4.4), color: who.arm },
-      { d: ball(...hand, 3.9), color: who.hand },
+      {
+        in: stroke([s * 6.4, 23.6, 2.3], [px, py + 0.6, 2.5]),
+        color: sleeve,
+        shade: i ? (x, y) => y < py + 3 && x > px + 1 : undefined,
+      },
+      { in: oval(px, py - 0.8, 2.5, 2.3), color: k.paw, flat: true },
     ];
-  });
-  const [tx, ty, tz] = upright.go(trunk.go(hands[0])),
-    tool = held ? HELD[role](tx, ty + 3, tz + 1) : [];
-  const stretched = [...legs, ...arms].map((p) => ({ ...p, at: upright }));
-  return draw([...headParts, ...body, ...stretched, ...tool], face(kind, eyes, skull && headJoint(skull)), FRAME);
-
-  // Stamps are placed around the head's middle, in the same joint its solids hang from
-  function headJoint(j) {
-    j.go0 ??= j.go;
-    j.go = ([x, y, z]) => j.go0([x * SIZE + HEAD[0], y * SIZE + HEAD[1], z * SIZE + HEAD[2]]);
-    return j;
-  }
+  };
+  const back = [
+    k.tail(wag),
+    ...(who.cape ? [{ in: poly([-7, 27], [7, 27], [12, 5], [-11, 5]), color: who.cape }] : []),
+  ];
+  const body = { in: trunk, color: who.coat, marks, shade: (x) => x > 5.4 };
+  const neck = [
+    ...(who.wool ? [{ in: any(...[-6, -2, 2, 6].map((x) => oval(x, 25, 2.9))), color: who.neck }] : []),
+    ...(who.hood ? [{ in: oval(0, 26, 10, 3.6), color: who.neck }] : []),
+    ...(!who.wool && !who.hood ? [{ in: oval(0, 25.6, 7.6, 2.6), color: who.neck }] : []),
+    ...(who.scarf
+      ? [{ in: poly([-1, 25], [3.6, 25], [4.4, 15.4], [0.4, 15.4]), color: who.neck, marks: [[band(16, 17.4), GOLD]] }]
+      : []),
+    ...(who.collar
+      ? [
+          {
+            in: any(poly([AXIS + 0.5, 25], [-9, 26], [-6, 20.4]), poly([AXIS + 0.5, 25], [6, 26], [1.4, 20.4])),
+            color: WHITE,
+          },
+        ]
+      : []),
+    ...(who.tagged || who.cape ? [{ in: oval(AXIS + 0.5, 22.6, 1.7), color: GOLD }] : []),
+  ];
+  const head = [
+    ...k.under.map((l) => l),
+    { in: HEAD, color: k.fur, marks: k.marks, shade: HEAD_SHADE },
+    ...(k.over ?? []),
+  ];
+  const move = (list) => list.map((l) => down(l, dy));
+  // Raised paws come before the head, hanging arms fall behind it; crossed legs lie over the coat
+  return draw(
+    [
+      ...move(back),
+      ...(sit ? [] : legs),
+      ...move([...arm(0), body, ...neck, ...arm(1)]),
+      ...(sit ? legs : []),
+      ...move(head),
+    ],
+    face(who.kind, eyes, dy),
+    FRAME,
+  );
 }
-const FRAME = { w: 84, h: 110, foot: 38 };
+export const FRAME = { w: 64, h: 70, foot: 26, base: 4 };
 
 const REST = [
-  [-12.6, 3, 13.4],
-  [12.6, 3, 13.4],
+  [-9.5, 14],
+  [9.5, 14],
 ];
-const walk = (n, k) => {
-  const a = (k / n) * 2 * Math.PI,
-    foot = (t) => [Math.cos(t) * 7, Math.max(0, -Math.sin(t)) * 5];
+const walk = (k) => {
+  const x = [4, 2, -2, -4, -2, 2],
+    lift = [0, 0, 0, 0, 2, 2],
+    j = (k + 3) % 6;
   return {
-    bob: 0.9 * Math.abs(Math.sin(a)),
-    lean: 3,
-    feet: [foot(a), foot(a + Math.PI)],
-    hands: [
-      [-12.6, 3 - Math.cos(a) * 8, 14.4 + Math.abs(Math.cos(a)) * 2],
-      [12.6, 3 + Math.cos(a) * 8, 14.4 + Math.abs(Math.cos(a)) * 2],
+    bob: k % 3 === 1 ? 1 : 0,
+    feet: [
+      [-x[k], lift[k]],
+      [-x[j], lift[j]],
     ],
-    wag: Math.cos(a),
+    paws: [
+      [-9.5 + x[k] / 2, 14.5],
+      [9.5 + x[j] / 2, 14.5],
+    ],
+    wag: k % 3 === 1 ? 1 : 0,
   };
 };
-// From standing to arms up with the thing they cast with, t from 0 to 1
-const raise = (t, more = {}) => ({
-  hands: [
-    [-12.6 - 6 * t, 3 + 9 * t, 13.4 + 7 * t],
-    [12.6 - 0.6 * t, 3 + 5 * t, 13.4 + 3 * t],
+// At work both paws are held open over the circle, empty: what someone is at is told by the circle's own signs
+const open = (t, more = {}) => ({
+  paws: [
+    [-9.5 - 4 * t, 14 + 5 * t],
+    [9.5 + 4 * t, 14 + 5 * t],
   ],
-  held: t > 0.3,
   ...more,
 });
-const cast = (k) => {
-  const a = (k / 4) * 2 * Math.PI,
-    p = raise(1, { bob: 0.3 + 0.3 * Math.sin(a), wag: 0.8 * Math.cos(a) });
-  p.hands = p.hands.map(([x, y, z], i) => [x + Math.cos(a) * 0.8, y, z + Math.sin(a + i * Math.PI)]);
-  return p;
-};
-const START = [
-  { hands: REST, bob: -0.8, eyes: SHUT },
-  raise(0.4, { bob: -0.3 }),
-  raise(0.85, { bob: 0.3 }),
-  raise(1.04, { bob: 0.6 }),
-];
 const SAT = {
   sit: true,
-  hands: [
-    [-9, 10, 14.6],
-    [9, 10, 14.6],
+  paws: [
+    [-7, 14.5],
+    [7, 14.5],
   ],
-  head: { nod: 2 },
 };
 
 export const POSES = {
-  idle: [{ hands: REST }, { hands: REST, eyes: SHUT, wag: 1 }],
-  walk: [0, 1, 2, 3, 4, 5].map((k) => walk(6, k)),
-  sit: [SAT, { ...SAT, eyes: SHUT, wag: 1 }],
-  castStart: START,
-  castLoop: [0, 1, 2, 3].map(cast),
+  idle: [{ paws: REST }, { paws: REST, eyes: 'shut' }],
+  walk: [0, 1, 2, 3, 4, 5].map(walk),
+  sit: [SAT, { ...SAT, eyes: 'shut' }],
+  castStart: [open(0.3), open(0.7)],
+  castLoop: [open(1), open(1.2)],
 };
 export const frameOf = (role, pose, k) => figure(role, POSES[pose][k]);

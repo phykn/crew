@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { deflateSync, crc32 } from 'node:zlib';
-import { POSES, ROLES, frameOf } from './crew.mjs';
+import { FRAME, POSES, ROLES, frameOf } from './crew.mjs';
 
 const HERE = import.meta.dirname,
   PEOPLE = path.join(HERE, '../../src/frontend/camp/art/people'),
@@ -128,7 +128,7 @@ if (args[0] === '--look') {
       .join('');
     fs.writeFileSync(
       path.join(PEOPLE, `${role}.js`),
-      `// Made by graphics/characters/make.mjs from crew.mjs beside it; run it again rather than editing\nexport default {\n  anchor: ${38 - l},\n  colors: [${colors.map((c) => `'${c}'`).join(', ')}],\n  poses: {\n${body}  },\n};\n`,
+      `// Made by graphics/characters/make.mjs from crew.mjs beside it; run it again rather than editing\nexport default {\n  anchor: ${FRAME.foot - l},\n  colors: [${colors.map((c) => `'${c}'`).join(', ')}],\n  poses: {\n${body}  },\n};\n`,
     );
     console.log(role, `${r - l + 1}x${floor - t + 1}`, colors.length, 'colors');
   }

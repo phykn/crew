@@ -1,17 +1,21 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, Sprite, Texture } from 'pixi.js';
 import { COLOR as C } from '../palette.js';
 import { textureOf } from './bake';
 import { textures } from './light';
 
 // Work is a ward cast on the ground round whoever is at it, each role's with its own signs and in its own color: a rim
-// and a star that turn slowly against each other, a sign at its heart, light standing up from it, and what drifts up
-// out of it. Nothing over the head moves
+// of signs, a band of script, four seals, a star, and a sign at its heart, with light standing up from it. It turns and
+// unfolds as it opens and then lies still: many at once would make the camp swim if they went on moving
 
 const TAU = Math.PI * 2;
+const hash = (k: number, seed: number) => {
+  const v = Math.sin(k * 127.1 + seed * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
 // A ward is drawn from straight above and laid flat after; this many camp units from its middle to its rim
-const REACH = 27;
+const REACH = 33;
 // Its picture's pixels to a camp unit, near the people's own
-const FINE = 2;
+const FINE = 4;
 const HALF = (REACH + 5) * FINE;
 
 type Pen = CanvasRenderingContext2D;
@@ -63,9 +67,9 @@ const cusp = (x: number, y: number, r: number, turn: number): Point => [
   y + Math.sin(turn * TAU - 1.9) * r,
 ];
 
-// What each role's ward is drawn with: `rim` between its two outer circles, `star` inside them, `heart` in the middle,
-// and `mote`, the shape that drifts up, in rows of pixels. Radii are in camp units, the rim's band being 21.5 to 26
-type Design = { rim: (c: Pen) => void; star: (c: Pen) => void; heart: (c: Pen) => void; mote: string[] };
+// What each role's ward is drawn with: `rim` between two of its circles, `star` inside them, and `heart` in the middle
+// and on the seals. Radii are in camp units, the rim's band being 21.5 to 26; the script runs outside it
+type Design = { rim: (c: Pen) => void; star: (c: Pen) => void; heart: (c: Pen) => void };
 const DESIGNS: Record<string, Design> = {
   // The lead's sun: rays all round, for whoever calls the others together
   interpreter: {
@@ -75,7 +79,6 @@ const DESIGNS: Record<string, Design> = {
       times(8, (t) => circle(c, 1.5, polar(21, t), true));
     },
     heart: (c) => times(8, (t, k) => petal(c, t, 4, k % 2 ? 8 : 11, 0.05, true)),
-    mote: ['.w.', 'wcw', '.w.'],
   },
   // The planner's night sky: the moon's phases round a five-pointed star
   conductor: {
@@ -87,7 +90,6 @@ const DESIGNS: Record<string, Design> = {
       times(5, (t) => circle(c, 2, polar(21, t), true));
     },
     heart: (c) => star(c, 5, 2, 7.6, 0.1),
-    mote: ['..w..', '..c..', 'wcwcw', '..c..', '..w..'],
   },
   // The researcher's compass: a rose of the winds over marked degrees
   researcher: {
@@ -105,7 +107,6 @@ const DESIGNS: Record<string, Design> = {
       c.fill();
       circle(c, 3.6);
     },
-    mote: ['.cc.', 'c..w', 'c..c', '.cc.'],
   },
   // The coder's gears, meshed teeth out and a hexagon in
   coder: {
@@ -148,7 +149,6 @@ const DESIGNS: Record<string, Design> = {
         false,
       );
     },
-    mote: ['cc', 'cw'],
   },
   // The writer's vine, leaves along the rim and a flower of eight petals
   writer: {
@@ -160,7 +160,6 @@ const DESIGNS: Record<string, Design> = {
     heart: (c) => {
       times(6, (t) => petal(c, t, 0, 9, 0.07, true));
     },
-    mote: ['..w', '.cc', 'cc.'],
   },
   // The reviewer's eye, wide open inside a triangle
   reviewer: {
@@ -179,7 +178,6 @@ const DESIGNS: Record<string, Design> = {
       circle(c, 3.8, [0, 0], true);
       times(5, (t) => line(c, [polar(8, (t - 0.4) * 0.4), polar(11, (t - 0.4) * 0.4)], false));
     },
-    mote: ['..w', '.cc', '.cc', 'c..'],
   },
   // The proofreader's clover, four hearts and ruled margins
   proofreader: {
@@ -203,7 +201,6 @@ const DESIGNS: Record<string, Design> = {
         c.quadraticCurveTo(...polar(8, t + 0.17), 0, 0);
         c.fill();
       }),
-    mote: ['c.c', 'ccw', '.c.'],
   },
   // The tester's alchemy: a six-pointed star with a vessel at every point
   tester: {
@@ -238,7 +235,6 @@ const DESIGNS: Record<string, Design> = {
         c.lineTo(x, y);
       c.fill();
     },
-    mote: ['.c.', 'c.w', '.c.'],
   },
   // The painter's blossom, five wide petals in petals
   images: {
@@ -254,7 +250,6 @@ const DESIGNS: Record<string, Design> = {
     heart: (c) => {
       times(5, (t) => petal(c, t, 2, 9.5, 0.11, true));
     },
-    mote: ['.c', 'cw', 'c.'],
   },
   // The librarian's year rings, marked like a clock, with an open book
   librarian: {
@@ -301,7 +296,6 @@ const DESIGNS: Record<string, Design> = {
         );
       }
     },
-    mote: ['.ww.', 'cccc', '.cc.'],
   },
 };
 
@@ -311,6 +305,7 @@ const mix = (a: string, b: string, f: number) => {
 };
 
 // Every line is laid twice, wide and faint and then thin and bright, so it glows on the dark ground
+const seedOf = (role: string) => Object.keys(DESIGNS).indexOf(role) + 2;
 const kept = new Map<string, Texture>();
 export function forgetWards() {
   kept.clear();
@@ -323,63 +318,92 @@ function picture(key: string, color: string, draw: (c: Pen) => void) {
     c.scale(FINE, FINE);
     c.lineJoin = c.lineCap = 'round';
     for (const [width, alpha, white] of [
-      [3.8, 0.26, 0],
-      [1.1, 0.95, 0.12],
+      [3.4, 0.2, 0],
+      [1.7, 0.3, 0],
+      [0.8, 1, 0.22],
     ]) {
       c.lineWidth = width;
       c.globalAlpha = alpha;
       c.strokeStyle = c.fillStyle = mix(color, '#ffffff', white);
       draw(c);
     }
-    kept.set(key, textureOf(canvas));
+    kept.set(key, textureOf(canvas, 1, true));
   }
   return kept.get(key)!;
 }
 
+// The seals stand on the script's band, clear of the caster's feet and of whatever is right before them
+const SEALS = [1, 3, 5, 7].map((k) => k / 8);
+const SEAL = 5.2;
+const byTheSeals = (turn: number) => SEALS.some((t) => Math.abs(turn - t) < 0.036);
+// Script no one reads: each sign is a stem with one to three strokes, picked by the role so no two bands are alike
+const script = (c: Pen, seed: number) =>
+  times(40, (t, k) => {
+    if (byTheSeals(t)) return;
+    const pick = Math.floor(hash(k + 1, seed) * 6),
+      at = (side: number, up: number) => polar(28.6 + up, t + side * 0.0052);
+    line(c, [at(0, -1.2), at(0, 1.2)], false);
+    if (pick % 2) line(c, [at(0, 1.2), at(1, 0.4)], false);
+    if (pick % 3 === 0) line(c, [at(-1, 0), at(1, 0)], false);
+    if (pick > 3) line(c, [at(0, -1.2), at(-1, -0.4)], false);
+  });
+// The circles that hold the bands, broken where a seal sits
 const bounds = (c: Pen) => {
-  circle(c, 26.4);
   circle(c, 21.4);
+  for (const r of [26.4, 30.8, 32.2])
+    SEALS.forEach((t) => {
+      const gap = Math.asin(SEAL / r) / TAU;
+      c.beginPath();
+      c.arc(0, 0, r, (t + gap) * TAU, (t + 0.25 - gap) * TAU);
+      c.stroke();
+    });
 };
-// Someone who waits on the user stands in one still ring of gold, the same for all, that brightens and dims slowly
+const seals = (c: Pen, heart: (c: Pen) => void) =>
+  SEALS.forEach((t) => {
+    const [x, y] = polar(28.4, t);
+    circle(c, SEAL, [x, y]);
+    circle(c, SEAL - 1.3, [x, y]);
+    c.save();
+    c.translate(x, y);
+    c.scale(0.3, 0.3);
+    // Too small for a glow of its own, which would fill it in
+    c.lineWidth = 2.2;
+    if (c.globalAlpha === 1) heart(c);
+    c.restore();
+  });
+// Someone who waits on the user stands in one ring of gold, the same for all, that brightens and dims slowly
 const waiting = (c: Pen) => {
-  circle(c, 24.5);
+  circle(c, 27);
+  circle(c, 25);
   circle(c, 17);
-  times(12, (t) => petal(c, t, 18, 23.4, 0.016, true));
+  times(12, (t) => petal(c, t, 18, 24, 0.016, true));
 };
 // How long a ward takes to open and to close, in ms
-const OPEN = 650,
+const OPEN = 1100,
   CLOSE = 450;
-const MOTES = 9;
-// The turns take this long, in ms, slow enough to be seen only when looked at
-const TURN = { rim: 48000, star: -36000 };
-// What drifts up steps about 15 times a second, however often the camp is drawn
-const STEP = 60;
+// While it opens each layer comes in turn, from and to these parts of the time, turning this far into its place
+const LAYERS = { rim: [0, 0.6, -0.16], star: [0.2, 0.8, 0.12], heart: [0.45, 1, 0] } as const;
 
 export class Ward {
   root = new Container();
-  // What rises on the viewer's side of the caster
-  front = new Graphics();
-  back = new Graphics();
   // Laid flat like the ground's own diamonds
   flat = new Container();
   rim: Sprite;
   star: Sprite;
   heart: Sprite;
+  ground: Sprite;
   wash: Sprite;
   beam: Sprite;
   kind: 'work' | 'wait' | null = null;
   // When it last opened or closed
   since = -Infinity;
   changing = false;
-  stepped = -Infinity;
   design: Design;
-  bright: string;
   constructor(
     readonly role: string,
     readonly color: string,
   ) {
     this.design = DESIGNS[role];
-    this.bright = mix(color, '#ffffff', 0.65);
     const sprite = (t: Texture = Texture.EMPTY) => {
       const s = new Sprite(t);
       s.anchor.set(0.5);
@@ -390,12 +414,17 @@ export class Ward {
     this.wash = sprite(textures().glow);
     this.beam = sprite(beam());
     this.beam.anchor.set(0.5, 1);
-    this.beam.y = 12;
-    this.wash.setSize(REACH * 2.2);
+    this.beam.y = 15;
+    this.wash.setSize(REACH * 2.3);
+    // The ground under it darkens, so its lines read on worn earth as well as on grass
+    this.ground = sprite(textures().glow);
+    this.ground.blendMode = 'normal';
+    this.ground.tint = 0x0c0a18;
+    this.ground.setSize(REACH * 2.7);
     this.flat.scale.set(1, 0.5);
-    this.flat.addChild(this.wash, this.rim, this.star, this.heart);
-    this.root.addChild(this.flat, this.beam, this.back);
-    this.root.visible = this.front.visible = false;
+    this.flat.addChild(this.ground, this.wash, this.rim, this.star, this.heart);
+    this.root.addChild(this.flat, this.beam);
+    this.root.visible = false;
   }
 
   private wear(kind: 'work' | 'wait') {
@@ -403,16 +432,17 @@ export class Ward {
       work = kind === 'work',
       gold = C.flame;
     this.rim.texture = work
-      ? picture(`${role} rim`, color, (c) => (bounds(c), design.rim(c)))
+      ? picture(`${role} rim`, color, (c) => (bounds(c), design.rim(c), script(c, seedOf(role))))
       : picture('wait', gold, waiting);
     if (work) {
       this.star.texture = picture(`${role} star`, color, design.star);
-      this.heart.texture = picture(`${role} heart`, '#ffe9a8', design.heart);
+      this.heart.texture = picture(`${role} heart`, '#ffd98a', (c) => {
+        design.heart(c);
+        seals(c, design.heart);
+      });
     }
-    for (const s of [this.rim, this.star, this.heart]) s.scale.set(1 / FINE);
     this.star.visible = this.heart.visible = this.beam.visible = work;
     this.wash.tint = this.beam.tint = work ? color : gold;
-    this.rim.rotation = this.star.rotation = 0;
   }
 
   // `beat` is the flames' time, held while the user asks for less motion, when a ward also opens and closes at once
@@ -425,59 +455,33 @@ export class Ward {
     const long = kind ? OPEN : CLOSE,
       part = still ? 1 : Math.min(1, (now - this.since) / long);
     this.changing = part < 1;
-    this.root.visible = this.front.visible = !!kind || part < 1;
+    this.root.visible = !!kind || part < 1;
     if (!this.root.visible) return;
-    // It springs open a little past its size, and sinks shut
-    const left = part - 1,
-      open = kind ? 1 + left * left * (2.4 * left + 1.4) : 1 - part * 0.25,
-      light = kind ? Math.min(1, part * 1.6) : 1 - part;
-    if (kind) {
-      this.root.position.set(Math.round(f.x), Math.round(f.y));
-      this.front.position.copyFrom(this.root.position);
-    }
+    if (kind) this.root.position.set(Math.round(f.x), Math.round(f.y));
     const work = this.star.visible,
-      breath = Math.sin(beat / (work ? 1300 : 380));
-    this.flat.scale.set(open, open * 0.5);
+      light = kind ? 1 : 1 - part,
+      breath = Math.sin(beat / (work ? 1800 : 600));
+    for (const [name, [from, to, turn]] of Object.entries(LAYERS)) {
+      const s = this[name as keyof typeof LAYERS],
+        t = kind ? Math.max(0, Math.min(1, (part - from) / (to - from))) : 1,
+        left = (1 - t) ** 3;
+      s.rotation = turn * left * TAU;
+      s.scale.set((1 - 0.35 * left) / FINE);
+      s.alpha = Math.min(1, t * 2);
+    }
+    const opened = kind ? 1 - (1 - part) ** 3 : 1;
+    this.flat.scale.set(1, 0.5);
     this.flat.alpha = light * (work ? 1 : 0.85 + 0.15 * breath);
-    this.wash.alpha = work ? 0.42 + 0.05 * breath : 0.3;
-    this.beam.alpha = light * (0.5 + 0.06 * breath) + (kind ? 0.5 * (1 - part) : 0);
-    this.back.alpha = this.front.alpha = light;
-    if (work) {
-      this.rim.rotation = (beat / TURN.rim) * TAU;
-      this.star.rotation = (beat / TURN.star) * TAU;
-    }
-    if (Math.abs(beat - this.stepped) < STEP) return;
-    this.stepped = beat;
-    this.front.clear();
-    this.back.clear();
-    if (work) this.rise(beat);
-  }
-
-  // Motes come up round the rim, the near ones before the caster and the far ones behind
-  private rise(now: number) {
-    const { mote } = this.design;
-    for (let i = 0; i < MOTES; i++) {
-      const t = (now / 5200 + i / MOTES) % 1,
-        a = i * 2.4 + 0.5,
-        y = Math.sin(a) * 11,
-        g = y > 0 ? this.front : this.back,
-        x = Math.cos(a) * 22 + Math.sin(t * 5 + i) * 1.6,
-        up = t * 34,
-        alpha = Math.min(1, Math.sin(Math.PI * t) * 1.5),
-        [x0, y0] = [Math.round(x - mote[0].length / 2), Math.round(y - up - mote.length / 2)];
-      mote.forEach((row, j) =>
-        [...row].forEach((ch, k) => {
-          if (ch !== '.') g.rect(x0 + k, y0 + j, 1, 1).fill({ color: ch === 'w' ? this.bright : this.color, alpha });
-        }),
-      );
-    }
+    this.ground.alpha = 0.55 * opened;
+    this.wash.alpha = (work ? 0.5 + 0.04 * breath : 0.3) * opened;
+    this.beam.alpha = light * opened * (0.55 + 0.05 * breath);
   }
 }
 
 // Light standing on the ward: brightest at the ground, gone at the caster's crown, and soft at its sides
 function beam() {
   if (!kept.has('beam')) {
-    const [w, h] = [52, 62],
+    const [w, h] = [64, 62],
       canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }),
       c = canvas.getContext('2d')!,
       img = c.createImageData(w, h);
@@ -485,7 +489,7 @@ function beam() {
       for (let x = 0; x < w; x++) {
         const u = (x + 0.5 - w / 2) / (w / 2),
           // The foot is the near half of the ring, so the light follows it round
-          foot = h - 12 + 12 * Math.sqrt(1 - u * u),
+          foot = h - 15 + 15 * Math.sqrt(1 - u * u),
           k = y > foot ? 0 : (y / foot) ** 2 * (0.35 + 0.65 * u * u) * Math.min(1, (1 - Math.abs(u)) * 8);
         img.data.set([255, 255, 255, Math.round(255 * k)], (y * w + x) * 4);
       }

@@ -224,7 +224,7 @@ export function createFlames(items: Container) {
 }
 
 // Fireflies over the dark front and along the trees: where each hovers, how high, and how long it takes to come and go
-const FLIES = [28, 41, 55, 68, 83, 101, 112, 168, 196, 243, 268, 312].map((deg, i) => {
+const FLIES = [28, 68, 112, 196, 268].map((deg, i) => {
   const d = 10 + hash(i, 3) * 2;
   return {
     ...iso(

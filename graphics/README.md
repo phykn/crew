@@ -9,7 +9,7 @@ One folder per thing, holding one `brief.md` and its pictures only.
 - `props/<thing>/`: props placed in the camp. One picture is `image.png`; several are named by how they differ (lantern: `image.png`, `light.png`).
 - `ground/<kind>/`: ground textures (grass, dirt, worn, edge)
 - `effects/<effect>/`: flames, smoke, sparks (the wards are drawn by `src/frontend/camp/stage/wards.ts` alone)
-- `characters/`: the crew, ten animals drawn by code. `model.mjs` draws solids as pixel art, `crew.mjs` says what each animal looks like and how it moves, and `make.mjs` writes the letter pictures in `src/frontend/camp/art/people/<role>.js` and a sheet of every frame at `characters/<role>.png`
+- `characters/`: the crew, ten animals drawn by code. `model.mjs` lays flat shapes over one another as pixel art, `crew.mjs` says what each animal looks like and how it moves, and `make.mjs` writes the letter pictures in `src/frontend/camp/art/people/<role>.js` and a sheet of every frame at `characters/<role>.png`
 - `preview.html`: a page that draws props with the app's own code
 
 Names carry no version (`v1`) and no tails such as `-prompt` or `-pack`. Candidate pictures and old prompts live only in git history.
@@ -64,39 +64,42 @@ Avoid:
 
 Each role is an animal whose shape is told at a glance, even small and in the dark:
 
-| Role        | Animal   | Wears                       | Casts with  |
-| ----------- | -------- | --------------------------- | ----------- |
-| interpreter | fox      | navy coat, red scarf        | bell        |
-| conductor   | cat      | indigo cape                 | rolled plan |
-| researcher  | raccoon  | red neckerchief, satchel    | lens        |
-| coder       | bear     | teal hood                   | hammer      |
-| writer      | sheep    | green vest over fleece      | quill       |
-| reviewer    | owl      | plum cape                   | lantern     |
-| proofreader | rabbit   | blue coat                   | red pencil  |
-| tester      | dog      | mustard vest, red collar    | flask       |
-| images      | panda    | pink smock                  | brush       |
-| librarian   | squirrel | green vest, red neckerchief | key         |
+| Role        | Animal   | Wears                             |
+| ----------- | -------- | --------------------------------- |
+| interpreter | fox      | navy coat, red scarf              |
+| conductor   | cat      | indigo coat and cape              |
+| researcher  | raccoon  | satchel strap, red neckerchief    |
+| coder       | bear     | teal coat with its hood down      |
+| writer      | sheep    | green vest over fleece            |
+| reviewer    | owl      | plum cape                         |
+| proofreader | rabbit   | blue coat, white collar           |
+| tester      | dog      | mustard vest, a tag on the collar |
+| images      | panda    | pink smock with daubs of paint    |
+| librarian   | squirrel | green vest, red neckerchief       |
+
+Nobody holds a tool: at work both paws are open over the ward, and the ward's own signs tell whose work it is.
 
 ### Order
 
-1. Change `crew.mjs`: `EARS`, `FUR` (markings by where on the head they are), `tailOf`, `WHO` (clothes), `HELD` (what they cast with), and `POSES`.
+1. Change `crew.mjs`: `KIND` (ears, markings, and tail of each animal), `WHO` (clothes), and `POSES`.
 2. Look: `node graphics/characters/make.mjs --look /tmp/look.png coder,tester idle.0,castLoop.0` draws those roles in those poses, everyone in the main ones without them.
-3. Write it: `node graphics/characters/make.mjs coder` (every role without a name; several run side by side, since each takes about 10 seconds).
-4. Play it at `?figure=<role>` in `preview.html`.
+3. Write it: `node graphics/characters/make.mjs` (every role, in about two seconds; or name some).
+4. Play it at `?figure=<role>` in `preview.html`, and look at it in the camp at the size it is shown.
 
 ### What makes them cute
 
 Cute without acting cute: the animal's outline and markings do the charming, and nothing is added to ask for it.
 
-- The head is about two fifths of the height; the body is slim, and hands and boots are small.
-- Eyes are small, plain, and dark, stamped in whole pixels; the far one is a pixel narrower. On a dark patch (panda, raccoon) one light pixel keeps an eye from being lost, and a shut one is drawn light.
-- No blush, smiling eyes, glints, hats, or bows. A nose, and a mouth of two pixels.
-- One color of cloth each, near the color of their name tag but quieter.
-- Movements are small: casting lifts one arm to the chest, and a walk barely bobs.
+- The head is a little under half of the height; the body is slim, and paws and boots are small.
+- Eyes are two pixels by three, plain and dark, set toward the side they look to. On a dark patch (panda, raccoon) one light pixel keeps an eye from being lost.
+- No blush, smiling eyes, hats, or bows.
+- Movements are small: opened paws, and a walk that barely bobs.
 
 ### Rules
 
 - Everyone faces screen-left; the camp flips them for the other side.
-- Two flat tones a material, its color and one quiet shade, and one outline, taken from the material's own color. No highlights: they turn a drawing into a ball. No more than 62 colors a role, one a letter; `make.mjs` joins the closest past that.
+- One picture pixel is one unit of the scene, as with the flames, and `figure.js` fits it to whole screen pixels, so no row is wider than the next. People stand 52 rows tall.
+- Shapes are placed the same on either side of the head, and every move is in whole pixels.
+- One outline round the person, a thinner tone where one shape lies on another, and at most one darker tone in a material. No more than 62 colors a role, one a letter.
 - Standing, walking, and casting are cut to one box, so the feet stay in place. Laying work down plays its start backward (`figures.js`).
 - On the fire's side, the three pixels inside the outline warm less the further in; the outline never does.

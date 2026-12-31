@@ -1,7 +1,7 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import { FIRE } from '../layout.js';
 import { iso } from '../projection.js';
-import { PIXEL, SEAT, isCasting } from '../figure.js';
+import { PIXEL, SEAT, fitPixel, isCasting } from '../figure.js';
 import type { Offset } from './labels';
 import { anchorOf, framesOf, personPicture } from '../art/figures.js';
 import { blotTexture } from './light';
@@ -34,7 +34,9 @@ export type Person = {
 };
 
 // Casting plays its start once, then loops, and plays its end once when the work stops; ms a frame
-const CAST = 180;
+const RAISE = 180,
+  // The paws rise and sink a pixel, slow as a breath
+  BREATH = 1400;
 // Eyes close for a moment every few seconds, each person on their own beat
 const BLINK = { every: 4200, for: 160 };
 
@@ -55,7 +57,14 @@ function textureFor(canvas: OffscreenCanvas) {
   return t;
 }
 // `res` is how many screen pixels a scene unit takes
-export const sizePeople = (res: number) => (small = res * PIXEL < 1);
+export function sizePeople(res: number) {
+  fitPixel(res);
+  screen = res;
+  small = res * PIXEL < 0.99;
+}
+let screen = 1;
+// The nearest place whose pixels are the screen's own
+const onScreen = (v: number) => Math.round(v * screen) / screen;
 export const forgetFigures = () => made.clear();
 
 // One person on the stage: the ward on the ground, the spot under the feet, and the figure with its firelit copy over it
@@ -81,7 +90,7 @@ export class PersonView {
     this.spot.width = 25.5;
     this.spot.height = 9;
     this.figure.addChild(this.body, this.lit);
-    this.root.addChild(ward.root, this.spot, this.figure, ward.front);
+    this.root.addChild(ward.root, this.spot, this.figure);
     layer.addChild(this.root);
   }
 
@@ -95,11 +104,13 @@ export class PersonView {
     // Legs move with the ground covered, not the clock, so a walker speeding up or slowing down never skates; tiles per frame
     if (p.moving) return ['walk', Math.floor(this.stride / 0.2) % framesOf(role, 'walk')];
     if (casting) {
-      const k = Math.floor((now - this.castFrom!) / CAST),
+      const at = now - this.castFrom!,
         start = framesOf(role, 'castStart');
-      return k < start ? ['castStart', k] : ['castLoop', (k - start) % framesOf(role, 'castLoop')];
+      return at < start * RAISE
+        ? ['castStart', Math.floor(at / RAISE)]
+        : ['castLoop', Math.floor((at - start * RAISE) / BREATH) % framesOf(role, 'castLoop')];
     }
-    const end = this.castTo === null ? Infinity : Math.floor((now - this.castTo) / CAST);
+    const end = this.castTo === null ? Infinity : Math.floor((now - this.castTo) / RAISE);
     return end < framesOf(role, 'castEnd') ? ['castEnd', end] : ['idle', blink];
   }
 
@@ -123,8 +134,8 @@ export class PersonView {
     this.body.texture = textureFor(body);
     this.lit.texture = textureFor(personPicture(p.room.role, pose, k, toward));
     // The picture stands on its bottom row, over the column under its standing head
-    for (const s of [this.body, this.lit]) s.anchor.set((anchorOf(p.room.role) + 0.5) / body.width, 1);
-    this.figure.position.set(Math.round(f.x), Math.round(f.y + (p.sitting ? SEAT : 0)));
+    for (const s of [this.body, this.lit]) s.anchor.set(anchorOf(p.room.role) / body.width, 1);
+    this.figure.position.set(onScreen(f.x), onScreen(f.y + (p.sitting ? SEAT : 0)));
     this.figure.scale.set(PIXEL * flip, PIXEL);
     this.lit.alpha = Math.max(0, 1 - Math.hypot(p.x - FIRE.x, p.y - FIRE.y) / 10);
     // Someone with nothing to do fades a little, so the eye finds who is at work
