@@ -327,6 +327,7 @@ function picture(key: string, color: string, draw: (c: Pen) => void) {
       c.strokeStyle = c.fillStyle = mix(color, '#ffffff', white);
       draw(c);
     }
+    // Unblended, as the people on it are: on a small screen its lines come out as crisp dots rather than a haze
     kept.set(key, textureOf(canvas, 1, true));
   }
   return kept.get(key)!;
@@ -378,6 +379,28 @@ const waiting = (c: Pen) => {
   circle(c, 17);
   times(12, (t) => petal(c, t, 18, 24, 0.016, true));
 };
+const layers = {
+  rim: (role: string, color: string) =>
+    picture(`${role} rim`, color, (c) => (bounds(c), DESIGNS[role].rim(c), script(c, seedOf(role)))),
+  star: (role: string, color: string) => picture(`${role} star`, color, DESIGNS[role].star),
+  heart: (role: string) =>
+    picture(`${role} heart`, '#ffd98a', (c) => (DESIGNS[role].heart(c), seals(c, DESIGNS[role].heart))),
+};
+// Several often start work at once, and painting all their wards in that frame would hold it up, so each layer is
+// painted ahead in a moment when nothing else is due
+const ahead: (() => unknown)[] = [];
+function paintAhead() {
+  ahead.shift()?.();
+  if (ahead.length) requestIdleCallback(paintAhead);
+}
+function prepare(role: string, color: string) {
+  if (!ahead.length) requestIdleCallback(paintAhead);
+  ahead.push(
+    () => layers.rim(role, color),
+    () => layers.star(role, color),
+    () => layers.heart(role),
+  );
+}
 // How long a ward takes to open and to close, in ms
 const OPEN = 1100,
   CLOSE = 450;
@@ -398,12 +421,11 @@ export class Ward {
   // When it last opened or closed
   since = -Infinity;
   changing = false;
-  design: Design;
   constructor(
     readonly role: string,
     readonly color: string,
   ) {
-    this.design = DESIGNS[role];
+    prepare(role, color);
     const sprite = (t: Texture = Texture.EMPTY) => {
       const s = new Sprite(t);
       s.anchor.set(0.5);
@@ -428,19 +450,11 @@ export class Ward {
   }
 
   private wear(kind: 'work' | 'wait') {
-    const { role, color, design } = this,
+    const { role, color } = this,
       work = kind === 'work',
       gold = C.flame;
-    this.rim.texture = work
-      ? picture(`${role} rim`, color, (c) => (bounds(c), design.rim(c), script(c, seedOf(role))))
-      : picture('wait', gold, waiting);
-    if (work) {
-      this.star.texture = picture(`${role} star`, color, design.star);
-      this.heart.texture = picture(`${role} heart`, '#ffd98a', (c) => {
-        design.heart(c);
-        seals(c, design.heart);
-      });
-    }
+    this.rim.texture = work ? layers.rim(role, color) : picture('wait', gold, waiting);
+    if (work) [this.star.texture, this.heart.texture] = [layers.star(role, color), layers.heart(role)];
     this.star.visible = this.heart.visible = this.beam.visible = work;
     this.wash.tint = this.beam.tint = work ? color : gold;
   }
