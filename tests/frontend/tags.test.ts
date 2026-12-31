@@ -70,3 +70,11 @@ test('a tag keeps to the side it stood on while that is free, rather than hoppin
   expect(alone().spot).toBe(0);
   expect(alone(1).spot).toBe(1);
 });
+
+test('a tag stands beside its own head rather than over someone who stands behind, and stays there', () => {
+  const near = person('near', 200, 150, 90, status),
+    bodies = [{ key: 'behind', l: 191, r: 209, t: 100, b: 148 }];
+  const first = placeTags([near], VIEW, [], bodies).get('near')!;
+  expect(meets(first, bodies[0])).toBe(false);
+  expect(placeTags([{ ...near, spot: first.spot }], VIEW, [], bodies).get('near')!.spot).toBe(first.spot);
+});

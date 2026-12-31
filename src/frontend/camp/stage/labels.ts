@@ -4,7 +4,7 @@ import { COLOR as C, FONT } from '../palette.js';
 import { headTop } from '../figure.js';
 import type { Box } from './light';
 import type { Person } from './people';
-import { type Placed, type Rect, placeTags, type Tag } from './tags';
+import { type Body, type Placed, type Rect, placeTags, type Tag } from './tags';
 import { t } from '../../lang';
 
 // The pixel font is drawn on a 12 by 12 grid, so it is crisp only at whole multiples of that on the screen
@@ -225,6 +225,7 @@ export function createLabels(layer: Container, box: Box) {
       const part = still ? 1 : 1 - Math.pow(1 - GLIDE, (Math.max(0, now - last) * 60) / 1000);
       last = now;
       const tags: Tag<Person>[] = [],
+        bodies: Body<Person>[] = [],
         worded = new Map<Person, ReturnType<typeof word>>();
       for (const p of people) {
         if (!labels.has(p)) labels.set(p, new Label(layer, stems, GRID * px, res, px));
@@ -234,6 +235,7 @@ export function createLabels(layer: Container, box: Box) {
         l.hide();
         // Someone still walking in from beyond the edge would leave a tag pinned to the border with nobody under it
         if (x < view.l || x > view.r || y < view.t || y > view.b) continue;
+        if (!p.path.length) bodies.push({ key: p, l: x - FACE.half, r: x + FACE.half, t: top, b: y });
         const first = p.room.team === hovered,
           words = word(p, l, first, now, still);
         // Names that walk about with everyone draw the eye for nothing: one shows while it says something or is pointed at
@@ -256,7 +258,7 @@ export function createLabels(layer: Container, box: Box) {
       const m = 2 * px,
         room = { l: view.l + m, r: view.r - m, t: view.t + m, b: view.b };
       let lively = false;
-      for (const [p, to] of placeTags(tags, room, keepOut)) {
+      for (const [p, to] of placeTags(tags, room, keepOut, bodies)) {
         const l = labels.get(p)!;
         l.spot = to.spot;
         if (show(p, l, iso(p.x, p.y), to, worded.get(p)!, now, part)) lively = true;

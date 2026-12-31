@@ -152,7 +152,7 @@ export function createWalkers(clock = () => performance.now()) {
     }
     if (resting) return;
     for (const o of others(p)) {
-      if (o.state !== 'idle' || o.path.length || o.leaving || apart(endOf(p), o, 58)) continue;
+      if (o.state !== 'idle' || o.path.length || o.leaving || apart(endOf(p), o, true)) continue;
       const s = findSpot(o, o, 5) ?? findSpot(o);
       if (s) walk(o, s, false);
     }
