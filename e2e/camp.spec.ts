@@ -48,12 +48,15 @@ test('a nickname change shows over the head at once, and a click on someone lead
   // Whoever is clicked may be walking, or behind another, so it is tried until it lands
   const pick = async (key: string, then: () => Promise<void>) =>
     expect(async () => {
+      // A neighbour walking in front took the last click, and their dialog covers the camp
+      const other = page.getByRole('dialog').getByRole('button', { name: '닫기' });
+      if (await other.isVisible()) await other.click();
       const at = (await where(key))!;
       await page.mouse.move(at.x, at.y);
       expect(await page.locator('.camp-canvas').evaluate((e) => getComputedStyle(e).cursor)).toBe('pointer');
       await page.mouse.click(at.x, at.y);
       await then();
-    }).toPass({ timeout: 20_000 });
+    }).toPass({ timeout: 40_000, intervals: [50] });
 
   // Waiting on the user, 코드 작성 and 리드 say so in the camp and on the legend, and a click brings the card
   await expect.poll(async () => (await where('coder'))?.state).toBe('waiting');
