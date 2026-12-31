@@ -526,7 +526,7 @@ export const KO = {
   'wf.delete': '워크플로우 삭제',
   'wf.label': '워크플로우 이름',
   'wf.use': '어떤 일에 쓰나요?',
-  'wf.useHint': '리드가 이 설명을 보고 언제 쓸지 정합니다. 비워 두면 이름만 봅니다.',
+  'wf.useHint': '리드가 이 설명을 보고 맞는 업무에 권합니다. 비워 두면 이름만 봅니다.',
   'wf.renamed': '이름을 바꿔 버전 {v} 저장',
   'wf.created': '{label|을} 저장했습니다',
   'wf.keep': '워크플로우로 저장',
