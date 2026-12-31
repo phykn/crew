@@ -260,7 +260,7 @@ test('the bar between the board and the panel is dragged, moved by keys, put bac
   let page = await openProject(app, scratch.project);
   const board = () => page.locator('.board').evaluate((el) => el.getBoundingClientRect().width / innerWidth);
   const bar = page.getByRole('separator', { name: '업무 목록과 대화의 너비 조절' });
-  expect(await board()).toBeCloseTo(0.28, 2);
+  expect(await board()).toBeCloseTo(0.26, 2);
   const at = (await bar.boundingBox())!;
   await page.mouse.move(at.x + 3, at.y + 300);
   await page.mouse.down();
@@ -286,7 +286,7 @@ test('the bar between the board and the panel is dragged, moved by keys, put bac
   await expect(page.getByLabel('메시지')).toBeVisible();
   expect(await board()).toBeCloseTo(0.38, 2);
   await page.getByRole('separator').dblclick();
-  await expect.poll(board).toBeCloseTo(0.28, 2);
+  await expect.poll(board).toBeCloseTo(0.26, 2);
 
   // Under each other in a narrow window, the same bar shares out the height
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 900));
@@ -300,6 +300,6 @@ test('the bar between the board and the panel is dragged, moved by keys, put bac
   page = await app.firstWindow();
   await expect(page.getByLabel('메시지')).toBeVisible();
   // Put back is put back, and the narrow layout's share is its own
-  expect(await board()).toBeCloseTo(0.28, 2);
+  expect(await board()).toBeCloseTo(0.26, 2);
   await app.close();
 });

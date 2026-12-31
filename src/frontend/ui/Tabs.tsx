@@ -21,17 +21,19 @@ export function KeptPanel({ open, children, ...rest }: ComponentProps<typeof Tab
 // A tab picked from a text field would inherit its keyboard ring, so the list remembers whether the last pick was by pointer
 export function TabList({ children }: { children: ReactNode }) {
   return (
-    <RTabs.List
-      className="ui-tab-list"
-      onPointerDown={(e) => (e.currentTarget.dataset.pointer = '')}
-      onKeyDown={(e) => delete e.currentTarget.dataset.pointer}
-    >
-      {children}
-    </RTabs.List>
+    <div className="ui-tab-bar">
+      <RTabs.List
+        className="ui-tab-list"
+        onPointerDown={(e) => (e.currentTarget.dataset.pointer = '')}
+        onKeyDown={(e) => delete e.currentTarget.dataset.pointer}
+      >
+        {children}
+      </RTabs.List>
+    </div>
   );
 }
 
-// An icon with its name under it: small enough for five tabs, and readable without a hover; waiting marks a tab that needs the user
+// An icon with its name, readable without a hover; waiting marks a tab that needs the user
 export function Tab({
   icon,
   name,

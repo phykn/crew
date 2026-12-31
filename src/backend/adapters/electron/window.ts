@@ -72,7 +72,7 @@ export function createWindow(store: Store) {
     // The title bar is drawn by the window itself, like the concept image; the OS keeps only its buttons
     titleBarStyle: 'hidden',
     // --surface-frame and --text-heading from tokens.css; the main process cannot read CSS
-    titleBarOverlay: { color: '#fbe7bd', symbolColor: '#5c3213', height: 46 },
+    titleBarOverlay: { color: '#f1e7d5', symbolColor: '#4a2f1a', height: 46 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
   });
   if (UNSEEN) {

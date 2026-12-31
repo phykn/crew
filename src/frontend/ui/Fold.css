@@ -17,15 +17,14 @@
   color: var(--text-emphasis);
   font: inherit;
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
   cursor: pointer;
 }
 .ui-fold-head:hover {
   background: var(--highlight);
 }
 .ui-fold-head:focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: var(--bw);
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: var(--bw-ring);
 }
 .ui-fold--lg > .ui-fold-head {
   color: var(--text-heading);

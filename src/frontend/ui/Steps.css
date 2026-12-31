@@ -13,7 +13,7 @@
   height: var(--mark-lg);
   background: var(--surface-field);
   border: var(--bw) solid var(--border-control);
-  border-radius: var(--r-sm);
+  border-radius: 50%;
 }
 /* The line from the step before; it takes the colour of the step it leads to */
 .ui-step + .ui-step {

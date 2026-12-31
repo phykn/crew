@@ -1,9 +1,9 @@
-/* The bar is the frame between the panes, with a grip that says it moves */
+/* A hairline between the panes; its grip shows once it is pointed at */
 .ui-splitter {
   position: relative;
   flex: none;
-  width: var(--bw-wood);
-  background: var(--frame-rim);
+  width: var(--bw);
+  background: var(--border-subtle);
   cursor: col-resize;
   touch-action: none;
 }
@@ -19,14 +19,15 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: var(--bw);
+  width: var(--sp-1);
   height: var(--sp-8);
-  background: var(--frame);
+  background: var(--border-control);
+  border-radius: var(--r-sm);
   transform: translate(-50%, -50%);
 }
 .ui-splitter[aria-orientation='horizontal'] {
   width: auto;
-  height: var(--bw-wood);
+  height: var(--bw);
   cursor: row-resize;
 }
 .ui-splitter[aria-orientation='horizontal']::before {
@@ -34,17 +35,15 @@
 }
 .ui-splitter[aria-orientation='horizontal']::after {
   width: var(--sp-8);
-  height: var(--bw);
+  height: var(--sp-1);
 }
 .ui-splitter:hover,
-.ui-splitter:active {
-  background: var(--emphasis);
-}
+.ui-splitter:active,
 .ui-splitter:hover::after,
 .ui-splitter:active::after {
-  background: var(--highlight);
+  background: var(--emphasis);
 }
 .ui-splitter:focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
+  outline: var(--bw-ring) solid var(--focus-ring);
   outline-offset: 0;
 }

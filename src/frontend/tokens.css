@@ -1,9 +1,5 @@
 /* Every size and color the window uses lives here; styles.css only refers to these, so the UI stays consistent */
-/* The plain files, not the packed ones: unpacking those held the start up by 20 ms each */
-@font-face {
-  font-family: Galmuri14;
-  src: url('../../node_modules/galmuri/dist/Galmuri14.ttf') format('truetype');
-}
+/* The plain file, not the packed one: unpacking it held the start up by 20 ms */
 @font-face {
   font-family: Galmuri11;
   src: url('../../node_modules/galmuri/dist/Galmuri11.ttf') format('truetype');
@@ -13,54 +9,55 @@
   color-scheme: light;
 
   /* ---- Palette: raw colors by hue and step (lighter is lower). Only the role colors below use these ---- */
-  --parchment-50: #fff9e8;
-  --parchment-100: #fff5dc;
-  --parchment-150: #fff1d6;
-  --parchment-200: #fdebc6;
-  --parchment-300: #fbe7bd;
-  --parchment-400: #f3d9a4;
-  --parchment-500: #e2bb85;
-  --sand-200: #d9ccae;
-  --sand-300: #d8c49c;
-  --sand-500: #b3a283;
+  --parchment-50: #fffdf8;
+  --parchment-100: #fbf6ec;
+  --parchment-150: #f7efe0;
+  --parchment-200: #f4ead8;
+  --parchment-300: #f1e7d5;
+  --parchment-400: #e9dcc4;
+  --parchment-500: #e2d4bb;
+  --sand-200: #e9e1d2;
+  --sand-300: #d3c6ae;
+  --sand-500: #d6cab4;
   --wood-400: #c98a4b;
-  --wood-500: #b8763b;
-  --wood-600: #7d5530;
+  --wood-500: #cbb594;
+  --wood-600: #735f49;
   --wood-700: #8a4f22;
-  --wood-800: #5c3213;
-  --wood-900: #4a2a12;
-  --green-100: #c9ebbb;
+  --wood-800: #4a2f1a;
+  --wood-900: #33241a;
+  --green-100: #e0efd8;
   --green-700: #3e7a33;
   --green-800: #2f5a28;
-  --butter-100: #fff0b8;
-  --butter-200: #fbe39a;
-  --butter-600: #b8861f;
+  --butter-100: #fdf3d3;
+  --butter-200: #f5e3bb;
+  --butter-600: #c99a3a;
   --butter-800: #6b4a0a;
-  --red-200: #f4b9a8;
+  --red-200: #f9ddd4;
   --red-600: #b8432f;
   --red-700: #8f3424;
   --red-800: #7a2416;
-  --blue-100: #bfe1f2;
-  --blue-400: #7fa9c4;
+  --blue-100: #e3edf1;
+  --blue-400: #c3d6de;
   --blue-600: #336a98;
   /* The campfire logo; the app icon in assets/icon.ico uses the same colors */
   --flame-200: #fde68a;
   --flame-500: #f59e0b;
   --forest-900: #2b3a2a;
   --white-0: #ffffff;
-  --wood-shade-45: rgba(40, 22, 8, 0.45);
+  --wood-shade-16: rgba(40, 22, 8, 0.16);
   --wood-veil-45: rgba(60, 34, 14, 0.45);
 
   /* ---- Roles: what each color is for. Styles use only these ---- */
   /* Surfaces, from the window back to what floats over it */
-  --surface-app: var(--parchment-400);
+  /* The list and the title bar, then the page beside them, then what is written on or typed into */
   --surface-frame: var(--parchment-300);
-  --surface-field: var(--parchment-100);
+  --surface-page: var(--parchment-100);
+  --surface-field: var(--parchment-50);
   --surface-control: var(--parchment-200);
   --surface-sheet: var(--parchment-50);
   --surface-camp: var(--forest-900);
   --surface-veil: var(--wood-veil-45);
-  /* Wood frames round the panel, the legend, and dialogs */
+  /* The wood frame round the legend, which hangs in the camp */
   --frame: var(--wood-400);
   --frame-rim: var(--wood-800);
   --emphasis: var(--wood-700);
@@ -102,27 +99,26 @@
   --status-info-bg: var(--blue-100);
   --status-info-edge: var(--blue-400);
   /* What floats over the window casts a soft shadow, never a solid one that would read as a thicker edge */
-  --shadow-float: 0 var(--sp-1) var(--sp-3) var(--wood-shade-45);
+  --shadow-float: 0 var(--sp-1) var(--sp-3) var(--wood-shade-16);
 
-  /* Type: the pixel faces are drawn on a grid, so each is used only where its dots land on whole pixels, 15 for one and 12, 18, and 24 for the other */
-  --font-ui: Galmuri14, 'Malgun Gothic', sans-serif;
-  --font-small: Galmuri11, 'Malgun Gothic', sans-serif;
-  --font-text: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+  /* Type: everything read or pressed is in the system's own face; the pixel face is the app's voice, kept for its name, an
+     empty screen's one big line, and the camp. It is drawn on a grid, so its sizes are only 12, 18, and 24 */
+  --font-text: system-ui, 'Apple SD Gothic Neo', 'Segoe UI', 'Malgun Gothic', sans-serif;
+  --font-pixel: Galmuri11, 'Malgun Gothic', sans-serif;
   --font-code: 'Cascadia Code', Consolas, Menlo, monospace;
   --fs-xs: 12px;
   --fs-sm: 13px;
-  --fs-md: 15px;
+  --fs-md: 14px;
   --fs-lg: 18px;
   --fs-xl: 24px;
-  /* A pixel face with its size, for `font`: a label, a control or a line, a title, and the one big line of an empty screen */
-  --type-label: var(--fs-xs) var(--font-small);
-  --type-ui: var(--fs-md) var(--font-ui);
-  --type-title: var(--fs-lg) var(--font-small);
-  --type-display: var(--fs-xl) var(--font-small);
+  /* A face with its size, for `font`: a label, a control or a line, a title, the app's name, and an empty screen's big line */
+  --type-label: var(--fs-xs) var(--font-text);
+  --type-ui: var(--fs-md) var(--font-text);
+  --type-title: var(--fw-bold) var(--fs-lg) var(--font-text);
+  --type-brand: var(--fs-lg) var(--font-pixel);
+  --type-display: var(--fs-xl) var(--font-pixel);
   --fw-normal: 400;
-  --fw-bold: 700;
-  /* The bold cut of the pixel face drops strokes of Korean letters (통 reads as 동), so bold is the letter drawn once more half a pixel over; areas in the text face, which has a true bold, set it to none */
-  --bold: 0.5px 0 currentColor;
+  --fw-bold: 600;
   /* Two lines of a title in a small box */
   --lh-tight: 1.2;
   --lh-text: 1.6;
@@ -135,19 +131,18 @@
   --sp-4: 16px;
   --sp-8: 32px;
 
-  /* Borders and corners: 3px only on outer frames, 2px on controls */
-  --bw-thin: 1px;
-  --bw: 2px;
+  /* Borders and corners: hairlines everywhere, 2px for the ring of what has the keyboard, 3px only on the legend's wood */
+  --bw: 1px;
+  --bw-ring: 2px;
   --bw-frame: 3px;
-  --bw-wood: 6px;
-  --r-sm: 4px;
-  --r: 6px;
-  --r-lg: 8px;
+  --r-sm: 6px;
+  --r: 8px;
+  --r-lg: 12px;
 
   /* Heights */
   /* Controls come in three heights: small in rows, the usual one, and the large ones over the tabs and in the chat box */
   --h-sm: 26px;
-  --h-md: 32px;
+  --h-md: 34px;
   --h-lg: 40px;
   --h-title: 46px;
 
@@ -164,15 +159,15 @@
   --switch-thumb: var(--icon-sm);
 
   /* Widths and fixed areas */
-  --board-share: 28%;
+  --board-share: 26%;
   --board-share-stacked: 37%;
-  /* Six tabs side by side, plus the panel's padding and its left frame */
-  --w-panel-min: calc(6 * var(--w-tab) + 5 * var(--sp-1) + 2 * var(--sp-4) + var(--bw-frame));
+  /* Six tabs side by side, plus the panel's padding */
+  --w-panel-min: calc(6 * var(--w-tab) + 2 * var(--sp-4));
   /* The talk's column in a wide window */
-  --w-talk: 860px;
+  --w-talk: 800px;
   /* Under the board the panel keeps its pickers, its tabs, and a few lines of the chat over the message box */
   --h-panel-min: 340px;
-  --w-tab: 76px;
+  --w-tab: 68px;
   --w-legend-role: 3.6em;
   --w-legend-nick: 3.4em;
   /* A step's name is longer than a model's, and the board must not change its width as people start and stop */

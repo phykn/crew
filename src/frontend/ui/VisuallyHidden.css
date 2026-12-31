@@ -1,7 +1,7 @@
 .ui-sr-only {
   position: absolute;
-  width: var(--bw-thin);
-  height: var(--bw-thin);
+  width: var(--bw);
+  height: var(--bw);
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;

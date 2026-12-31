@@ -16,8 +16,8 @@
   background: var(--highlight);
 }
 .ui-choice:focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: var(--bw);
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: var(--bw-ring);
 }
 .ui-choice:disabled {
   opacity: 0.5;
@@ -57,9 +57,8 @@
   content: '';
   flex: none;
   order: -1;
-  width: var(--mark-lg);
-  height: var(--mark-lg);
+  width: var(--mark);
+  height: var(--mark);
   background: var(--status-wait-edge);
-  border: var(--bw) solid var(--status-wait-text);
   border-radius: 50%;
 }

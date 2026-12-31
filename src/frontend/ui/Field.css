@@ -5,7 +5,6 @@
   border: var(--bw) solid var(--border-control);
   border-radius: var(--r);
   color: var(--text);
-  --bold: none;
   font: inherit;
   font-family: var(--font-text);
 }
@@ -76,6 +75,6 @@ textarea.ui-field {
   accent-color: var(--action-primary-edge);
 }
 .ui-check input:focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: var(--bw);
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: var(--bw-ring);
 }

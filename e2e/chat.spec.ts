@@ -354,8 +354,10 @@ test('in the shortest window an empty session starts at its heading and scrolls 
   const page = await openProject(app, scratch.project);
   const heading = page.getByRole('heading', { name: '무엇을 맡길까요?' });
   await expect(heading).toBeVisible();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(800, 600));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(420, 640));
   await expect(heading).toBeInViewport({ ratio: 1 });
+  // Taller words, since how much of it runs over depends on the system's own font
+  await page.addStyleTag({ content: '.chat-start p { padding-bottom: 80px; }' });
   // Only the edge with more past it fades
   const start = page.locator('.chat-start');
   await expect(start).toHaveCSS('--fade-start', '0px');

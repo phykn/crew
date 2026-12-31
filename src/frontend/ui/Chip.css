@@ -30,8 +30,8 @@
 }
 .ui-chip--toggle:has(> input:focus-visible),
 .ui-chip--more:focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: var(--bw);
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: var(--bw-ring);
 }
 .ui-chip--more {
   background: none;

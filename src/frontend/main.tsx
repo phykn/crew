@@ -15,9 +15,8 @@ const sendWords = () => void call('window.words', menuWords());
 
 // The language is in place before anything shows, so no screen opens in the other one, and the names it gives before the crew
 void (async () => {
-  // Asked for now, so the pixel faces are there by the time there is something to draw
-  void document.fonts.load('15px Galmuri14');
-  void document.fonts.load('12px Galmuri11');
+  // Asked for now, so the pixel face is there by the time there is something to draw
+  void document.fonts.load('24px Galmuri11');
   setLang(await call('lang.read'));
   const root = createRoot(document.getElementById('root')!);
   // The user's login shell can take seconds, and an empty window would look broken for as long

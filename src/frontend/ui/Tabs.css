@@ -1,79 +1,84 @@
-/* The open tab's sheet, framed on three sides under the list; a panel kept mounted is hidden while another tab is open */
+/* The open tab's page; a panel kept mounted is hidden while another tab is open */
 .ui-tab-panel {
-  padding: var(--sp-3);
-  background: var(--surface-field);
-  border: var(--bw-frame) solid var(--border-control);
-  border-top: none;
-  border-radius: 0 0 var(--r) var(--r);
+  padding-top: var(--sp-3);
 }
 .ui-tab-panel[data-state='inactive'] {
   display: none;
 }
-/* Only the list draws the frame line and every tab stands on it, so the line cannot step */
+.ui-tab-bar {
+  flex: none;
+  container: tabs / inline-size;
+}
 .ui-tab-list {
   display: flex;
   gap: var(--sp-1);
-  border-bottom: var(--bw-frame) solid var(--border-control);
+  border-bottom: var(--bw) solid var(--border-subtle);
 }
 .ui-tab {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-1);
-  width: var(--w-tab);
-  /* Icon over name needs a step more than a control, and room under the name so its descenders clear the frame line */
-  height: calc(var(--h-lg) + var(--sp-1));
-  padding: 0 0 var(--sp-1);
-  background: var(--surface-control);
-  border: var(--bw-frame) solid var(--border-control);
-  border-bottom: none;
+  gap: var(--sp-2);
+  height: var(--h-lg);
+  padding: 0 var(--sp-3);
+  background: none;
+  border: none;
   border-radius: var(--r) var(--r) 0 0;
-  /* A closed tab still has to read at a glance, so it is dimmed only a step */
-  color: var(--text-emphasis);
-  font: inherit;
+  color: var(--text-muted);
+  font: var(--type-ui);
   cursor: pointer;
 }
 .ui-tab:hover:not([data-state='active']) {
-  background: var(--highlight);
+  background: var(--surface-control);
+  color: var(--text);
 }
 .ui-tab[data-state='active'] {
-  background: var(--surface-field);
   color: var(--text-heading);
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 .ui-tab-name {
-  font: var(--type-label);
-  line-height: 1;
   white-space: nowrap;
 }
 .ui-tab:focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: calc(-1 * var(--bw-frame));
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--bw-ring));
 }
 .ui-tab-list[data-pointer] .ui-tab:focus-visible {
   outline: none;
 }
-/* The open tab hides the line between its sides; a strip longer than the drawn line falls on the frame's own colour */
+/* The open tab is underlined, over the list's own line */
 .ui-tab[data-state='active']::before {
   content: '';
   position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  height: var(--bw-frame);
-  background: var(--surface-field);
+  right: var(--sp-2);
+  bottom: calc(-1 * var(--bw));
+  left: var(--sp-2);
+  height: var(--bw-ring);
+  background: var(--emphasis);
 }
 .ui-tab[data-waiting]::after {
   content: '';
   position: absolute;
-  top: var(--sp-1);
+  top: var(--sp-2);
   right: var(--sp-1);
-  width: var(--mark-lg);
-  height: var(--mark-lg);
+  width: var(--mark);
+  height: var(--mark);
   background: var(--status-wait-edge);
-  border: var(--bw) solid var(--status-wait-text);
   border-radius: 50%;
+}
+/* With no room for the names beside the icons they go under them */
+@container tabs (max-width: 46em) {
+  .ui-tab {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    height: calc(var(--h-lg) + var(--sp-2));
+    padding: 0;
+    font: var(--type-label);
+  }
+  .ui-tab-list {
+    gap: 0;
+  }
 }

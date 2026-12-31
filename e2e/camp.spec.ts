@@ -228,7 +228,8 @@ test('dragging the edge of the window keeps the camp standing, without starting 
     }
   }
   await page.waitForTimeout(1500);
-  expect(started).toBeLessThanOrEqual(4);
+  // The way down passes two sizes the pictures are painted at, and each asks for one pool of four at most
+  expect(started).toBeLessThanOrEqual(8);
   await app.close();
 });
 

@@ -12,8 +12,8 @@
   cursor: pointer;
 }
 .ui-button:focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: var(--bw);
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: var(--bw-ring);
 }
 .ui-button:disabled {
   cursor: default;
@@ -54,7 +54,6 @@
   height: auto;
   min-height: var(--h-md);
   padding-block: var(--sp-1);
-  --bold: none;
   font-family: var(--font-text);
   font-size: var(--fs-sm);
   text-align: center;
@@ -69,24 +68,26 @@
 /* Bordered: secondary and primary */
 .ui-button--secondary,
 .ui-button--primary {
-  background: var(--surface-control);
+  background: var(--surface-field);
   border: var(--bw) solid var(--border-control);
   border-radius: var(--r);
   color: var(--text);
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 .ui-button--secondary:hover:not(:disabled) {
   background: var(--highlight);
 }
-.ui-button--primary,
 .ui-button--secondary[aria-pressed='true'] {
+  background: var(--highlight);
+  border-color: var(--emphasis);
+  color: var(--text-heading);
+}
+.ui-button--primary {
   background: var(--action-primary-bg);
   border-color: var(--action-primary-edge);
   color: var(--text-on-accent);
 }
-.ui-button--primary:hover:not(:disabled),
-.ui-button--secondary[aria-pressed='true']:hover:not(:disabled) {
+.ui-button--primary:hover:not(:disabled) {
   background: var(--action-primary-bg-hover);
 }
 .ui-button--primary.ui-button--danger {
@@ -107,7 +108,7 @@
 
 /* Quiet: no chrome until pointed at; a removal turns red */
 .ui-button--quiet {
-  border-radius: var(--r-sm);
+  border-radius: var(--r);
   color: var(--text-muted);
 }
 .ui-button--quiet:hover:not(:disabled) {
@@ -133,8 +134,8 @@
 .ui-button--row {
   justify-content: flex-start;
   width: 100%;
-  padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--r-sm);
+  padding: var(--sp-2);
+  border-radius: var(--r);
   color: var(--text);
   text-align: left;
 }
@@ -146,7 +147,6 @@
 }
 .ui-button--row[aria-current='true'] {
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 
 /* Link: words that open something, always underlined; muted and danger ones only when pointed at */
@@ -190,5 +190,5 @@
   height: var(--mark-sm);
   margin-left: var(--sp-1);
   background: var(--highlight);
-  border: var(--bw-thin) solid var(--frame-rim);
+  border: var(--bw) solid var(--frame-rim);
 }
