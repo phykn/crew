@@ -64,36 +64,39 @@ Avoid:
 
 Each role is an animal whose shape is told at a glance, even small and in the dark:
 
-| Role        | Animal   | Wears                            | Casts with |
-| ----------- | -------- | -------------------------------- | ---------- |
-| interpreter | fox      | navy coat, red scarf             | bell       |
-| conductor   | cat      | starry cape, a small pointed hat | star wand  |
-| researcher  | raccoon  | explorer's hat and satchel       | lens       |
-| coder       | bear     | teal hood, goggles               | hammer     |
-| writer      | sheep    | green vest, red bow              | quill      |
-| reviewer    | owl      | plum cape                        | lantern    |
-| proofreader | rabbit   | blue coat, yellow bow            | red pencil |
-| tester      | dog      | mustard vest, red collar         | flask      |
-| images      | panda    | pink smock and beret             | brush      |
-| librarian   | squirrel | green vest, an acorn's cup       | key        |
+| Role        | Animal   | Wears                       | Casts with  |
+| ----------- | -------- | --------------------------- | ----------- |
+| interpreter | fox      | navy coat, red scarf        | bell        |
+| conductor   | cat      | indigo cape                 | rolled plan |
+| researcher  | raccoon  | red neckerchief, satchel    | lens        |
+| coder       | bear     | teal hood                   | hammer      |
+| writer      | sheep    | green vest over fleece      | quill       |
+| reviewer    | owl      | plum cape                   | lantern     |
+| proofreader | rabbit   | blue coat                   | red pencil  |
+| tester      | dog      | mustard vest, red collar    | flask       |
+| images      | panda    | pink smock                  | brush       |
+| librarian   | squirrel | green vest, red neckerchief | key         |
 
 ### Order
 
-1. Change `crew.mjs`: `EARS`, `FUR` (markings by where on the head they are), `tailOf`, `WHO` (clothes and hat), `HELD` (what they cast with), and `POSES`.
+1. Change `crew.mjs`: `EARS`, `FUR` (markings by where on the head they are), `tailOf`, `WHO` (clothes), `HELD` (what they cast with), and `POSES`.
 2. Look: `node graphics/characters/make.mjs --look /tmp/look.png coder,tester idle.0,castLoop.0` draws those roles in those poses, everyone in the main ones without them.
-3. Write it: `node graphics/characters/make.mjs coder` (every role without a name; several run side by side, since each takes about 20 seconds).
+3. Write it: `node graphics/characters/make.mjs coder` (every role without a name; several run side by side, since each takes about 10 seconds).
 4. Play it at `?figure=<role>` in `preview.html`.
 
 ### What makes them cute
 
-- The head is half of the height and wider than the body; hands and boots are round and small.
-- Eyes are stamped in whole pixels, large, low on the head and far apart, each with a white glint at the top left; the far eye is a pixel narrower. A shut eye on a dark patch (panda, raccoon) is drawn light.
-- A blush under each eye, and a nose and mouth close together.
-- One color of cloth each, near the color of their name tag.
+Cute without acting cute: the animal's outline and markings do the charming, and nothing is added to ask for it.
+
+- The head is about two fifths of the height; the body is slim, and hands and boots are small.
+- Eyes are small, plain, and dark, stamped in whole pixels; the far one is a pixel narrower. On a dark patch (panda, raccoon) one light pixel keeps an eye from being lost, and a shut one is drawn light.
+- No blush, smiling eyes, glints, hats, or bows. A nose, and a mouth of two pixels.
+- One color of cloth each, near the color of their name tag but quieter.
+- Movements are small: casting lifts one arm to the chest, and a walk barely bobs.
 
 ### Rules
 
 - Everyone faces screen-left; the camp flips them for the other side.
-- Four shades a material and one outline, taken from the material's own color. No more than 62 colors a role, one a letter; `make.mjs` joins the closest past that.
+- Two flat tones a material, its color and one quiet shade, and one outline, taken from the material's own color. No highlights: they turn a drawing into a ball. No more than 62 colors a role, one a letter; `make.mjs` joins the closest past that.
 - Standing, walking, and casting are cut to one box, so the feet stay in place. Laying work down plays its start backward (`figures.js`).
 - On the fire's side, the three pixels inside the outline warm less the further in; the outline never does.

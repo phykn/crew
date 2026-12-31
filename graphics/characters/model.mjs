@@ -108,22 +108,18 @@ const mix = (a, b, f) => {
       .join('')
   );
 };
-// A color's shades from outline to light: shade leans to violet and light to straw, as things look by a fire at night;
-// what is nearly white already has no lighter shade
+// A color's three tones: the outline, one quiet shade, and the color itself. There is no light tone, since a highlight is
+// what makes a flat drawing look like a ball
 const ramps = new Map();
 const ramp = (c) => {
-  if (!ramps.has(c))
-    ramps.set(c, [
-      mix(c, '#1d0f1c', 0.8),
-      mix(c, '#3a1c44', 0.5),
-      mix(c, '#4f2b52', 0.24),
-      c,
-      Math.min(...rgb(c)) > 200 ? c : mix(c, '#fff3cf', 0.4),
-    ]);
+  if (!ramps.has(c)) ramps.set(c, [mix(c, '#231820', 0.78), mix(c, '#43304a', 0.27), c]);
   return ramps.get(c);
 };
 
-// parts: [{ d, color, at?, glow?, soft? }], color a hex or (x, y, z) => hex in the part's own place, `at` the joint it
+// Room under the soles for a sitter's crossed legs
+const BASE = 10;
+
+// parts: [{ d, color, at?, shade? }], color a hex or (x, y, z) => hex in the part's own place, `at` the joint it
 // hangs from; stamps: [{ on, at, rows, key }], pixels laid over the picture where the point `on` shows
 export function draw(parts, stamps, { w, h, foot }) {
   const joints = [...new Set(parts.map((p) => p.at ?? null))],
@@ -155,14 +151,8 @@ export function draw(parts, stamps, { w, h, foot }) {
           n = g.map((c) => c / k),
           own = part.at ? part.at.undo(x, y, z) : [x, y, z],
           color = typeof part.color === 'string' ? part.color : part.color(...own);
-        let lit = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2];
-        // What stands between here and the light, such as the head over the chest, throws its shade
-        for (let t = 1.2, i = 0; lit > 0.1 && i < 24 && t < 26; i++) {
-          const [q] = near(...[x, y, z].map((c, a) => c + n[a] * 0.6 + LIGHT[a] * t));
-          if (q < 0.1) lit = Math.min(lit, 0.05);
-          t += Math.max(q, 0.5);
-        }
-        const tone = part.glow ? 4 : lit > (part.shine ?? 0.86) ? 4 : lit > 0.24 ? 3 : lit > -0.25 ? 2 : 1;
+        // Only what faces well away from the light falls into shade, so a form keeps one flat color with a thin dark side
+        const tone = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2] > (part.shade ?? -0.42) ? 2 : 1;
         return { s, part, tone, color };
       }
       s -= Math.max(d, 0.05);
@@ -175,7 +165,7 @@ export function draw(parts, stamps, { w, h, foot }) {
   for (let j = 0; j < h; j++)
     for (let i = 0; i < w; i++) {
       const seen = [0.25, 0.75]
-        .flatMap((a) => [0.25, 0.75].map((b) => cast(i + a - foot, h - j - b - 4)))
+        .flatMap((a) => [0.25, 0.75].map((b) => cast(i + a - foot, h - j - b - BASE)))
         .filter(Boolean);
       if (seen.length < 2) {
         cells.push(null);
@@ -190,21 +180,26 @@ export function draw(parts, stamps, { w, h, foot }) {
       cells.push({ ...most[0], s: Math.max(...most.map((c) => c.s)) });
     }
   const at = (i, j) => (i >= 0 && j >= 0 && i < w && j < h ? cells[j * w + i] : null);
-  const out = cells.map((c, n) => {
+  const drawn = cells.map((c, n) => {
     if (!c) return null;
     const i = n % w,
       j = (n - i) / w,
       round = [at(i - 1, j), at(i + 1, j), at(i, j - 1), at(i, j + 1)];
     // The outline is the material's own darkest, and a solid falls a shade darker beside one that stands before it
-    if (round.some((r) => !r)) return ramp(c.color)[c.part.glow ? 2 : 0];
+    if (round.some((r) => !r)) return ramp(c.color)[0];
     const gap = Math.max(...round.map((r) => (r.part !== c.part ? r.s - c.s : 0)));
-    const tone = c.part.glow ? c.tone : gap > 5 ? 0 : gap > 1.6 ? Math.max(1, c.tone - 1) : c.tone;
+    const tone = gap > 4 ? 0 : gap > 1.6 ? 1 : c.tone;
     return ramp(c.color)[tone];
+  });
+  // A lone pixel in a field of one color is a speck where two solids graze, not a mark
+  const out = drawn.map((c, n) => {
+    const round = [drawn[n - 1], drawn[n + 1], drawn[n - w], drawn[n + w]];
+    return c && round[0] && round.every((r) => r === round[0]) ? round[0] : c;
   });
   for (const { on, at: j, rows, key, over } of stamps) {
     const [u, v] = project(j ? j.go(on) : on),
       x0 = Math.round(u + foot - rows[0].length / 2),
-      y0 = Math.round(h - 4 - v - rows.length / 2);
+      y0 = Math.round(h - BASE - v - rows.length / 2);
     rows.forEach((row, y) =>
       [...row].forEach((ch, x) => {
         const n = (y0 + y) * w + x0 + x,

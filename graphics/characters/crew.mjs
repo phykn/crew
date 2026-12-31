@@ -8,10 +8,17 @@ const DARK = '#2b1a26',
   GOLD = '#f2c14e',
   LEATHER = '#8a5434';
 
-// Where the head sits on the body, and the head's own solids, given around its middle
-const HEAD = [0, 1, 43];
+// Where the head sits on the body and how large it is, and the head's own solids, given around its middle. The body is
+// given short and drawn taller, so nobody is a head on two feet
+const HEAD = [0, 1, 47],
+  SIZE = 0.84,
+  TALL = 1.22;
 const both = (make) => [-1, 1].flatMap((s) => make(s));
-const on = (f) => (x, y, z) => f(x - HEAD[0], y - HEAD[1], z - HEAD[2]);
+const on = (f) => (x, y, z) => f((x - HEAD[0]) / SIZE, (y - HEAD[1]) / SIZE, (z - HEAD[2]) / SIZE);
+const taller = (j) => ({
+  go: (p) => j.go(p).map((c, a) => (a === 2 ? c * TALL : c)),
+  undo: (x, y, z) => j.undo(x, y, z / TALL),
+});
 
 const pointed = (fur, tip, long = 25, wide = 7.5) =>
   both((s) => [
@@ -33,12 +40,8 @@ const EARS = {
   rabbit: () => [
     { d: blade([-7, -2, 13], [-9, -4, 34], 4.6, 3.8, 0.6), color: WHITE },
     { d: blade([-7, 0.4, 16], [-8.8, -1.7, 32], 2.3, 1.8, 0.6), color: PINK },
-    // One ear flops over
-    {
-      d: blend(3, blade([7, -2, 13], [10, -3, 26], 4.6, 4.2, 0.6), limb([10, -3, 26], [19, -1, 20], 4, 3.4)),
-      color: WHITE,
-    },
-    { d: blade([7, 0.4, 16], [9.4, -0.4, 24], 2.3, 2, 0.6), color: PINK },
+    { d: blade([7, -2, 13], [9, -4, 34], 4.6, 3.8, 0.6), color: WHITE },
+    { d: blade([7, 0.4, 16], [8.8, -1.7, 32], 2.3, 1.8, 0.6), color: PINK },
   ],
   dog: () =>
     both((s) => [{ d: blend(3, ball(s * 16, -1, 8, 5, 5, 6), ball(s * 20, 0, -2, 4.6, 6, 10)), color: '#b9742f' }]),
@@ -128,40 +131,28 @@ const tailOf = {
 };
 
 // The solids and pixels each wears or holds; `hand` is where the casting hand is
-const star = (x, y, z, r, color) => [
-  { d: ball(x, y, z, r * 0.62), color, glow: true },
-  ...[0, 72, 144, 216, 288].map((a) => {
-    const t = (a * Math.PI) / 180;
-    return {
-      d: limb([x, y, z], [x + Math.sin(t) * r * 1.5, y, z + Math.cos(t) * r * 1.5], r * 0.45, 0.4),
-      color,
-      glow: true,
-    };
-  }),
-];
 const HELD = {
-  // A herald's bell, a planner's star, a lens, a hammer, a quill, a lantern, a red pencil, a flask, a brush, and a key
+  // A herald's bell, a planner's rolled plan, a lens, a hammer, a quill, a lantern, a red pencil, a flask, a brush, and a key
   interpreter: (x, y, z) => [
     { d: limb([x, y, z], [x, y, z + 5], 1.2), color: LEATHER },
     {
       d: blend(2, limb([x, y, z + 11], [x, y, z + 6.5], 2.4, 5.2), ring(x, y, z + 5, 4.6, 1.2)),
       color: GOLD,
-      shine: 0.7,
     },
-    { d: ball(x, y + 1, z + 3.6, 1.7), color: '#fff0a8', glow: true },
+    { d: ball(x, y + 1, z + 3.6, 1.7), color: '#fff0a8' },
   ],
   conductor: (x, y, z) => [
-    { d: limb([x, y, z - 5], [x, y, z + 9], 1.1), color: '#c9b6ef' },
-    ...star(x, y, z + 13, 4, '#ffe27a'),
+    { d: limb([x + 1, y, z - 5], [x - 2, y, z + 13], 2.6), color: '#f3e6c4' },
+    { d: ring(x - 0.4, y, z + 4, 2.4, 1), color: '#b5524a' },
   ],
   researcher: (x, y, z) => [
     { d: limb([x, y, z - 4], [x, y, z + 6], 1.4), color: LEATHER },
-    { d: hoop(x, y, z + 12, 5.6, 1.3), color: GOLD, shine: 0.7 },
-    { d: ball(x, y, z + 12, 5, 0.8, 5), color: '#bdf1ff', glow: true },
+    { d: hoop(x, y, z + 12, 5.6, 1.3), color: GOLD },
+    { d: ball(x, y, z + 12, 5, 0.8, 5), color: '#bdf1ff' },
   ],
   coder: (x, y, z) => [
     { d: limb([x, y, z - 5], [x, y, z + 11], 1.4), color: LEATHER },
-    { d: limb([x - 5, y, z + 12], [x + 5, y, z + 12], 3.6), color: '#9fd9d4', shine: 0.6 },
+    { d: limb([x - 5, y, z + 12], [x + 5, y, z + 12], 3.6), color: '#9fd9d4' },
   ],
   writer: (x, y, z) => [
     { d: limb([x + 1.5, y, z - 5], [x - 1, y, z + 6], 0.9), color: '#d8c49a' },
@@ -172,27 +163,27 @@ const HELD = {
   ],
   reviewer: (x, y, z) => [
     { d: limb([x, y, z - 2], [x, y, z + 3], 1), color: GOLD },
-    { d: ball(x, y, z + 8.5, 4, 4, 4.6), color: '#ecc4ff', glow: true },
-    { d: ring(x, y, z + 4.2, 3.4, 1.3), color: GOLD, shine: 0.7 },
-    { d: limb([x, y, z + 12.6], [x, y, z + 14], 3.4, 0.6), color: GOLD, shine: 0.7 },
+    { d: ball(x, y, z + 8.5, 4, 4, 4.6), color: '#ecc4ff' },
+    { d: ring(x, y, z + 4.2, 3.4, 1.3), color: GOLD },
+    { d: limb([x, y, z + 12.6], [x, y, z + 14], 3.4, 0.6), color: GOLD },
   ],
   proofreader: (x, y, z) => [
     { d: limb([x + 1, y, z - 4], [x - 3, y, z + 12], 1.9), color: '#ec5a58' },
     { d: limb([x - 3, y, z + 12], [x - 4.2, y, z + 16.6], 1.9, 0.4), color: '#ffe2b8' },
   ],
   tester: (x, y, z) => [
-    { d: ball(x, y, z + 6, 5.4), color: (px, py, pz) => (pz < z + 6.6 ? '#ffd84a' : '#e6f6f2'), glow: true },
+    { d: ball(x, y, z + 6, 5.4), color: (px, py, pz) => (pz < z + 6.6 ? '#ffd84a' : '#e6f6f2') },
     { d: limb([x, y, z + 10], [x, y, z + 14.5], 1.9), color: '#e6f6f2' },
     { d: limb([x, y, z + 15], [x, y, z + 16.4], 2.1), color: LEATHER },
   ],
   images: (x, y, z) => [
     { d: limb([x + 1, y, z - 6], [x - 1.4, y, z + 8], 1.3), color: LEATHER },
     { d: limb([x - 1.4, y, z + 8], [x - 1.9, y, z + 11], 2), color: GOLD },
-    { d: limb([x - 1.9, y, z + 12], [x - 3, y, z + 18], 2.9, 0.6), color: '#ff7fc0', glow: true },
+    { d: limb([x - 1.9, y, z + 12], [x - 3, y, z + 18], 2.9, 0.6), color: '#ff7fc0' },
   ],
   librarian: (x, y, z) => [
-    { d: hoop(x, y, z + 14, 3.6, 1.5), color: GOLD, shine: 0.6 },
-    { d: limb([x, y, z + 10], [x, y, z - 6], 1.3), color: GOLD, shine: 0.6 },
+    { d: hoop(x, y, z + 14, 3.6, 1.5), color: GOLD },
+    { d: limb([x, y, z + 10], [x, y, z - 6], 1.3), color: GOLD },
     { d: limb([x, y, z - 5], [x - 4, y, z - 5], 1.2), color: GOLD },
     { d: limb([x, y, z - 1], [x - 3.4, y, z - 1], 1.2), color: GOLD },
   ],
@@ -206,40 +197,24 @@ const cape = (color, lining) => [
   { d: blend(3, limb([0, -5, 26], [0, -9, 9], 8, 13)), color: (x, y) => (y > -4 ? lining : color) },
   { d: ring(0, 0, 28, 7.6, 2.4), color },
 ];
-const bow = (z, color, y = 10, x = 0) => [
-  { d: ball(x - 4, y, z, 4, 1.8, 3), color },
-  { d: ball(x + 4, y, z, 4, 1.8, 3), color },
-  { d: ball(x, y + 1.2, z, 1.8), color },
-];
-
 const WHO = {
   interpreter: {
     kind: 'fox',
-    arm: '#2f5f8f',
-    coat: '#2f5f8f',
+    arm: '#46688c',
+    coat: '#46688c',
     trim: GOLD,
     legs: '#3d3350',
-    iris: '#7a3f1d',
     hand: '#5a2f2a',
-    body: () => [...scarf('#e2473d')],
+    body: () => [...scarf('#c9564a')],
   },
   conductor: {
     kind: 'cat',
-    arm: '#5a4fa8',
-    coat: '#5a4fa8',
+    arm: '#635c9c',
+    coat: '#635c9c',
     trim: '#ffe27a',
     legs: '#3b3568',
-    iris: '#f0b83c',
     hand: '#e9ebff',
-    body: () => [...cape('#473d8f', '#b9a8ff'), { d: ball(0, 9.4, 26, 2.2), color: '#ffe27a', glow: true }],
-    head: () => [
-      // A little star-gazer's hat, set to one side between the ears
-      { d: ring(3, -1, 17, 5.4, 1.5), color: '#473d8f' },
-      {
-        d: blend(2, limb([3, -1, 18], [5, -2, 26], 5.2, 2.4), limb([5, -2, 26], [10, -2, 29], 2.4, 0.9)),
-        color: (x, y, z) => (z < 20 ? '#ffe27a' : '#5a4fa8'),
-      },
-    ],
+    body: () => [...cape('#473d8f', '#b9a8ff'), { d: ball(0, 9.4, 26, 2.2), color: '#ffe27a' }],
   },
   researcher: {
     kind: 'raccoon',
@@ -247,46 +222,31 @@ const WHO = {
     coat: '#b9743c',
     trim: '#6d4327',
     legs: '#5d4a3a',
-    iris: '#8a5a22',
     hand: '#4a3d42',
     body: () => [
       { d: ring(0, 0, 28, 7.4, 3), color: '#d9503f' },
       { d: limb([-8, 3, 27], [9, 8, 13], 1.3), color: LEATHER },
       { d: ball(12, 4, 11, 4, 4.6, 5), color: LEATHER },
     ],
-    // An explorer's brim
-    head: () => [
-      { d: ring(0, -1, 13.4, 14, 1.7, 1.5), color: '#c99a5b' },
-      { d: ball(0, -1, 14, 13, 12, 8.4), color: (x, y, z) => (z < 16.6 ? '#7d4a2c' : '#c99a5b') },
-    ],
   },
   coder: {
     kind: 'bear',
-    arm: '#23a596',
-    coat: '#23a596',
+    arm: '#4a978c',
+    coat: '#4a978c',
     trim: '#f7e6c4',
     legs: '#4b4a66',
-    iris: '#4a2a18',
     hand: '#a9683f',
-    // A hood down on the shoulders, and goggles pushed up
-    body: () => [{ d: ring(0, -1.6, 28, 8.4, 3.8), color: '#1b8b80' }],
-    head: () => [
-      { d: ring(0, 0, 9.6, 17.2, 1.3, 1.9), color: '#54352a' },
-      ...both((s) => [
-        { d: hoop(s * 5.6, 15.6, 10.4, 3.8, 1.5), color: GOLD, shine: 0.6 },
-        { d: ball(s * 5.6, 15.2, 10.4, 3.4, 1.4, 3.4), color: '#8ff0ea', glow: true },
-      ]),
-    ],
+    // A hood down on the shoulders
+    body: () => [{ d: ring(0, -1.6, 28, 8.4, 3.8), color: '#3d8076' }],
   },
   writer: {
     kind: 'sheep',
     arm: '#fff6e6',
-    coat: '#7fae3c',
+    coat: '#83a05a',
     trim: '#fff1dc',
     legs: '#5c4632',
-    iris: '#5c4632',
     hand: '#e8c4a8',
-    body: () => [{ d: ring(0, 0, 27.8, 7, 3.6), color: '#fff6e6' }, ...bow(24, '#d9583f')],
+    body: () => [{ d: ring(0, 0, 27.8, 7, 3.6), color: '#fff6e6' }],
     head: () => [
       {
         d: blend(
@@ -322,47 +282,38 @@ const WHO = {
     coat: '#4d3a78',
     trim: '#e6b8ff',
     legs: '#5b468a',
-    iris: '#ffb52e',
     hand: '#8d6bb0',
     body: () => [...cape('#3b2c60', '#7c5aa3'), { d: ball(0, 9, 26, 2.2), color: GOLD }],
   },
   proofreader: {
     kind: 'rabbit',
-    arm: '#3f7fe0',
-    coat: '#3f7fe0',
+    arm: '#5a83bd',
+    coat: '#5a83bd',
     trim: WHITE,
     legs: '#2e4a86',
-    iris: '#d2475a',
     hand: WHITE,
-    body: () => [{ d: ring(0, 0, 28, 6.8, 2.8), color: WHITE }, ...bow(24.6, '#ffcf4a')],
+    body: () => [{ d: ring(0, 0, 28, 6.8, 2.8), color: WHITE }],
   },
   tester: {
     kind: 'dog',
     arm: CREAM,
-    coat: '#e8b52a',
+    coat: '#d6ab4a',
     trim: '#7d4a2c',
     legs: '#6b5138',
-    iris: '#5a3218',
     hand: CREAM,
     body: () => [
       { d: ring(0, 0, 28, 7.2, 3), color: '#d9503f' },
-      { d: ball(0, 9, 24.6, 2.4), color: GOLD, shine: 0.5 },
+      { d: ball(0, 9, 24.6, 2.4), color: GOLD },
     ],
   },
   images: {
     kind: 'panda',
     arm: '#3b3344',
-    coat: '#f27fb4',
+    coat: '#d48aa8',
     trim: WHITE,
     legs: '#3b3344',
-    iris: '#3b3344',
     hand: '#3b3344',
     body: () => [{ d: ring(0, 0, 28, 7, 2.8), color: '#fff1dc' }],
-    // A painter's beret, worn aslant
-    head: () => [
-      { d: ball(4, -1, 17.4, 14, 12.6, 5.4), color: '#e2508f' },
-      { d: limb([5, -1, 21], [6, -1, 25], 1.2), color: '#e2508f' },
-    ],
   },
   librarian: {
     kind: 'squirrel',
@@ -370,36 +321,19 @@ const WHO = {
     coat: '#5f9a4a',
     trim: '#f7e6c4',
     legs: '#6b4a34',
-    iris: '#3f2416',
     hand: '#c96f45',
     body: () => [{ d: ring(0, 0, 28, 7, 2.8), color: '#c0483a' }],
-    // An acorn's cup for a hat
-    head: () => [
-      {
-        d: ball(0, 0, 13.6, 10.4, 9.8, 8),
-        color: (x, y, z) => ((Math.round(x / 2.4) + Math.round((z + y * 0.5) / 2.4)) % 2 ? '#7d5a34' : '#9a7242'),
-      },
-      { d: limb([0, 0, 21], [1.6, 0, 25.5], 1.4), color: '#7d5a34' },
-    ],
   },
 };
 export const ROLES = Object.keys(WHO);
 
 // Eyes, nose, and mouth in whole pixels: the far eye is a pixel narrower, being turned away
 const pair = (near, far) => ({ near, far });
-const OPEN = pair(
-    ['.kkkk.', 'kwwkkk', 'kwwkkk', 'kkkkkk', 'kiikkk', 'kiiiwk', 'kiiiik', '.kkkk.'],
-    ['.kkk.', 'kwwkk', 'kwwkk', 'kkkkk', 'kiikk', 'kiiwk', 'kiiik', '.kkk.'],
-  ),
-  SHUT = pair(
-    ['......', '......', '......', '......', 'l....l', '.llll.', '......', '......'],
-    ['.....', '.....', '.....', '.....', 'l...l', '.lll.', '.....', '.....'],
-  ),
-  // Eyes smiling while they cast
-  GLAD = pair(
-    ['......', '......', '.llll.', 'll..ll', 'l....l', '......', '......', '......'],
-    ['.....', '.....', '.lll.', 'll.ll', 'l...l', '.....', '.....', '.....'],
-  );
+// Small and plain: the animal does the charming, not its eyes
+const OPEN = pair(['.kk', 'kkk', 'kkk', 'kk.'], ['kk', 'kk', 'kk', 'kk']),
+  SHUT = pair(['...', '...', 'lll', '...'], ['..', '..', 'll', '..']);
+// On a dark patch one light pixel keeps the eye from being lost
+const PATCHED = pair(['wkk', 'kkk', 'kkk', 'kk.'], ['wk', 'kk', 'kk', 'kk']);
 const MUZZLE = {
   fox: [7, 5.4, 5.6, -7.4],
   cat: [6.2, 3.4, 4, -7],
@@ -423,35 +357,30 @@ const MUZZLE_COLOR = {
   squirrel: '#ffe6c8',
 };
 
-function face(kind, iris, eyes, at) {
+function face(kind, eyes, at) {
   // A shut eye on a dark patch is drawn light, or it would be lost there
   const key = {
       l: ['raccoon', 'panda'].includes(kind) ? '#f7ecda' : DARK,
       k: DARK,
       w: WHITE,
-      i: iris,
-      p: '#f58f92',
-      d: DARK,
       o: '#f0a030',
       O: '#b96a1a',
     },
     e = kind === 'owl' ? 7.4 : 8.2,
     y = 15.4;
+  if (eyes === OPEN && ['raccoon', 'panda'].includes(kind)) eyes = PATCHED;
   const stamps = [
     { on: [e, y - 0.6, 0], at, rows: eyes.near, key },
     { on: [-e, y - 0.6, 0], at, rows: eyes.far, key },
-    { on: [13.2, 11, -6.2], at, rows: ['ppp', 'ppp'], key },
-    { on: [-13, 11, -6.2], at, rows: ['pp', 'pp'], key },
   ];
-  if (kind === 'owl')
-    return [...stamps.slice(0, 2), { on: [0, 18, -4.4], at, rows: ['.oo.', 'oooo', '.oO.', '.O..'], key }];
+  if (kind === 'owl') return [...stamps, { on: [0, 18, -4.4], at, rows: ['ooo', 'oOo', '.O.'], key }];
   const [, deep, , z] = MUZZLE[kind],
     pink = ['cat', 'rabbit', 'sheep'].includes(kind);
   const nose = { ...key, n: pink ? '#e56a7c' : DARK };
   return [
     ...stamps,
-    { on: [0, 14.6 + deep, z + 2.6], at, rows: pink ? ['nnn', '.n.'] : ['nnnn', '.nn.'], key: nose },
-    { on: [0, 14.4 + deep, z + 0.2], at, rows: ['d..d', '.dd.'], key: { d: '#7a4242' } },
+    { on: [0, 14.6 + deep, z + 2.6], at, rows: ['nnn', '.n.'], key: nose },
+    { on: [0, 14.4 + deep, z + 0.2], at, rows: ['dd'], key: { d: '#7a4242' } },
   ];
 }
 
@@ -477,12 +406,14 @@ function figure(
     { kind } = who,
     drop = sit ? -8.5 : bob,
     trunk = joint([0, 0, 10], { nod: lean, move: [0, 0, drop] }),
-    skull = joint([0, 0, 30], {
+    skull = joint([0, 0, 36], {
       nod: lean * 0.6 + (head.nod ?? 0),
       tilt: head.tilt ?? 0,
       turn: head.turn ?? 0,
-      move: [0, lean * 0.12, drop],
+      move: [0, lean * 0.12, drop * TALL],
     }),
+    upright = taller(joint([0, 0, 0])),
+    trunkAt = taller(trunk),
     fur = FUR[kind],
     [mw, md, mh, mz] = MUZZLE[kind] ?? [];
   const onHead = (list) =>
@@ -492,18 +423,18 @@ function figure(
       d: blend(6, ball(0, 0, 1, 19, 16, 16.4), ball(-10, 4, -6, 9.6, 9, 8.4), ball(10, 4, -6, 9.6, 9, 8.4)),
       color: fur,
     },
-    ...(mw ? [{ d: ball(0, 13, mz, mw, md + 1.4, mh), color: MUZZLE_COLOR[kind] }] : []),
+    ...(mw ? [{ d: ball(0, 13, mz, mw, md + 1.4, mh), color: MUZZLE_COLOR[kind], shade: -0.8 }] : []),
     ...EARS[kind](),
     ...(who.head?.() ?? []),
   ]);
-  const hem = (x, y, z) => (z < 8.4 ? who.trim : Math.abs(x) < 1 && y > 0 && kind !== 'owl' ? who.trim : who.coat);
+  const hem = (x, y, z) => (Math.abs(x) < 1 && y > 0 && z > 9 && kind !== 'owl' ? who.trim : who.coat);
   const body = [
-    { d: blend(2, limb([0, 0, 10.5], [0, 0, 26], 10.6, 6.6), ring(0, 0, 7.4, 9.4, 1.8)), color: hem },
+    { d: blend(2, limb([0, 0, 14.5], [0, 0, 26], 9.8, 6.6), ring(0, 0, 8.4, 8.8, 1.6)), color: hem },
     { d: ring(0, 0, 15.6, 10, 1.3, 1.5), color: LEATHER },
     { d: ball(0, 11, 15.6, 2, 1.2, 2), color: GOLD },
     ...tailOf[kind](wag),
     ...who.body(),
-  ].map((p) => ({ ...p, at: trunk }));
+  ].map((p) => ({ ...p, at: trunkAt }));
   const boots = kind === 'owl' ? '#f0a030' : LEATHER;
   const legs = sit
     ? both((s) => [
@@ -533,19 +464,21 @@ function figure(
     return [
       { d: limb(shoulder, mid, 3.4, kind === 'owl' ? 5 : 4.4), color: who.arm },
       { d: ball(...hand, 3.9), color: who.hand },
-      ...(held && i === 0 ? HELD[role](hand[0], hand[1] + 3, hand[2] + 1) : []),
     ];
   });
-  return draw([...headParts, ...body, ...legs, ...arms], face(kind, who.iris, eyes, skull && headJoint(skull)), FRAME);
+  const [tx, ty, tz] = upright.go(trunk.go(hands[0])),
+    tool = held ? HELD[role](tx, ty + 3, tz + 1) : [];
+  const stretched = [...legs, ...arms].map((p) => ({ ...p, at: upright }));
+  return draw([...headParts, ...body, ...stretched, ...tool], face(kind, eyes, skull && headJoint(skull)), FRAME);
 
   // Stamps are placed around the head's middle, in the same joint its solids hang from
   function headJoint(j) {
     j.go0 ??= j.go;
-    j.go = ([x, y, z]) => j.go0([x + HEAD[0], y + HEAD[1], z + HEAD[2]]);
+    j.go = ([x, y, z]) => j.go0([x * SIZE + HEAD[0], y * SIZE + HEAD[1], z * SIZE + HEAD[2]]);
     return j;
   }
 }
-const FRAME = { w: 84, h: 104, foot: 38 };
+const FRAME = { w: 84, h: 110, foot: 38 };
 
 const REST = [
   [-12.6, 3, 13.4],
@@ -555,44 +488,42 @@ const walk = (n, k) => {
   const a = (k / n) * 2 * Math.PI,
     foot = (t) => [Math.cos(t) * 7, Math.max(0, -Math.sin(t)) * 5];
   return {
-    bob: 1.3 * Math.abs(Math.sin(a)),
-    lean: 5,
+    bob: 0.9 * Math.abs(Math.sin(a)),
+    lean: 3,
     feet: [foot(a), foot(a + Math.PI)],
     hands: [
       [-12.6, 3 - Math.cos(a) * 8, 14.4 + Math.abs(Math.cos(a)) * 2],
       [12.6, 3 + Math.cos(a) * 8, 14.4 + Math.abs(Math.cos(a)) * 2],
     ],
-    head: { tilt: 2 * Math.sin(a) },
-    wag: 2 * Math.cos(a),
+    wag: Math.cos(a),
   };
 };
 // From standing to arms up with the thing they cast with, t from 0 to 1
 const raise = (t, more = {}) => ({
   hands: [
-    [-12.6 - 9.4 * t, 3 + 9 * t, 13.4 + 13 * t],
-    [12.6 + 2 * t, 3 + 7 * t, 13.4 + 10 * t],
+    [-12.6 - 6 * t, 3 + 9 * t, 13.4 + 7 * t],
+    [12.6 - 0.6 * t, 3 + 5 * t, 13.4 + 3 * t],
   ],
-  head: { nod: -5 * t },
   held: t > 0.3,
   ...more,
 });
 const cast = (k) => {
   const a = (k / 4) * 2 * Math.PI,
-    p = raise(1, { bob: 0.7 + 0.7 * Math.sin(a), wag: 1.6 * Math.cos(a), eyes: GLAD });
-  p.hands = p.hands.map(([x, y, z], i) => [x + Math.cos(a) * 1.2, y, z + Math.sin(a + i * Math.PI) * 1.6]);
+    p = raise(1, { bob: 0.3 + 0.3 * Math.sin(a), wag: 0.8 * Math.cos(a) });
+  p.hands = p.hands.map(([x, y, z], i) => [x + Math.cos(a) * 0.8, y, z + Math.sin(a + i * Math.PI)]);
   return p;
 };
 const START = [
-  { hands: REST, bob: -1.6, eyes: SHUT },
-  raise(0.4, { bob: -0.6 }),
-  raise(0.85, { bob: 0.6 }),
-  raise(1.08, { bob: 1.6, eyes: GLAD }),
+  { hands: REST, bob: -0.8, eyes: SHUT },
+  raise(0.4, { bob: -0.3 }),
+  raise(0.85, { bob: 0.3 }),
+  raise(1.04, { bob: 0.6 }),
 ];
 const SAT = {
   sit: true,
   hands: [
-    [-9, 9, 13],
-    [9, 9, 13],
+    [-9, 10, 14.6],
+    [9, 10, 14.6],
   ],
   head: { nod: 2 },
 };
