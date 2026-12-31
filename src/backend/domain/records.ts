@@ -15,6 +15,8 @@ export type Member = {
   key: string;
   nickname: string;
   model: string;
+  // Its own model while the crew runs on OpenCode; null runs on the one picked in the Connect tab
+  openModel: string | null;
   status: 'hired' | 'unhired';
   config: Record<string, unknown>;
   // A copy made for one task is gone once let go, instead of staying as unhired

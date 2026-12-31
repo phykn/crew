@@ -12,8 +12,12 @@ export type Tag<K> = {
   first?: boolean;
   status: boolean;
   gives: boolean;
+  // Which of the places round the head it had last, which it keeps while that is free
+  spot?: number;
   depth: number;
 };
+
+export type Placed = Rect & { spot: number };
 
 const meets = (a: Rect, b: Rect) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
 // How far past the middle of the head a tag set to one side of it still reaches, in tag heights
@@ -22,8 +26,8 @@ const HOLD = 0.6;
 // Where every tag goes: over its own head where that is free, else to the side of it, and only then higher. A status is
 // placed before a mere name, and the nearer person before the farther. Tags keep off each other, off other people's
 // faces, and off `taken`; `view` is what shows of the camp
-export function placeTags<K>(tags: Tag<K>[], view: Rect, taken: Rect[]): Map<K, Rect> {
-  const placed = new Map<K, Rect>(),
+export function placeTags<K>(tags: Tag<K>[], view: Rect, taken: Rect[]): Map<K, Placed> {
+  const placed = new Map<K, Placed>(),
     used = [...taken],
     rank = (t: Tag<K>) => (t.first ? 2 : t.status ? 1 : 0);
   for (const tag of [...tags].sort((a, b) => rank(b) - rank(a) || b.depth - a.depth)) {
@@ -31,19 +35,21 @@ export function placeTags<K>(tags: Tag<K>[], view: Rect, taken: Rect[]): Map<K, 
       hold = Math.min(w / 2, h * HOLD),
       hitOf = (box: Rect) =>
         used.find((o) => meets(o, box)) ?? tags.find((o) => o.key !== tag.key && meets(o.face, box))?.face;
-    let best: Rect | null = null,
+    let best: Placed | null = null,
       moved = Infinity;
     // Over the head, over it to one side, and beside the face at its height
-    for (const [left, low] of [
+    const spots = [
       [x - w / 2, 0],
       [x + hold - w, 0],
       [x - hold, 0],
       [face.r + 2, h],
       [face.l - 2 - w, h],
-    ]) {
+    ].map(([left, low], spot) => ({ left, low, spot }));
+    // The last one first: hopping from side to side with every step of a neighbour is all anyone would see
+    for (const { left, low, spot } of spots.sort((a, b) => +(b.spot === tag.spot) - +(a.spot === tag.spot))) {
       const l = Math.min(Math.max(left, view.l), view.r - w),
         rest = head + low,
-        box = { l, r: l + w, t: rest - h, b: rest };
+        box = { spot, l, r: l + w, t: rest - h, b: rest };
       // Pushed back in from the edge, it would lie over the face it stands beside
       if (low && l !== left) continue;
       for (let hit; (hit = hitOf(box)); ) {

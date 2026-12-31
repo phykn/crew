@@ -3,7 +3,7 @@ import type { Member } from './records';
 import { Workflow } from './workflow';
 import { MEMBERS, type Names, baseKey } from '../../shared';
 
-// The crew cannot run without these: the interpreter takes every request and the conductor plans every task
+// The crew cannot run without these: the interpreter leads every task and the conductor plans the large ones
 export const KEPT = ['interpreter', 'conductor'];
 
 // Server names the app gives its own in-process tools
@@ -141,13 +141,6 @@ export class Crew {
   // The nickname the user gave, or the one the window starts a member with
   nicknameOf(member: Member) {
     return member.nickname || this.names.nicknames[baseKey(member.key)] || member.key;
-  }
-
-  // The one step of a task given to a member alone, as the window names it
-  soloStep(member: Member) {
-    const role = this.defOf(member).role;
-    const work = this.names.workflows.solo?.steps.work;
-    return work ? `${role} ${work}` : role;
   }
 
   // The shipped workflows, with the window's names on steps nobody named

@@ -60,20 +60,16 @@ const SCRIPT = {
           title: 'Fix the double charge',
           request:
             'A double click on Pay charges the card twice. Make the last unit go to one checkout only, and add a regression test for the double-click path.',
+          kind: 'code',
         },
       },
-      text: 'On it. The conductor takes it from here.',
+      text: 'On it. The planner goes first.',
     },
     {
       text: 'Fixed the double charge. The last lamp now sells once, and all 6 tests pass.',
     },
   ],
   conductor: [
-    {
-      text: 'A code change that needs a plan: the race spans the checkout and the store.',
-      wait: 1600,
-      structured: { summary: 'A code change, planned first', body: '', kind: 'code' },
-    },
     {
       text: 'Plan: settle the stock in one step before the charge, release it if the charge fails, and prove it with a double-click test.',
       wait: 2200,
@@ -84,13 +80,6 @@ const SCRIPT = {
           'test: two carts buy the last lamp at once, one charge',
         ],
       }),
-    },
-  ],
-  judge: [
-    {
-      text: 'Goal met: the last lamp is charged once, and the test proves it.',
-      wait: 1200,
-      structured: { summary: 'The double charge is gone and a test guards it', body: '', decision: 'done' },
     },
   ],
   reviewer: [
@@ -195,12 +184,12 @@ const ASKS = {
     {
       call: {
         name: 'start_task',
-        input: { original: 'x', title: 'Update the payment client', request: 'Match the gateway docs.' },
+        input: { original: 'x', title: 'Update the payment client', request: 'Match the gateway docs.', kind: 'code' },
       },
-      text: 'On it. The conductor takes it from here.',
+      text: 'On it. The planner goes first.',
     },
   ],
-  conductor: [{ structured: { summary: 'One coder', body: '', kind: 'code' } }, hb('Read the docs, then change it')],
+  conductor: [hb('Read the docs, then change it')],
   reviewer: [pass('The plan holds')],
   coder: [{ tool: { name: 'WebFetch', input: { url: 'https://docs.example.com/payments' } }, ...hb('Done') }],
 };
@@ -261,9 +250,13 @@ test('record the English demo', async () => {
   );
   await take.stop();
 
-  const changedFile = page.locator('.report-files').getByRole('button', { name: 'src/checkout.js', exact: true });
-  await expect(changedFile).toBeVisible();
   await still(page, 'report', page.locator('.bubble').last());
+  await page
+    .getByRole('button', { name: /^Open task/ })
+    .last()
+    .click();
+  const changedFile = page.locator('.task-files').getByRole('button', { name: 'src/checkout.js', exact: true });
+  await expect(changedFile).toBeVisible();
 
   await changedFile.click();
   const diff = page.getByRole('dialog');

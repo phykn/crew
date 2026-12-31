@@ -5,7 +5,7 @@ import { expect, test, vi } from 'vitest';
 import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { ClaudeAgent, envWith, Inbox, runnable, type Sdk } from '../../../src/backend/adapters/claude/agent';
 
-test('a closed inbox refuses a line, so 통역 is told it in a new run instead of losing it', () => {
+test('a closed inbox refuses a line, so 리드 is told it in a new run instead of losing it', () => {
   const inbox = new Inbox();
   inbox.close();
   expect(inbox.push('늦은 보고')).toBe(false);

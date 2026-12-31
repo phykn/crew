@@ -54,6 +54,9 @@ const TAB_ICONS: Record<string, React.ReactNode> = {
   ),
   log: ICONS.list,
   memory: ICONS.book,
+  crew: (
+    <path d="M10 2.5c.8 2.6 4 4.2 4 7.5a4 4 0 0 1-8 0c0-1.8.9-2.7 1.8-3.6 0 1.8.9 2.4 1.6 2.6C8.6 6.8 9.4 4.7 10 2.5zM4 17l12-2.4M4 14.6L16 17" />
+  ),
   workflow: (
     <>
       <rect x="7" y="2.5" width="6" height="4" rx="1" />
@@ -162,6 +165,14 @@ export function UpIcon() {
   );
 }
 
+export function BackIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="icon" aria-hidden="true">
+      <path d="M16 10H5M9.5 5l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
 export function CloseIcon() {
   return (
     <svg viewBox="0 0 20 20" className="icon" aria-hidden="true">
@@ -178,15 +189,10 @@ export function PencilIcon() {
   );
 }
 
-export function ExplorerIcon() {
+export function PlusIcon() {
   return (
     <svg viewBox="0 0 20 20" className="icon" aria-hidden="true">
-      <path
-        d="M3 3h5v4H3zM11 9h6v3.5h-6zM11 14.5h6V18h-6zM5.5 7v9h5.5M5.5 10.75h5.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
+      <path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" strokeWidth="1.8" />
     </svg>
   );
 }

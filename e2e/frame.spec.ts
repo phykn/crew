@@ -18,40 +18,32 @@ test('a window under test is never seen, takes no focus, and stays out of the Do
   await app.close();
 });
 
-test('the tabs stand on one frame line, the open one hides it, and the folder spans the first two tabs', async () => {
+test('the list on the left holds the way to every screen: the lead over the tasks, the tools at its foot, or side by side in a short window', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
-  const edges = await page.evaluate(() => {
-    const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
-    const list = document.querySelector('.ui-tab-list')!;
-    const tabs = [...list.querySelectorAll('button')];
-    const open = tabs.find((t) => t.dataset.state === 'active')!;
-    return {
-      line: parseFloat(getComputedStyle(list).borderBottomWidth),
-      listBottom: list.getBoundingClientRect().bottom,
-      tabBottoms: tabs.map((t) => t.getBoundingClientRect().bottom),
-      strip: parseFloat(getComputedStyle(open, '::before').height),
-      bodyTop: box('.tab-body[data-state="active"]').top,
-      folder: [box('.project-picker').left, box('.project-picker').right],
-      tabsSpan: [tabs[0].getBoundingClientRect().left, tabs[1].getBoundingClientRect().right],
-    };
-  });
-  // Every tab ends where the line begins, so the line is drawn once and never steps
-  for (const bottom of edges.tabBottoms) expect(bottom).toBeCloseTo(edges.listBottom - edges.line, 1);
-  expect(edges.strip).toBeGreaterThanOrEqual(edges.line);
-  expect(edges.bodyTop).toBeCloseTo(edges.listBottom, 1);
-  expect(edges.folder[0]).toBeCloseTo(edges.tabsSpan[0], 1);
-  expect(edges.folder[1]).toBeCloseTo(edges.tabsSpan[1], 1);
+  const boxes = () => page.getByRole('tab').evaluateAll((tabs) => tabs.map((t) => t.getBoundingClientRect().toJSON()));
+  await expect(page.getByRole('tab')).toHaveText(['리드와 대화', '크루', '로그', '메모리', '워크플로우', '연결']);
+  const [lead, ...tools] = await boxes();
+  for (const tool of tools) expect(tool).toMatchObject({ left: lead.left, width: lead.width, height: lead.height });
+  const board = (await page.locator('.board').boundingBox())!;
+  expect(tools.at(-1)!.bottom).toBeGreaterThan(board.y + board.height - lead.height);
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 600));
+  await expect.poll(async () => new Set((await boxes()).slice(1).map((b) => b.top)).size).toBe(1);
+  const whole = await page
+    .locator('.ui-tab-name')
+    .evaluateAll((names) => names.every((n) => n.scrollWidth <= n.clientWidth));
+  expect(whole).toBe(true);
   await app.close();
 });
 
-test("the message box's words span its width above one row of buttons, a mouse-picked tab shows no keyboard ring, and a narrow panel keeps room for the session name", async () => {
+test("the message box's words span its width above one row of buttons, and a mouse-picked tab shows no keyboard ring", async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
   const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
-  await expect(page.getByLabel('메시지')).toHaveAttribute('placeholder', '통역에게 할 일을 말하세요');
+  await expect(page.getByLabel('메시지')).toHaveAttribute('placeholder', '리드에게 할 일을 말하세요');
   // The words run from the attach button's left edge to the send button's right edge, and the buttons sit below them
   const [text, attach, send] = [
     await box('.composer-text'),
@@ -65,17 +57,8 @@ test("the message box's words span its width above one row of buttons, a mouse-p
   await page.getByRole('tab', { name: '로그' }).click();
   // Picked from the message box, which always shows focus, so only the drawn outline tells
   await expect(page.getByRole('tab', { name: '로그' })).toHaveCSS('outline-style', 'none');
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('tab', { name: '메모리' })).not.toHaveCSS('outline-style', 'none');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1100, 800));
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const least = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--w-session-min'));
-        return document.querySelector('.session-picker')!.getBoundingClientRect().width - least;
-      }),
-    )
-    .toBeGreaterThanOrEqual(-0.5);
   await app.close();
 });
 
@@ -83,7 +66,7 @@ test('every tab shows its name on one line, the open one in bold too', async () 
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
-  for (const name of ['대화', '로그', '메모리', '워크플로우']) {
+  for (const name of ['대화', '크루', '로그', '메모리', '워크플로우', '연결']) {
     await page.getByRole('tab', { name }).click();
     const fits = await page
       .locator('.ui-tab .ui-tab-name')

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { launchApp, makeScratch, openProject } from './launch';
 
 const SCRIPT = {
-  통역: [
+  리드: [
     { call: { name: 'app_read', input: { action: 'help', args: {} } }, text: '{{result}}' },
     {
       call: { name: 'app_act', input: { action: 'open.workflow', args: { kind: 'code' } } },
@@ -11,34 +11,34 @@ const SCRIPT = {
   ],
 };
 
-test("통역 answers from the help and opens this project's workflow editor", async () => {
+test("리드 answers from the help and opens this project's workflow editor", async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, SCRIPT);
   const page = await openProject(app, scratch.project);
   await page.getByLabel('메시지').fill('워크플로우는 어디서 바꿔?');
   await page.getByLabel('메시지').press('Enter');
-  await expect(page.locator('.messages')).toContainText('tab on the right edits the steps');
+  await expect(page.locator('.messages')).toContainText('edits the steps as nodes');
 
   await page.getByLabel('메시지').fill('편집기 열어줘');
   await page.getByLabel('메시지').press('Enter');
   const editor = page.getByLabel('워크플로우 편집');
-  await expect(editor.getByRole('button', { name: '저장' })).toHaveAttribute('title', '버전 0');
+  await expect(editor.getByRole('button', { name: '저장', exact: true })).toHaveAttribute('title', '버전 0');
   await expect(editor.getByLabel('단계 코드 검토')).toContainText('코드 검토');
   await page.getByRole('tab', { name: '대화' }).click();
   await expect(page.locator('.messages')).toContainText('편집 화면을 열었습니다.');
   await app.close();
 });
 
-test('a mode 통역 changes, once the user allows it on the card, shows by the input', async () => {
+test('a mode 리드 changes, once the user allows it on the card, shows by the input', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, {
-    통역: [{ call: { name: 'app_act', input: { action: 'mode.set', args: { mode: 'auto' } } }, text: '{{result}}' }],
+    리드: [{ call: { name: 'app_act', input: { action: 'mode.set', args: { mode: 'auto' } } }, text: '{{result}}' }],
   });
   const page = await openProject(app, scratch.project);
   await expect(page.getByLabel('승인 모드')).toHaveText('매번 묻기');
   await page.getByLabel('메시지').fill('승인 모드 자동으로 바꿔줘');
   await page.getByLabel('메시지').press('Enter');
-  await page.getByRole('button', { name: '허용' }).click();
+  await page.getByRole('button', { name: '허용', exact: true }).click();
   await expect(page.locator('.messages')).toContainText('The approval mode is now auto.');
   await expect(page.getByLabel('승인 모드')).toHaveText('자동 허용');
   await app.close();
@@ -46,7 +46,7 @@ test('a mode 통역 changes, once the user allows it on the card, shows by the i
 
 test('a reply that comes while the window is in the background shows as a notification', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [{ text: '업무가 끝났습니다.' }] });
+  const app = await launchApp(scratch.db, { 리드: [{ text: '업무가 끝났습니다.' }] });
   const page = await openProject(app, scratch.project);
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].isFocused = () => false;

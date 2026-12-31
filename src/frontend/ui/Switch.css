@@ -6,7 +6,7 @@
   padding: 0;
   background: var(--control-off);
   border: var(--bw) solid var(--border-control);
-  border-radius: var(--r-sm);
+  border-radius: var(--switch-h);
   cursor: pointer;
 }
 .ui-switch[data-state='checked'] {
@@ -14,8 +14,8 @@
   border-color: var(--action-primary-edge);
 }
 .ui-switch:focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: var(--bw);
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: var(--bw-ring);
 }
 .ui-switch:disabled {
   opacity: 0.4;
@@ -26,7 +26,7 @@
   width: var(--switch-thumb);
   height: var(--switch-thumb);
   background: var(--surface-sheet);
-  border-radius: var(--bw);
+  border-radius: 50%;
   transform: translateX(var(--bw));
   transition: transform var(--t-fast);
 }

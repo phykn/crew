@@ -106,7 +106,7 @@ export function Memory({
   if (!known) return <div className="memory" />;
   return (
     <div className="memory">
-      <Toolbar>
+      <Toolbar title={t('tab.memory')}>
         <Segmented
           label={t('memory.kind')}
           value={view}

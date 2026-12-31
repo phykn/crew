@@ -1,27 +1,24 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import type { CrewMember } from '../../backend/domain/crew';
-import { MODELS } from '../../shared';
-import { type Args, call, follow } from '../api';
+import { type Args, call } from '../api';
 import { Fold } from '../ui/Fold';
 import { Label } from '../ui/Field';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { Choice } from '../ui/Choice';
 import { Confirm } from '../ui/Confirm';
 import { Dialog, DialogActions, DialogClose, DialogHead, DialogTitle } from '../ui/Dialog';
 import { Input } from '../ui/Field';
 import { Switch } from '../ui/Switch';
 import { Markdown } from './Markdown';
+import { ModelPicker, modelOf, useSharedModel } from './ModelPicker';
 import { Permissions } from './Permissions';
 import { t } from '../lang';
-import { doing, modelLabel } from '../locale';
+import { doing } from '../locale';
 import type { CampNow } from './CampSide';
 import { COLORS } from '../crew';
 
 // A window this narrow leaves a camp that an open legend would mostly cover
 const NARROW = '(max-width: 1000px)';
-// The strongest model first
-const MODEL_OPTIONS = [...MODELS].reverse().map((m) => ({ value: m, label: modelLabel(m) }));
 
 type Definition = Awaited<ReturnType<typeof call<'members.definition'>>> & { id: number };
 
@@ -68,16 +65,7 @@ export function Legend({
     };
   }, [opened]);
   const [resetting, setResetting] = useState(false);
-  const [localModel, setLocalModel] = useState<string | null>(null);
-  useEffect(
-    () =>
-      follow(
-        async () => (await call('connections.list')).find((p) => p.id === 'opencode-local' && p.active)?.model ?? null,
-        setLocalModel,
-        (topic) => topic === 'connections',
-      ),
-    [],
-  );
+  const shared = useSharedModel();
   const current = members.find((m) => m.id === shown?.id);
 
   // What a member is at, in place of the model while it lasts
@@ -125,7 +113,7 @@ export function Legend({
                 data-unhired={m.status === 'unhired' || undefined}
                 aria-label={t('legend.settings', { role: m.role })}
                 aria-description={now(m)}
-                title={now(m) && modelLabel(localModel ?? m.model)}
+                title={now(m) && modelOf(m, shared)}
                 onClick={() => onOpened(m.id)}
               >
                 {/* The dot wears the person's name tag color, so a row and a tag in the camp read as one person */}
@@ -142,7 +130,7 @@ export function Legend({
                   </span>
                 ) : (
                   <span className="model-tag" data-work={!!now(m) || undefined}>
-                    {now(m) ?? (m.status === 'hired' ? modelLabel(localModel ?? m.model) : t('legend.unhired'))}
+                    {now(m) ?? (m.status === 'hired' ? modelOf(m, shared) : t('legend.unhired'))}
                   </span>
                 )}
               </Button>
@@ -160,18 +148,9 @@ export function Legend({
             <Label inline text={t('legend.name')}>
               <Nickname member={current} onSave={(nickname) => update(current, { nickname })} />
             </Label>
-            {localModel ? (
-              <Label text={t('legend.model', { role: current.role })}>{modelLabel(localModel)}</Label>
-            ) : (
-              <Label inline text={t('legend.modelField')}>
-                <Choice
-                  label={t('legend.model', { role: current.role })}
-                  value={current.model}
-                  options={MODEL_OPTIONS}
-                  onChange={(model) => update(current, { model: model as Args<'members.update'>['model'] })}
-                />
-              </Label>
-            )}
+            <Label inline text={t('legend.modelField')}>
+              <ModelPicker member={current} shared={shared} />
+            </Label>
             {!current.kept && (
               <Label inline text={t('legend.hire')} className="hire">
                 <Switch
@@ -183,6 +162,7 @@ export function Legend({
             )}
           </div>
         )}
+        <p className="member-hint">{t('model.how')}</p>
         {shown && <Permissions memberId={shown.id} />}
         {/* The instructions are the model's own prompt, kept in English; few people need to read them */}
         <Fold label={t('legend.instructions')} className="def-fold">

@@ -35,7 +35,8 @@ const PROJECT = 'SELECT id, path, name, mode FROM projects';
 const AT_WORK = ACTIVE.map((status) => `'${status}'`).join(', ');
 const SESSION = 'SELECT id, project_id AS projectId, number, created_at AS createdAt, title FROM sessions';
 type MemberRow = Omit<Member, 'config' | 'temp' | 'leaving'> & { config: string; temp: number; leaving: number };
-const MEMBER = 'SELECT id, project_id AS projectId, key, nickname, model, status, config, temp, leaving FROM members';
+const MEMBER =
+  'SELECT id, project_id AS projectId, key, nickname, model, open_model AS openModel, status, config, temp, leaving FROM members';
 const toMember = (r: MemberRow): Member => ({
   ...r,
   config: JSON.parse(r.config),
@@ -59,6 +60,10 @@ type TaskRow = Omit<Task, 'workflow' | 'dismissed'> & { workflow: string; dismis
 const TASK =
   'SELECT id, session_id AS sessionId, kind, title, request, workflow, status, stage, dismissed, created_at AS createdAt, updated_at AS updatedAt FROM tasks';
 const toTask = (r: TaskRow): Task => ({ ...r, workflow: JSON.parse(r.workflow), dismissed: !!r.dismissed });
+type EventRow = Omit<Event, 'say'> & { say: string };
+const EVENT =
+  'SELECT id, session_id AS sessionId, task_id AS taskId, member_id AS memberId, kind, say, detail, at FROM events';
+const toEvent = (r: EventRow): Event => ({ ...r, say: JSON.parse(r.say) });
 type StepRunRow = Omit<StepRun, 'handback'> & { handback: string | null };
 
 function now() {
@@ -247,10 +252,10 @@ export class Store implements Records {
     return toMember(row);
   }
 
-  addMember(projectId: number, m: { key: string; nickname: string; model: string; temp: boolean }): Member {
+  addMember(projectId: number, m: Pick<Member, 'key' | 'nickname' | 'model' | 'openModel' | 'temp'>): Member {
     const { lastInsertRowid } = this.prepare(
-      'INSERT INTO members (project_id, key, nickname, model, temp) VALUES (?, ?, ?, ?, ?)',
-    ).run(projectId, m.key, m.nickname, m.model, m.temp ? 1 : 0);
+      'INSERT INTO members (project_id, key, nickname, model, open_model, temp) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(projectId, m.key, m.nickname, m.model, m.openModel, m.temp ? 1 : 0);
     return this.readMemberById(Number(lastInsertRowid));
   }
 
@@ -274,10 +279,12 @@ export class Store implements Records {
     return row?.id ?? null;
   }
 
-  updateMember(id: number, change: { nickname?: string; model?: string; status?: Member['status'] }) {
+  updateMember(id: number, change: Partial<Pick<Member, 'nickname' | 'model' | 'openModel' | 'status'>>) {
     if (change.nickname !== undefined)
       this.prepare('UPDATE members SET nickname = ? WHERE id = ?').run(change.nickname, id);
     if (change.model !== undefined) this.prepare('UPDATE members SET model = ? WHERE id = ?').run(change.model, id);
+    if (change.openModel !== undefined)
+      this.prepare('UPDATE members SET open_model = ? WHERE id = ?').run(change.openModel, id);
     if (change.status !== undefined) this.prepare('UPDATE members SET status = ? WHERE id = ?').run(change.status, id);
   }
 
@@ -409,6 +416,14 @@ export class Store implements Records {
     ).map(toQuestion);
   }
 
+  // A task's cards the user is done with, oldest first, with when each was asked
+  listAnswered(taskId: number): { at: string; question: Question }[] {
+    const rows = this.prepare(
+      'SELECT id, created_at AS at FROM questions WHERE task_id = ? AND answer IS NOT NULL ORDER BY id',
+    ).all(taskId) as { id: number; at: string }[];
+    return rows.map(({ id, at }) => ({ at, question: this.readQuestion(id) }));
+  }
+
   // Every card waiting for the user, oldest first
   listWaiting(): { id: number; sessionId: number }[] {
     return this.prepare('SELECT id, session_id AS sessionId FROM questions WHERE answer IS NULL ORDER BY id').all() as {
@@ -491,10 +506,21 @@ export class Store implements Records {
   // The whole log, or only the lines written since the one named
   listEvents(sessionId: number, after = 0): Event[] {
     return (
-      this.prepare(
-        'SELECT id, session_id AS sessionId, task_id AS taskId, member_id AS memberId, kind, say, detail, at FROM events WHERE session_id = ? AND id > ? ORDER BY id',
-      ).all(sessionId, after) as (Omit<Event, 'say'> & { say: string })[]
-    ).map((e) => ({ ...e, say: JSON.parse(e.say) }));
+      this.prepare(`${EVENT} WHERE session_id = ? AND id > ? ORDER BY id`).all(sessionId, after) as EventRow[]
+    ).map(toEvent);
+  }
+
+  listTaskEvents(taskId: number): Event[] {
+    return (this.prepare(`${EVENT} WHERE task_id = ? ORDER BY id`).all(taskId) as EventRow[]).map(toEvent);
+  }
+
+  listSaid(sessionId: number, since: string): Event[] {
+    return (
+      this.prepare(`${EVENT} WHERE session_id = ? AND kind = 'said' AND at > ? ORDER BY id`).all(
+        sessionId,
+        since,
+      ) as EventRow[]
+    ).map(toEvent);
   }
 
   lastEventId(sessionId: number): number {
@@ -561,6 +587,15 @@ export class Store implements Records {
     return (this.prepare(`${TASK} WHERE session_id = ? ORDER BY id`).all(sessionId) as TaskRow[]).map(toTask);
   }
 
+  listProjectTasks(projectId: number) {
+    const rows = this.prepare(
+      `SELECT t.id, t.session_id AS sessionId, t.kind, t.title, t.status, t.stage, t.dismissed, t.created_at AS createdAt,
+         t.updated_at AS updatedAt
+       FROM tasks t JOIN sessions s ON s.id = t.session_id WHERE s.project_id = ? ORDER BY t.updated_at DESC, t.id DESC`,
+    ).all(projectId) as Omit<TaskRow, 'request' | 'workflow'>[];
+    return rows.map((r) => ({ ...r, dismissed: !!r.dismissed }));
+  }
+
   // A failed or stopped task's card stops being pinned; the record keeps the task and its log
   dismissTask(id: number): number | null {
     const task = this.readTask(id);
@@ -572,6 +607,8 @@ export class Store implements Records {
   writeTaskStatus(id: number, status: TaskStatus, stage: string, say: Say) {
     this.transact(() => {
       this.prepare('UPDATE tasks SET status = ?, stage = ?, updated_at = ? WHERE id = ?').run(status, stage, now(), id);
+      // One put away and then taken up again is told of when it ends, as any other
+      if (ACTIVE.includes(status)) this.prepare('UPDATE tasks SET dismissed = 0 WHERE id = ?').run(id);
       const task = this.readTask(id);
       this.addEvent({
         sessionId: task.sessionId,
@@ -753,6 +790,29 @@ export class Store implements Records {
       : null;
   }
 
+  // Every kind the project has a version of, in the order they were first saved
+  listWorkflowKinds(projectId: number): string[] {
+    const rows = this.prepare(
+      'SELECT kind FROM workflow_versions WHERE project_id = ? GROUP BY kind ORDER BY MIN(id)',
+    ).all(projectId) as { kind: string }[];
+    return rows.map((r) => r.kind);
+  }
+
+  // Past any number a task still names too, so a deleted workflow's tasks never pass for a new one's
+  nextWorkflowKind(projectId: number): string {
+    const { n } = this.prepare(
+      `SELECT MAX(CAST(substr(kind, 5) AS INTEGER)) AS n FROM (
+         SELECT kind FROM workflow_versions WHERE project_id = ?
+         UNION SELECT tasks.kind FROM tasks JOIN sessions ON sessions.id = tasks.session_id WHERE project_id = ?)
+       WHERE kind LIKE 'own-%'`,
+    ).get(projectId, projectId) as { n: number | null };
+    return `own-${(n ?? 0) + 1}`;
+  }
+
+  deleteWorkflow(projectId: number, kind: string) {
+    this.prepare('DELETE FROM workflow_versions WHERE project_id = ? AND kind = ?').run(projectId, kind);
+  }
+
   // The base check and the insert are one transaction, so two saves from the same base cannot both land
   addWorkflowVersion(
     projectId: number,
@@ -785,7 +845,7 @@ export class Store implements Records {
     this.prepare('UPDATE tasks SET workflow = ? WHERE id = ?').run(JSON.stringify(w), taskId);
   }
 
-  // The conductor's assignment: the kind, the request it runs on, and the steps that follow
+  // A task left before its way was decided: the kind, the request it runs on, and the steps that follow
   settleTask(taskId: number, kind: string, request: string, w: Workflow) {
     this.prepare('UPDATE tasks SET kind = ?, request = ?, workflow = ? WHERE id = ?').run(
       kind,

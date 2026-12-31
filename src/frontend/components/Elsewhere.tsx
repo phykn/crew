@@ -11,7 +11,7 @@ import { CloseIcon } from './Icons';
 
 type Place = { project: Project; session: Session };
 
-// News of the sessions the window does not show, in one line; the system tells it too while the user is in another app
+// News the list on the left cannot hold, in one line: a card in another project, or an answer in another conversation; the system tells it too while the user is in another app
 export function Elsewhere({
   project,
   session,
@@ -20,9 +20,9 @@ export function Elsewhere({
 }: {
   project: Project | null;
   session: Session | null;
-  // Every card waiting for the user, whichever session it is in
+  // Every card waiting for the user, whichever project it is in
   waiting: Waiting[];
-  onOpen: (place: Place, questionId?: number) => void;
+  onOpen: (place: Place, card?: Waiting) => void;
 }) {
   // The last answer that came in another session, until it is opened or put away
   const [answered, setAnswered] = useState<Place | null>(null);
@@ -47,14 +47,14 @@ export function Elsewhere({
   );
   useEffect(() => setAnswered((a) => (a?.session.id === session?.id ? null : a)), [session?.id]);
 
-  const cards = waiting.filter((w) => w.session.id !== session?.id);
+  const cards = waiting.filter((w) => w.project.id !== project?.id);
   if (cards.length) {
     const others = new Set(cards.map((w) => w.session.id)).size - 1;
     return (
       <Notice
         tone="wait"
         actions={
-          <Button size="sm" onClick={() => onOpen(cards[0], cards[0].id)}>
+          <Button size="sm" onClick={() => onOpen(cards[0], cards[0])}>
             {t('elsewhere.answer')}
           </Button>
         }

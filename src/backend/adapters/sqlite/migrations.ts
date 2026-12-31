@@ -107,4 +107,5 @@ export const MIGRATIONS = [
    CREATE INDEX agent_sessions_member ON agent_sessions (member_id);
    CREATE INDEX requests_member ON requests (from_member);
    CREATE INDEX assignees_member ON assignees (member_id);`,
+  `ALTER TABLE members ADD COLUMN open_model TEXT;`,
 ];

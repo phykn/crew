@@ -7,7 +7,7 @@ const PNG = Buffer.from(
   'base64',
 );
 
-// 통역's first answer waits on a card, so it is still answering while more is typed
+// 리드's first answer waits on a card, so it is still answering while more is typed
 const WAITING = { text: '찾아보겠습니다.', tool: { name: 'WebFetch', input: { url: 'https://example.com' } } };
 
 async function startWaiting(page: Page) {
@@ -21,10 +21,10 @@ async function hold(page: Page, text: string) {
   await page.getByLabel('메시지').press('Control+Enter');
 }
 
-test('Ctrl+Enter holds a message until 통역 is done, and 지금 보내기 sends a held one at once', async () => {
+test('Ctrl+Enter holds a message until 리드 is done, and 지금 보내기 sends a held one at once', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, {
-    통역: [WAITING, { text: '둘째에 답합니다.' }, { text: '첫째에 답합니다.' }],
+    리드: [WAITING, { text: '둘째에 답합니다.' }, { text: '첫째에 답합니다.' }],
   });
   const page = await openProject(app, scratch.project);
   await startWaiting(page);
@@ -37,47 +37,46 @@ test('Ctrl+Enter holds a message until 통역 is done, and 지금 보내기 send
   await expect(held).toHaveCount(1);
   await expect(page.getByLabel('나').filter({ hasText: '둘째' })).toBeVisible();
 
-  await page.getByRole('button', { name: '허용' }).click();
-  await expect(page.getByLabel('통역').filter({ hasText: '첫째에 답합니다.' })).toBeVisible();
+  await page.getByRole('button', { name: '허용', exact: true }).click();
+  await expect(page.getByLabel('리드', { exact: true }).filter({ hasText: '첫째에 답합니다.' })).toBeVisible();
   await expect(held).toHaveCount(0);
   await app.close();
 });
 
-test('stopping 통역 sends the held message at once', async () => {
+test('stopping 리드 sends the held message at once', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [WAITING, { text: '나중 것에 답합니다.' }] });
+  const app = await launchApp(scratch.db, { 리드: [WAITING, { text: '나중 것에 답합니다.' }] });
   const page = await openProject(app, scratch.project);
   await startWaiting(page);
   await hold(page, '나중에');
   await page.getByRole('button', { name: '중단' }).click();
-  await expect(page.getByLabel('통역').filter({ hasText: '나중 것에 답합니다.' })).toBeVisible();
+  await expect(page.getByLabel('리드', { exact: true }).filter({ hasText: '나중 것에 답합니다.' })).toBeVisible();
   await expect(page.getByLabel('대기 중')).toHaveCount(0);
   await app.close();
 });
 
 test('a held message waits for the answer still under way after a visit to another session', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [WAITING, { text: '나중 것에 답합니다.' }] });
+  const app = await launchApp(scratch.db, { 리드: [WAITING, { text: '나중 것에 답합니다.' }] });
   const page = await openProject(app, scratch.project);
   await startWaiting(page);
   await hold(page, '나중에');
-  await page.getByLabel('세션').click();
-  await page.getByRole('option', { name: '새 세션' }).click();
+  await page.getByRole('button', { name: '새 대화' }).click();
   await expect(page.getByLabel('대기 중')).toHaveCount(0);
-  await page.getByLabel('세션').click();
+  await page.getByLabel('대화 고르기').click();
   await page.getByRole('option', { name: '문서 찾아줘' }).click();
 
   await expect(page.locator('.message[data-pending]')).toBeVisible();
   await expect(page.getByLabel('대기 중')).toHaveCount(1);
-  await page.getByRole('button', { name: '허용' }).click();
-  await expect(page.getByLabel('통역').filter({ hasText: '나중 것에 답합니다.' })).toBeVisible();
+  await page.getByRole('button', { name: '허용', exact: true }).click();
+  await expect(page.getByLabel('리드', { exact: true }).filter({ hasText: '나중 것에 답합니다.' })).toBeVisible();
   await expect(page.getByLabel('대기 중')).toHaveCount(0);
   await app.close();
 });
 
 test('a chosen picture can be taken back, goes without words, and shows in the message', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [{ text: '그림을 받았습니다.' }] });
+  const app = await launchApp(scratch.db, { 리드: [{ text: '그림을 받았습니다.' }] });
   const page = await openProject(app, scratch.project);
   const file = { name: 'dot.png', mimeType: 'image/png', buffer: PNG };
   await page.getByLabel('그림 파일').setInputFiles([file, file]);
@@ -96,7 +95,7 @@ test('a chosen picture can be taken back, goes without words, and shows in the m
         .evaluate((i: HTMLImageElement) => i.naturalWidth),
     )
     .toBe(1);
-  await expect(page.getByLabel('통역').filter({ hasText: '그림을 받았습니다.' })).toBeVisible();
+  await expect(page.getByLabel('리드', { exact: true }).filter({ hasText: '그림을 받았습니다.' })).toBeVisible();
   await app.close();
 });
 
@@ -148,7 +147,7 @@ test('a long message grows the box upward and wraps inside it, never wider than 
 
 test('words and pictures not sent yet stay with their session while others are looked at', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [{ text: '안녕하세요' }] });
+  const app = await launchApp(scratch.db, { 리드: [{ text: '안녕하세요' }] });
   const page = await openProject(app, scratch.project);
   await page.getByLabel('메시지').fill('첫 질문');
   await page.getByLabel('메시지').press('Enter');
@@ -156,11 +155,10 @@ test('words and pictures not sent yet stay with their session while others are l
   await page.getByLabel('메시지').fill('쓰다 만 말');
   await page.getByLabel('그림 파일').setInputFiles([{ name: 'dot.png', mimeType: 'image/png', buffer: PNG }]);
   await expect(page.getByLabel('첨부한 그림').locator('img')).toHaveCount(1);
-  await page.getByLabel('세션').click();
-  await page.getByRole('option', { name: '새 세션' }).click();
+  await page.getByRole('button', { name: '새 대화' }).click();
   await expect(page.getByLabel('메시지')).toHaveValue('');
   await expect(page.getByLabel('첨부한 그림')).toHaveCount(0);
-  await page.getByLabel('세션').click();
+  await page.getByLabel('대화 고르기').click();
   await page.getByRole('option', { name: '첫 질문' }).click();
   await expect(page.getByLabel('메시지')).toHaveValue('쓰다 만 말');
   await expect(page.getByLabel('첨부한 그림').locator('img')).toHaveCount(1);
@@ -169,7 +167,7 @@ test('words and pictures not sent yet stay with their session while others are l
 
 test('a message too long to go says so and stays, and one that is refused comes back to the box', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [{ text: '받았습니다.' }] });
+  const app = await launchApp(scratch.db, { 리드: [{ text: '받았습니다.' }] });
   const page = await openProject(app, scratch.project);
   const box = page.getByLabel('메시지');
   await box.fill('가'.repeat(100_001));
@@ -195,7 +193,7 @@ test('a message too long to go says so and stays, and one that is refused comes 
   await expect(box).toHaveValue('꼭 갈 말');
   await expect(page.locator('.message')).toHaveCount(0);
   await box.press('Enter');
-  await expect(page.getByLabel('통역').filter({ hasText: '받았습니다.' })).toBeVisible();
+  await expect(page.getByLabel('리드', { exact: true }).filter({ hasText: '받았습니다.' })).toBeVisible();
   await expect(box).toHaveValue('');
   await expect(page.locator('.composer-notice')).toHaveCount(0);
   await app.close();
@@ -204,13 +202,12 @@ test('a message too long to go says so and stays, and one that is refused comes 
 test('a message held in one session goes when its answer is done, though another session is open', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, {
-    통역: [{ text: '찾아보겠습니다.', wait: 3_000 }, { text: '나중 것에 답합니다.' }],
+    리드: [{ text: '찾아보겠습니다.', wait: 3_000 }, { text: '나중 것에 답합니다.' }],
   });
   const page = await openProject(app, scratch.project);
   await startWaiting(page);
   await hold(page, '나중에');
-  await page.getByLabel('세션').click();
-  await page.getByRole('option', { name: '새 세션' }).click();
+  await page.getByRole('button', { name: '새 대화' }).click();
   const answered = () =>
     page.evaluate(async () => {
       const { projectId } = (await window.crew.call('last.read')) as { projectId: number };

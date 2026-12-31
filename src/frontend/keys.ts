@@ -3,10 +3,11 @@ import type { Command } from '../shared';
 // The key of each menu command, beside the one that does the same by the mouse; the menu itself is in menu.ts
 const KEYS: Record<Command, string> = {
   chat: '1',
-  log: '2',
-  memory: '3',
-  workflow: '4',
-  connect: '5',
+  crew: '2',
+  log: '3',
+  memory: '4',
+  workflow: '5',
+  connect: '6',
   newSession: 'N',
   openFolder: 'O',
   sessions: 'K',

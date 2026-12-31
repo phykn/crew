@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { launchApp, makeScratch, openProject } from './launch';
 
-// 통역 starts its reply, then waits on a tool outside its role, so the reply is still streaming
+// 리드 starts its reply, then waits on a tool outside its role, so the reply is still streaming
 const SCRIPT = {
-  통역: [{ text: '문서를 찾아보겠습니다.', tool: { name: 'WebFetch', input: { url: 'https://example.com' } } }],
+  리드: [{ text: '문서를 찾아보겠습니다.', tool: { name: 'WebFetch', input: { url: 'https://example.com' } } }],
 };
 
 test('a reply still streaming keeps its first words after a look at another tab', async () => {

@@ -148,7 +148,7 @@ test('asked for less motion, the crew stands in the camp from the start and nobo
   let now = 0;
   const w = createWalkers(() => now);
   const crew = (state: string) =>
-    ['conductor', 'coder', 'writer'].map((team) => ({ team, name: team, role: team, color: '#fff', state }));
+    ['interpreter', 'coder', 'writer'].map((team) => ({ team, name: team, role: team, color: '#fff', state }));
   w.rest(true);
   w.applyStaff(crew('idle'));
   const spots = () => [...w.people.values()].map((p) => [p.x, p.y]);
@@ -156,7 +156,7 @@ test('asked for less motion, the crew stands in the camp from the start and nobo
   for (let i = 0; i < 2400; i++) w.tick((now += 50), 0.05);
   expect(spots()).toEqual(start);
   w.applyStaff(crew('idle').map((s) => (s.team === 'coder' ? { ...s, state: 'working', step: true } : s)));
-  expect(w.people.get('conductor').path.length).toBeGreaterThan(0);
+  expect(w.people.get('interpreter').path.length).toBeGreaterThan(0);
 });
 
 const KEYS = [
@@ -252,7 +252,7 @@ test('nobody stops under what floats over the camp', () => {
 test('answering a card replays neither the assignment nor a check mark; the end of the step brings the mark', () => {
   const c = camp();
   c.run(15);
-  const giver = () => c.at('conductor').path.some((q: { say?: unknown }) => q.say);
+  const giver = () => c.at('interpreter').path.some((q: { say?: unknown }) => q.say);
   c.w.applyStaff(crew({ coder: working }));
   expect(giver()).toBe(true);
   c.run(15);
@@ -275,11 +275,11 @@ test('a run without a step plays no assignment, and words for work already over 
   const c = camp();
   c.run(15);
   c.w.applyStaff(crew({ librarian: { state: 'working' } }));
-  expect(c.at('conductor').path.some((q: { say?: unknown }) => q.say)).toBe(false);
+  expect(c.at('interpreter').path.some((q: { say?: unknown }) => q.say)).toBe(false);
   c.w.applyStaff(crew({ coder: working }));
   c.w.applyStaff(crew());
   let said = false;
-  c.run(15, () => (said ||= c.at('conductor').bubble?.kind === 'work'));
+  c.run(15, () => (said ||= c.at('interpreter').bubble?.kind === 'work'));
   expect(said).toBe(false);
 });
 

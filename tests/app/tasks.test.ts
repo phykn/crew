@@ -3,8 +3,6 @@ import { expect, test, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  assigns,
-  judges,
   limited,
   broken,
   fails,
@@ -15,16 +13,18 @@ import {
   recordedAgents,
   reopenChat,
   reply,
+  startChange,
   type Turn,
   words,
 } from '../support';
 import { DiskFiles } from '../../src/backend/adapters/files/files';
 import { say } from '../../src/frontend/locale';
+import type { Task } from '../../src/backend/domain/records';
 import { usage } from '../../src/backend/domain/usage';
 
 const snapshot = (dir: string) => new DiskFiles().snapshot(dir);
 
-// 통역 opens the task the way the model would: by calling its start_task tool mid-turn
+// 리드 opens the task the way the model would: by calling its start_task tool mid-turn
 const opening = (fake: () => ReturnType<typeof fakeCrew>, input: Record<string, unknown>): Turn => {
   return (prompt, options) => {
     void fake().tools.get('start_task')!({ request: prompt, original: prompt, ...input });
@@ -32,16 +32,12 @@ const opening = (fake: () => ReturnType<typeof fakeCrew>, input: Record<string, 
   };
 };
 
-test('지휘 → 코드 검토 (sent back once) → 지휘 → 코드 검토 → 코드 작성 → 코드 검토·시험, each role in its own Claude session', async () => {
-  const opens = opening(() => fake, { title: '검색 개선' });
+test('계획 → 코드 검토 (sent back once) → 계획 → 코드 검토 → 코드 작성 → 코드 검토·시험, each role in its own Claude session', async () => {
+  const opens = opening(() => fake, { title: '검색 개선', kind: 'code' });
   const { store, fake, chat, s, project } = openChat(
     {
-      통역: [opens, reply('검색을 고쳤고 코드 검토와 시험을 통과했습니다.', 'claude-secretary')],
-      지휘: [
-        assigns('claude-plan', { kind: 'code' }),
-        handback('claude-plan', { summary: '계획 v1' }),
-        handback('claude-plan', { summary: '계획 v2' }),
-      ],
+      리드: [opens, reply('검색을 고쳤고 코드 검토와 시험을 통과했습니다.', 'claude-secretary')],
+      계획: [handback('claude-plan', { summary: '계획 v1' }), handback('claude-plan', { summary: '계획 v2' })],
       '코드 검토': [
         handback('claude-review', { summary: '범위 누락', verdict: 'rework', points: ['빈 검색어 경우가 없습니다'] }),
         handback('claude-review', { summary: '계획 통과', verdict: 'pass' }),
@@ -59,12 +55,11 @@ test('지휘 → 코드 검토 (sent back once) → 지휘 → 코드 검토 →
   );
 
   await chat.send(s.id, '빈 검색어는 전체 목록을 보여주게 바꿔줘');
-  await vi.waitFor(() => expect(store.listMessages(s.id).at(-1)!.text).toContain('통과했습니다'), { timeout: 3000 });
+  await vi.waitFor(() => expect(store.listMessages(s.id).at(-1)!.text).toContain('통과했습니다'), { timeout: 15_000 });
 
   const [task] = store.listTasks(s.id);
   expect([task.status, task.kind]).toEqual(['done', 'code']);
   expect(store.listStepRuns(task.id).map((r) => [r.stepId, r.verdict])).toEqual([
-    ['assign', null],
     ['plan', null],
     ['plan_review', 'rework'],
     ['plan', null],
@@ -72,7 +67,6 @@ test('지휘 → 코드 검토 (sent back once) → 지휘 → 코드 검토 →
     ['develop', null],
     ['review', 'pass'],
     ['test', 'pass'],
-    ['judge', 'pass'],
   ]);
   // The code review gets the coder's files, never the coder's own account of them, and not the plan its session already read
   const review = fake.calls.filter((c) => c.role === '코드 검토')[2].prompt;
@@ -83,9 +77,9 @@ test('지휘 → 코드 검토 (sent back once) → 지휘 → 코드 검토 →
   ]);
   expect(review).not.toContain("The user's request");
   // The fix round gets the reviewer's point, and the second plan run resumes the first one's session
-  const plans = fake.calls.filter((c) => c.role === '지휘');
-  expect(plans[2].prompt).toContain('빈 검색어 경우가 없습니다');
-  expect(plans.map((c) => c.options.resume)).toEqual([undefined, 'claude-plan', 'claude-plan']);
+  const plans = fake.calls.filter((c) => c.role === '계획');
+  expect(plans[1].prompt).toContain('빈 검색어 경우가 없습니다');
+  expect(plans.map((c) => c.options.resume)).toEqual([undefined, 'claude-plan']);
   expect(recordedAgents(store, s.id).map((a) => [a.key, a.sessionRef])).toEqual([
     ['interpreter', 'claude-secretary'],
     ['conductor', 'claude-plan'],
@@ -100,95 +94,147 @@ test('지휘 → 코드 검토 (sent back once) → 지휘 → 코드 검토 →
       .listEvents(s.id)
       .filter((e) => e.kind === 'status')
       .map((e) => e.detail),
-  ).toEqual([
-    'running',
-    'running',
-    'running',
-    'reviewing',
-    'fixing',
-    'reviewing',
-    'running',
-    'reviewing',
-    'reviewing',
-    'done',
-  ]);
-  // The report 통역 is asked to give carries the changed files and the checks
-  const report = fake.calls.filter((c) => c.role === '통역')[1].prompt;
+  ).toEqual(['running', 'running', 'reviewing', 'fixing', 'reviewing', 'running', 'reviewing', 'done']);
+  // The report 리드 is asked to give carries the changed files and the checks
+  const report = fake.calls.filter((c) => c.role === '리드')[1].prompt;
   expect(report).toContain('[Task #1 finished]');
   expect(report).toContain('search.js');
   expect(report).toContain('npm test: 3 passed');
   // One log line per finished step: its start shows in the task's own status line
   const steps = store.listEvents(s.id).filter((e) => e.kind === 'step');
-  expect([steps.length, steps.filter((e) => words(e).endsWith(' 시작')).length]).toEqual([9, 0]);
+  expect([steps.length, steps.filter((e) => words(e).endsWith(' 시작')).length]).toEqual([7, 0]);
 });
 
-test('a small change and one given to a member who writes the project skip the plan and keep every check; others work alone', () => {
-  const { store, chat, p, s } = openChat({ '코드 작성': [never], 조사: [never] });
-  const ids = (t: { workflow: { steps: { id: string }[] } }) => t.workflow.steps.map((x) => x.id);
-  const checked = ['develop', 'review', 'test'];
-  expect(ids(chat.tasks.start(s.id, 'code', 'small', 'r', undefined, true))).toEqual(checked);
-  const given = chat.tasks.start(s.id, 'research', 'coder', 'r', store.readMember(p.id, 'coder'));
-  expect([given.kind, ...ids(given)]).toEqual(['code', ...checked]);
-  expect(store.assignee(given.id, 'develop')).toBe(store.readMember(p.id, 'coder').id);
-  expect(ids(chat.tasks.start(s.id, 'research', 'researcher', 'r', store.readMember(p.id, 'researcher')))).toEqual([
-    'work',
+const step = (id: string, member: string, more: object = {}) => ({ id, member, label: id, does: 'x', ...more });
+const pass = (id: string): Turn => handback(id, { summary: '통과', verdict: 'pass', checks: ['ok'] });
+// A member that writes these files, as its step's work
+const writes =
+  (dir: () => string, ...files: string[]): Turn =>
+  (prompt, options) => {
+    for (const f of files) fs.writeFileSync(path.join(dir(), f), `${f} ${prompt.length}`);
+    return handback('claude-code', { summary: '고침' })(prompt, options);
+  };
+const ran = (store: ReturnType<typeof openChat>['store'], id: number) => store.listStepRuns(id).map((r) => r.stepId);
+
+test('one step is enough for a small change, and the app adds the test nobody asked for before the task may finish', async () => {
+  const { store, fake, chat, s, project } = openChat({
+    '코드 작성': [writes(() => project, 'a.js')],
+    시험: [pass('t')],
+    리드: [reply('보고')],
+  });
+  const task = chat.tasks.lead(s.id, '오타', 'r', [step('fix', 'coder')]) as Task;
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
+  expect(ran(store, task.id)).toEqual(['fix', 'test']);
+  // Four runs in all with 리드's first answer: 코드 작성, 시험, and the report
+  await vi.waitFor(() =>
+    expect(fake.calls.filter((c) => c.role !== '기록').map((c) => c.role)).toEqual(['코드 작성', '시험', '리드']),
+  );
+});
+
+test('a change to more files than a small one is reviewed as well, and a check that fails sends it back to its maker', async () => {
+  const { store, chat, s, project } = openChat({
+    '코드 작성': [writes(() => project, 'a.js', 'b.js', 'c.js'), writes(() => project, 'a.js')],
+    시험: [pass('t'), pass('t')],
+    '코드 검토': [handback('v', { summary: '틀림', verdict: 'rework', points: ['a.js:1'] }), pass('v')],
+    리드: [reply('보고')],
+  });
+  // 리드 calling it a typo changes nothing: the files say how large it is
+  const task = chat.tasks.lead(s.id, '오타 하나', 'r', [step('fix', 'coder')]) as Task;
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
+  expect(ran(store, task.id).filter((id) => id === 'fix')).toHaveLength(2);
+  expect(store.readTask(task.id).workflow.steps.map((x) => [x.id, x.rework])).toEqual([
+    ['fix', undefined],
+    ['review', 'fix'],
+    ['test', 'fix'],
   ]);
 });
 
-test('지휘 decides how a task 통역 opens is done: a wrong answer goes back to it, and one member can take it alone', async () => {
-  const { store, fake, chat, s } = openChat({
-    통역: [reply('조사했습니다.', 'claude-secretary')],
-    지휘: [
-      assigns('claude-plan', { kind: 'nope' }),
-      assigns('claude-plan', { kind: 'research', member: 'researcher' }),
-    ],
-    조사: [handback('claude-research', { summary: '조사 끝' })],
+test('a document is proofread, a task that changes nothing needs no check, and a check before a later change does not cover it', async () => {
+  const { store, chat, s, project } = openChat({
+    '문서 작성': [writes(() => project, 'a.md')],
+    '문서 검토': [pass('p')],
+    조사: [handback('r', { summary: '조사' })],
+    '코드 작성': [writes(() => project, 'a.js'), writes(() => project, 'b.js')],
+    시험: [pass('t'), pass('t')],
+    리드: [reply('보고'), reply('보고'), reply('보고')],
   });
-  const task = chat.tasks.open(s.id, '조사', 'r');
-  expect([task.kind, task.workflow.steps.map((x) => x.id)]).toEqual(['assign', ['assign']]);
-  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 3000 });
-  const done = store.readTask(task.id);
-  expect([done.kind, done.workflow.steps.map((x) => x.id)]).toEqual(['research', ['work']]);
-  expect(fake.calls.filter((c) => c.role === '지휘')[1].prompt).toContain('kind nope is not one of');
+  const run = async (steps: ReturnType<typeof step>[]) => {
+    const task = chat.tasks.lead(s.id, 't', 'r', steps) as Task;
+    await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
+    return ran(store, task.id);
+  };
+  expect(await run([step('write', 'writer')])).toEqual(['write', 'review']);
+  expect(await run([step('look', 'researcher')])).toEqual(['look']);
+  expect(
+    await run([
+      step('one', 'coder'),
+      step('test', 'tester', { checks: 'one' }),
+      step('two', 'coder', { after: ['test'] }),
+    ]),
+  ).toEqual(['one', 'test', 'two', 'test_again']);
 });
 
-test('지휘 judges a finished task: a rework goes back to its step and is judged again, and a failure stops it for the user', async () => {
-  const { store, fake, chat, s } = openChat({
-    통역: [reply('보고 1'), reply('보고 2')],
-    조사: [
-      handback('r', { summary: '조사 1' }),
-      handback('r', { summary: '조사 2' }),
-      handback('r', { summary: '조사 3' }),
-    ],
-    감독: [
-      judges('rework', { target: 'work' }),
-      judges('rework', { target: 'work', points: ['출처가 없습니다'] }),
-      judges('done'),
-      judges('fail', { summary: '사용자가 범위를 정해야 합니다' }),
-    ],
-  });
-  const researcher = store.readMember(store.projectOf(s.id).id, 'researcher');
-  const one = chat.tasks.start(s.id, 'research', '조사 1', 'r', researcher);
-  await vi.waitFor(() => expect(store.readTask(one.id).status).toBe('done'), { timeout: 3000 });
-  // A rework without points goes back to 지휘 first; the next one sends the step back with its points
-  const research = fake.calls.filter((c) => c.role === '조사');
-  expect([research.length, research[1].prompt]).toEqual([2, expect.stringContaining('출처가 없습니다')]);
-  expect(fake.calls.filter((c) => c.role === '감독')[1].prompt).toContain('rework needs the points to fix');
-  expect(fake.calls.filter((c) => c.role === '통역')[0].prompt).toContain('[Task #1 finished]');
-
-  const two = chat.tasks.start(s.id, 'research', '조사 2', 'r', researcher);
-  await vi.waitFor(() => expect(store.readTask(two.id).status).toBe('failed'), { timeout: 3000 });
-  expect(fake.calls.filter((c) => c.role === '통역')[1].prompt).toContain('사용자가 범위를 정해야 합니다');
+test('steps that cannot run are told back to 리드 instead of starting', () => {
+  const { store, chat, s } = openChat();
+  const lead = (...steps: ReturnType<typeof step>[]) => chat.tasks.lead(s.id, 't', 'r', steps);
+  expect(lead(step('a', 'nobody'))).toContain('nobody cannot take a step');
+  expect(lead(step('a', 'interpreter'))).toContain('interpreter cannot take a step');
+  expect(lead(step('a', 'coder', { after: ['b'] }))).toContain('no step b');
+  expect(lead(step('a', 'coder'), step('b', 'writer'))).toContain('both change project files at once');
+  expect(store.listTasks(s.id)).toEqual([]);
 });
 
-test("지휘's question to the user waits on a card under 통역's message, and a stop closes it", async () => {
+test('리드 adds a step to a task at work, and may send a task back only twice before the user speaks', async () => {
+  let release = () => {};
+  const held: Turn = (p, o) =>
+    new Promise((r) => (release = () => r(handback('r', { summary: '조사 1' })(p, o) as never)));
+  const more = handback('r', { summary: '더 조사' });
+  const { store, fake, chat, s } = openChat({
+    조사: [held, more, more, more],
+    리드: [reply('보고'), reply('보고'), reply('보고')],
+  });
+  const task = chat.tasks.lead(s.id, 't', 'r', [step('look', 'researcher')]) as Task;
+  await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+  const now = () => store.readTask(task.id);
+  const add = { steps: [step('deeper', 'researcher', { after: ['look'] })] };
+  expect(chat.tasks.leadReopens(now(), '가격도', add)).toBeNull();
+  release();
+  await vi.waitFor(() => expect(now().status).toBe('done'));
+  expect(store.listStepRuns(task.id).map((r) => r.stepId)).toEqual(['look', '_user', 'deeper']);
+  expect(fake.calls.filter((c) => c.role === '조사')[1].prompt).toContain('가격도');
+
+  expect(chat.tasks.leadReopens(now(), 'x', { step: 'nope' })).toContain('no step nope');
+  expect(chat.tasks.leadReopens(now(), '출처', { step: 'deeper' })).toBeNull();
+  await vi.waitFor(() => expect(now().status).toBe('done'));
+  expect(ran(store, task.id).filter((id) => id === 'look')).toHaveLength(1);
+  expect(chat.tasks.leadReopens(now(), '또', {})).toContain('sent back twice');
+  await chat.send(s.id, '다시 해줘');
+  expect(chat.tasks.leadReopens(now(), '또', {})).toBeNull();
+});
+
+test('a task an older version left before its way was decided goes on with the whole code workflow', async () => {
+  const { store, chat, s } = openChat({ 계획: [never] });
+  const old = {
+    kind: 'assign',
+    label: '',
+    use: '',
+    steps: [{ ...step('assign', ''), role: 'conductor', after: [], verdict: false, loops: 3, requires: [] }],
+  };
+  const task = store.createTask({ sessionId: s.id, kind: 'assign', title: 't', request: 'r', workflow: old });
+  store.writeTaskStatus(task.id, 'stopped', '', { code: 'task.restarted' });
+  expect(chat.tasks.resume(task.id)).toBe(true);
+  await vi.waitFor(() => expect(ran(store, task.id)).toEqual(['plan']));
+  expect(store.readTask(task.id).kind).toBe('code');
+});
+
+test("계획's question to the user waits on a card under 리드's message, and a stop closes it", async () => {
   let asked: Promise<unknown> = Promise.resolve();
   const asks: Turn = (prompt, options) => {
     asked = fake.tools.get('ask_user')!({ question: '어느 쪽인가요?', options: ['A', 'B'] });
-    return asked.then((r) => assigns('claude-plan', { kind: 'research', summary: JSON.stringify(r) })(prompt, options));
+    return asked.then((r) => handback('claude-plan', { summary: JSON.stringify(r) })(prompt, options));
   };
-  const { store, fake, chat, s } = openChat({ 지휘: [asks], 조사: [never], 통역: [reply('멈춤')] });
-  const task = chat.tasks.open(s.id, '조사', 'r');
+  const { store, fake, chat, s } = openChat({ 계획: [asks], 조사: [never], 리드: [reply('멈춤')] });
+  const task = chat.tasks.start(s.id, 'code', '조사', 'r');
   await vi.waitFor(() => expect(store.openQuestionIds(s.id, task.id)).toHaveLength(1));
   const [id] = store.openQuestionIds(s.id, task.id);
   expect(store.readQuestion(id).say).toMatchObject({ code: 'card.decision', question: '어느 쪽인가요?' });
@@ -197,14 +243,14 @@ test("지휘's question to the user waits on a card under 통역's message, and 
   expect(store.readQuestion(id).answer).toBe('cancel');
 });
 
-test("지휘's question takes an answer in the user's own words, and hands it on as such", async () => {
+test("계획's question takes an answer in the user's own words, and hands it on as such", async () => {
   let asked: Promise<unknown> = Promise.resolve();
   const asks: Turn = () => {
     asked = fake.tools.get('ask_user')!({ question: '어느 쪽인가요?', options: ['화면', '서버'] });
     return new Promise(() => {});
   };
-  const { store, fake, chat, s } = openChat({ 지휘: [asks] });
-  const task = chat.tasks.open(s.id, '조사', 'r');
+  const { store, fake, chat, s } = openChat({ 계획: [asks] });
+  const task = chat.tasks.start(s.id, 'code', '조사', 'r');
   await vi.waitFor(() => expect(store.openQuestionIds(s.id, task.id)).toHaveLength(1));
   const [id] = store.openQuestionIds(s.id, task.id);
   expect(store.readQuestion(id).payload).toMatchObject({ free: true });
@@ -223,7 +269,7 @@ test.each([
   async (_n, o, code) => {
     const { store, fake, chat, s } = openChat({
       조사: [fails('no', o), handback('r', { summary: '조사' })],
-      통역: [reply('멈춤 보고'), reply('끝 보고')],
+      리드: [reply('멈춤 보고'), reply('끝 보고')],
     });
     const task = chat.tasks.start(s.id, 'research', '조사', 'r');
     await vi.waitFor(() =>
@@ -238,13 +284,13 @@ test.each([
 );
 
 test('a limit met by one of two steps side by side stops the other too, so the task pauses at once', async () => {
-  const { store, chat, p, s } = openChat({
+  const { store, chat, s } = openChat({
     '코드 작성': [handback('c', { summary: 'x' })],
     '코드 검토': [limited()],
     시험: [never],
-    통역: [reply('보고')],
+    리드: [reply('보고')],
   });
-  const task = chat.tasks.start(s.id, 'code', 't', 'r', store.readMember(p.id, 'coder'), true);
+  const task = startChange(chat, s.id, 't', 'r');
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('stopped'));
   expect(store.lastSay(task.id)!.code).toBe('task.limit');
   expect(store.listStepRuns(task.id).some((r) => r.status === 'running')).toBe(false);
@@ -252,11 +298,11 @@ test('a limit met by one of two steps side by side stops the other too, so the t
 
 test('a task stopped and resumed while a limit is settling goes on instead of failing on the pause it left', async () => {
   const pass = handback('v', { summary: '통과', verdict: 'pass', checks: ['ok'] });
-  const { store, chat, p, s } = openChat({
+  const { store, chat, s } = openChat({
     '코드 작성': [handback('c', { summary: 'x' })],
     '코드 검토': [limited(), pass],
     시험: [never, pass],
-    통역: [reply('보고')],
+    리드: [reply('보고')],
   });
   const finish = store.finishStepRun.bind(store);
   let cuts = 0;
@@ -266,13 +312,13 @@ test('a task stopped and resumed while a limit is settling goes on instead of fa
     chat.tasks.stop(task.id);
     chat.tasks.resume(task.id);
   });
-  const task = chat.tasks.start(s.id, 'code', 't', 'r', store.readMember(p.id, 'coder'), true);
+  const task = startChange(chat, s.id, 't', 'r');
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
 });
 
 test('an overloaded service is tried again after the waits, and the failure names it and carries its task', async () => {
   const busy = fails('API Error: 529 Overloaded', { error: 'rate_limit', status: 529 });
-  const { store, fake, chat, s } = openChat({ 조사: [busy, busy, busy, busy], 통역: [reply('실패 보고')] });
+  const { store, fake, chat, s } = openChat({ 조사: [busy, busy, busy, busy], 리드: [reply('실패 보고')] });
   chat.tasks.retryWaits = [0, 0, 0];
   const task = chat.tasks.start(s.id, 'research', '조사', 'r');
   await vi.waitFor(() => expect(store.listMessages(s.id).at(-1)).toMatchObject({ text: '실패 보고', taskId: task.id }));
@@ -285,7 +331,7 @@ test('an overloaded service is tried again after the waits, and the failure name
 });
 
 test('a restart that cut tasks says so once in the chat of each session, and once for an answer or a report it cut', async () => {
-  const { store, chat, db, paths, p, s } = openChat({ 조사: [never, never], 통역: [never] });
+  const { store, chat, db, paths, p, s } = openChat({ 조사: [never, never], 리드: [never] });
   chat.tasks.start(s.id, 'research', '하나', 'r');
   chat.tasks.start(s.id, 'research', '둘', 'r');
   const other = chat.createSession(p.id);
@@ -300,7 +346,7 @@ test('a restart that cut tasks says so once in the chat of each session, and onc
   });
   for (const status of ['running', 'done'] as const) store.writeTaskStatus(told.id, status, '', { code: 'task.done' });
   await vi.waitFor(() => expect(chat.runs.live(other.id)).toBeDefined());
-  const { store: after, chat: again, fake } = reopenChat({ db, paths }, { 통역: [reply('셋 보고')] });
+  const { store: after, chat: again, fake } = reopenChat({ db, paths }, { 리드: [reply('셋 보고')] });
   const last = (id: number) => after.listMessages(id).map((m) => m.say && [m.say.code, m.taskId, say(m.say)]);
   expect(last(s.id)).toEqual([
     [
@@ -319,13 +365,13 @@ test('a restart that cut tasks says so once in the chat of each session, and onc
   expect(reopenChat({ db, paths }).store.listMessages(s.id)).toHaveLength(1);
 });
 
-test('a task past its loop limit goes back to 지휘 once to re-plan, and stops for the user when it fails again', async () => {
-  const opens = opening(() => fake, { title: '검색 개선' });
+test('a task past its loop limit goes back to 계획 once to re-plan, and stops for the user when it fails again', async () => {
+  const opens = opening(() => fake, { title: '검색 개선', kind: 'code' });
   const again = handback('claude-review', { summary: '범위 누락', verdict: 'rework', points: ['빈 검색어'] });
   const plan = (v: number) => handback('claude-plan', { summary: `계획 v${v}` });
   const { store, fake, chat, p, s } = openChat({
-    통역: [opens, reply('멈췄습니다.', 'claude-secretary')],
-    지휘: [assigns('claude-plan', { kind: 'code' }), plan(1), plan(2), plan(3), plan(4)],
+    리드: [opens, reply('멈췄습니다.', 'claude-secretary')],
+    계획: [plan(1), plan(2), plan(3), plan(4)],
     '코드 검토': [again, again, again, again],
   });
   const base = chat.workflows.current(p.id, 'code');
@@ -340,38 +386,29 @@ test('a task past its loop limit goes back to 지휘 once to re-plan, and stops 
   });
 
   await chat.send(s.id, '검색 고쳐줘');
-  await vi.waitFor(() => expect(store.listTasks(s.id)[0].status).toBe('failed'), { timeout: 3000 });
-  const plans = fake.calls.filter((c) => c.role === '지휘');
-  expect([plans.length, plans[3].prompt]).toEqual([5, expect.stringContaining('Re-plan: 계획 was fixed 1 times')]);
-  expect(fake.calls.filter((c) => c.role === '통역')[1].prompt).toContain('계획 was fixed 1 times');
+  await vi.waitFor(() => expect(store.listTasks(s.id)[0].status).toBe('failed'), { timeout: 15_000 });
+  const plans = fake.calls.filter((c) => c.role === '계획');
+  expect([plans.length, plans[2].prompt]).toEqual([4, expect.stringContaining('Re-plan: 계획 was fixed 1 times')]);
+  expect(fake.calls.filter((c) => c.role === '리드')[1].prompt).toContain('계획 was fixed 1 times');
 });
 
 test('a redo that changes no file and is sent back again stops the task for the user instead of looping', async () => {
-  const opens = opening(() => fake, { title: '수정' });
-  const edits: Turn = (prompt, options) => {
-    fs.writeFileSync(path.join(project, 'a.js'), 'b');
-    return handback('claude-code', { summary: '고침', files: ['a.js'] })(prompt, options);
-  };
   const no = handback('claude-review', { summary: '범위 밖', verdict: 'rework', points: ['범위 밖'] });
-  const pass = (id: string) => handback(id, { summary: '통과', verdict: 'pass', checks: ['ok'] });
   const { store, fake, chat, s, project } = openChat(
     {
-      통역: [opens, reply('멈췄습니다.', 'claude-secretary')],
-      지휘: [assigns('claude-plan', { kind: 'code', size: 'small' })],
-      '코드 작성': [edits, handback('claude-code', { summary: '그대로 둠' })],
-      감독: [judges('fail', { summary: '사용자가 정해야 합니다' })],
+      리드: [reply('멈췄습니다.', 'claude-secretary')],
+      '코드 작성': [writes(() => project, 'a.js'), handback('claude-code', { summary: '그대로 둠' })],
       '코드 검토': [no, no],
       시험: [pass('t'), pass('t')],
     },
     { files: { 'a.js': 'a' } },
   );
-
-  await chat.send(s.id, '고쳐줘');
-  await vi.waitFor(() => expect(store.listTasks(s.id)[0].status).toBe('failed'), { timeout: 3000 });
-  expect(store.listStepRuns(1).filter((r) => r.stepId === 'develop')).toHaveLength(2);
-  // With no plan to redo, 지휘 judges how to go on, and its failure is what 통역 reports
-  expect(fake.calls.filter((c) => c.role === '감독')[0].prompt).toContain('was redone without changing anything');
-  expect(fake.calls.filter((c) => c.role === '통역')[1].prompt).toContain('사용자가 정해야 합니다');
+  const task = startChange(chat, s.id, '수정', '고쳐줘');
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('failed'), { timeout: 15_000 });
+  expect(ran(store, task.id).filter((id) => id === 'develop')).toHaveLength(2);
+  await vi.waitFor(() =>
+    expect(fake.calls.filter((c) => c.role === '리드')[0].prompt).toContain('was redone without changing anything'),
+  );
 });
 
 test('a broken step fails after its retries; a stopped task leaves the other running; a restart is resumed', async () => {
@@ -381,9 +418,9 @@ test('a broken step fails after its retries; a stopped task leaves the other run
   const broken = reply('형식 없음', 'claude-research');
   const { store, fake, chat, s, db, paths } = openChat(
     {
-      통역: [reply('실패 보고', 'claude-secretary')],
+      리드: [reply('실패 보고', 'claude-secretary')],
       조사: [broken, broken, broken, broken, held],
-      지휘: [never],
+      계획: [never],
     },
     { files: { 'a.js': 'a' } },
   );
@@ -395,7 +432,7 @@ test('a broken step fails after its retries; a stopped task leaves the other run
 
   const two = chat.tasks.start(s.id, 'research', '조사 2', 'r');
   const three = chat.tasks.start(s.id, 'code', '코드', 'r');
-  await vi.waitFor(() => expect(fake.calls.filter((c) => c.role === '조사' || c.role === '지휘')).toHaveLength(6));
+  await vi.waitFor(() => expect(fake.calls.filter((c) => c.role === '조사' || c.role === '계획')).toHaveLength(6));
   expect(chat.tasks.stop(two.id)).toBe(true);
   expect(store.readTask(two.id).status).toBe('stopping');
   release();
@@ -407,21 +444,21 @@ test('a broken step fails after its retries; a stopped task leaves the other run
     store: after,
     fake: fresh,
     chat: again,
-  } = reopenChat({ db, paths }, { 지휘: [handback('p', { summary: '계획' }), never], '코드 검토': [never] });
+  } = reopenChat({ db, paths }, { 계획: [handback('p', { summary: '계획' }), never], '코드 검토': [never] });
   const recovered = after.listEvents(s.id).filter((e) => e.say?.code === 'task.restarted');
   expect([recovered.map((e) => e.taskId), after.readTask(three.id).status]).toEqual([[three.id], 'stopped']);
   expect(again.tasks.resume(three.id)).toBe(true);
-  await vi.waitFor(() => expect(fresh.calls.map((c) => c.role)).toEqual(['지휘', '코드 검토']));
+  await vi.waitFor(() => expect(fresh.calls.map((c) => c.role)).toEqual(['계획', '코드 검토']));
 });
 
 test('a step queued before a stop is not run again by the resume', async () => {
   let release = () => {};
   const held: Turn = (p, o) => new Promise((r) => (release = () => r(reply('', 'claude-plan')(p, o) as never)));
   const { store, fake, chat, p, s } = openChat({
-    지휘: [held, handback('claude-plan', { summary: '계획' })],
+    계획: [held, handback('claude-plan', { summary: '계획' })],
     '코드 검토': [never],
   });
-  // 지휘's lane is busy, so the task's plan step waits behind it
+  // 계획's lane is busy, so the task's plan step waits behind it
   void chat.runs.run(store.readMember(p.id, 'conductor'), s.id, null, 'hold');
   await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
   const task = chat.tasks.start(s.id, 'code', 't', 'r');
@@ -431,18 +468,18 @@ test('a step queued before a stop is not run again by the resume', async () => {
   chat.tasks.resume(task.id);
   release();
   await vi.waitFor(() => expect(fake.calls.map((c) => c.role)).toContain('코드 검토'));
-  expect(fake.calls.filter((c) => c.role === '지휘')).toHaveLength(2);
+  expect(fake.calls.filter((c) => c.role === '계획')).toHaveLength(2);
 });
 
-test('a usage limit pauses the task and 통역 reports what is done and left; usage adds up per role and model', async () => {
+test('a usage limit pauses the task and 리드 reports what is done and left; usage adds up per role and model', async () => {
   const lifts = Math.floor(Date.now() / 1000) + 3600;
   const { store, fake, chat, s } = openChat({
-    지휘: [handback('p', { summary: '계획 완료' })],
+    계획: [handback('p', { summary: '계획 완료' })],
     '코드 검토': [limited(lifts)],
-    통역: [reply('한도 보고')],
+    리드: [reply('한도 보고')],
   });
   const task = chat.tasks.start(s.id, 'code', '검색', 'r');
-  await vi.waitFor(() => expect(fake.calls.at(-1)!.role).toBe('통역'));
+  await vi.waitFor(() => expect(fake.calls.at(-1)!.role).toBe('리드'));
   expect(store.readTask(task.id).status).toBe('stopped');
   // No retry was spent on it, and the card says until when
   expect(fake.calls.filter((c) => c.role === '코드 검토')).toHaveLength(1);
@@ -461,7 +498,7 @@ test('a usage limit pauses the task and 통역 reports what is done and left; us
   );
 });
 
-test('each change is a version the verdicts judge, and a follow-up reopens the same task at the plan of 지휘', async () => {
+test('each change is a version the verdicts judge, and a follow-up reopens the same task at the plan of 계획', async () => {
   // 코드 작성 really edits the project, so the version comes from the files, not from what the handback claims
   const edit =
     (text: string): Turn =>
@@ -472,8 +509,8 @@ test('each change is a version the verdicts judge, and a follow-up reopens the s
   const pass = (sid: string): Turn => handback(sid, { summary: '통과', verdict: 'pass', checks: ['ok'] });
   const { store, fake, chat, s, project } = openChat(
     {
-      통역: [reply('보고 1', 'claude-secretary'), reply('보고 2', 'claude-secretary')],
-      지휘: [handback('claude-plan', { summary: '계획' }), handback('claude-plan', { summary: '계획 2' })],
+      리드: [reply('보고 1', 'claude-secretary'), reply('보고 2', 'claude-secretary')],
+      계획: [handback('claude-plan', { summary: '계획' }), handback('claude-plan', { summary: '계획 2' })],
       '코드 검토': [pass('claude-review'), pass('claude-review'), pass('claude-review'), pass('claude-review')],
       '코드 작성': [edit('v1'), edit('v2')],
       시험: [pass('claude-test'), pass('claude-test')],
@@ -491,11 +528,11 @@ test('each change is a version the verdicts judge, and a follow-up reopens the s
   const verdicts = store.listStepRuns(task.id).filter((r) => ['review', 'test'].includes(r.stepId));
   expect(verdicts.slice(-2).map((r) => r.versionId)).toEqual([v2.id, v2.id]);
   expect(store.readTask(task.id).request).toContain('More from the user: 대소문자 무시');
-  expect(fake.calls.filter((c) => c.role === '지휘')[1].prompt).toContain('대소문자 무시');
+  expect(fake.calls.filter((c) => c.role === '계획')[1].prompt).toContain('대소문자 무시');
   expect(store.listTasks(s.id)).toHaveLength(1);
 });
 
-test('words added while 코드 작성 is at work go to 지휘, who sends 코드 작성 back with them, and the checks judge the redo', async () => {
+test('words added while 코드 작성 is at work send 코드 작성 back with them, and the checks judge the redo', async () => {
   let release = () => {};
   const edit =
     (text: string): Turn =>
@@ -508,15 +545,14 @@ test('words added while 코드 작성 is at work go to 지휘, who sends 코드 
   const pass = (sid: string): Turn => handback(sid, { summary: '통과', verdict: 'pass', checks: ['ok'] });
   const { store, fake, chat, s, project } = openChat(
     {
-      통역: [reply('보고', 'claude-secretary')],
+      리드: [reply('보고', 'claude-secretary')],
       '코드 작성': [held, edit('v2')],
-      감독: [judges('rework', { target: 'develop', points: ['에러 메시지는 영어로'] })],
       '코드 검토': [pass('r'), pass('r')],
       시험: [pass('t'), pass('t')],
     },
     { files: { 'calc.js': 'v0' } },
   );
-  const task = chat.tasks.start(s.id, 'code', 'sqrt', 'sqrt 추가', undefined, true);
+  const task = startChange(chat, s.id, 'sqrt', 'sqrt 추가');
   await vi.waitFor(() => expect(fake.calls.map((c) => c.role)).toContain('코드 작성'));
 
   expect(chat.tasks.reopen(task.id, '에러 메시지는 영어로')).toBe(true);
@@ -570,7 +606,7 @@ test('a step cut off right after saving resumes from that step and checks the sa
   expect(fresh.calls[0].prompt).toContain('cut off after changing: search.js');
 });
 
-test("reopening a task without a plan takes the change to 지휘's judgment", () => {
+test('reopening a task without a plan takes the change to whoever made its result', () => {
   const { store, chat, s } = openChat({ '코드 검토': [never] });
   const task = store.createTask({
     sessionId: s.id,
@@ -586,10 +622,10 @@ test("reopening a task without a plan takes the change to 지휘's judgment", ()
       .listStepRuns(task.id)
       .filter((r) => r.stepId === '_user')
       .map((r) => r.handback?.target),
-  ).toEqual(['judge']);
+  ).toEqual(['structure']);
 });
 
-test('a step whose SDK cannot load fails after its retries and 통역 hears of it, instead of the task hanging', async () => {
+test('a step whose SDK cannot load fails after its retries and 리드 hears of it, instead of the task hanging', async () => {
   const { store, chat, s } = openChat({}, { sdk: broken });
   chat.tasks.retryWaits = [0, 0, 0];
   const task = chat.tasks.start(s.id, 'research', '조사', 'r');
@@ -609,7 +645,7 @@ test('a run that meets a passing fault is tried again after a wait', async () =>
       ] as never;
     };
   const { store, chat, s } = openChat({
-    통역: [reply('보고 1')],
+    리드: [reply('보고 1')],
     조사: [failed('error_during_execution', ['overloaded']), handback('r', { summary: '조사' })],
   });
   chat.tasks.retryWaits = [50, 50, 50];
@@ -631,10 +667,10 @@ test("a step's files are the ones it wrote, not a file someone else changed mean
   };
   const pass = handback('x', { summary: '통과', verdict: 'pass', checks: ['ok'] });
   const { store, chat, s, project } = openChat(
-    { 통역: [reply('보고')], '코드 작성': [edit], '코드 검토': [pass], 시험: [pass] },
+    { 리드: [reply('보고')], '코드 작성': [edit], '코드 검토': [pass], 시험: [pass] },
     { files: { 'search.js': 'v0', 'notes.md': 'n0' } },
   );
-  const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+  const task = startChange(chat, s.id, '검색', '검색 고쳐줘');
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
   expect(store.latestVersion(task.id)!.files).toEqual(['search.js']);
   expect(store.listStepRuns(task.id).find((r) => r.stepId === 'develop')!.handback!.files).toEqual(['search.js']);
@@ -644,14 +680,14 @@ test('a file a member who writes the project only claims is not among its files,
   const pass = handback('x', { summary: '통과', verdict: 'pass', checks: ['ok'] });
   const { store, chat, s } = openChat(
     {
-      통역: [reply('보고')],
+      리드: [reply('보고')],
       '코드 작성': [handback('c', { summary: '수정', files: ['search.js'] })],
       '코드 검토': [pass],
       시험: [pass],
     },
     { files: { 'search.js': 'v0' } },
   );
-  const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+  const task = startChange(chat, s.id, '검색', '검색 고쳐줘');
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'));
   expect(store.listStepRuns(task.id).find((r) => r.stepId === 'develop')!.handback!.files).toEqual([]);
   expect(store.latestVersion(task.id)).toBeNull();
@@ -668,7 +704,7 @@ test('a step that ends first leaves the write reservation of the step still at w
     return handback('c', { summary: '수정' })(prompt, options);
   };
   const { store, chat, p, s, project } = openChat(
-    { '코드 작성': [write], 시험: [handback('t', { summary: '시험' })], 통역: [reply('보고')] },
+    { '코드 작성': [write], 시험: [handback('t', { summary: '시험' })], 리드: [reply('보고')] },
     { files: { 'a.js': 'v0' } },
   );
   // 시험 may write the project here, so both steps hold the task's reservations side by side
@@ -705,7 +741,7 @@ test('two steps for one role at once run side by side through a copy, which leav
   const gate = new Promise<void>((r) => (release = r));
   const waits: Turn = (prompt, options) =>
     gate.then(() => handback('r', { summary: '조사' })(prompt, options) as never);
-  const { store, fake, chat, p, s } = openChat({ 조사: [waits, waits], 통역: [reply('보고')] });
+  const { store, fake, chat, p, s } = openChat({ 조사: [waits, waits], 리드: [reply('보고')] });
   const base = chat.workflows.current(p.id, 'research');
   const step = (id: string) => ({ id, role: 'researcher', label: `조사 ${id}`, does: '조사한다.' });
   chat.workflows.save({
@@ -729,7 +765,7 @@ test('two steps for one role at once run side by side through a copy, which leav
 test('a step that keeps handing back without what the next step needs fails with that reason on record', async () => {
   const bare = handback('claude-test', { summary: '시험', verdict: 'pass' });
   const { store, chat, s } = openChat({
-    통역: [reply('실패 보고', 'claude-secretary')],
+    리드: [reply('실패 보고', 'claude-secretary')],
     시험: [bare, bare, bare, bare],
   });
   const workflow = {
@@ -756,18 +792,18 @@ test('a step that keeps handing back without what the next step needs fails with
 });
 
 test('a stop pressed while a usage limit is settling stops the task instead of leaving it stopping', async () => {
-  const { store, chat, p, s } = openChat({
+  const { store, chat, s } = openChat({
     '코드 작성': [handback('c', { summary: 'x' })],
     '코드 검토': [limited()],
     시험: [never],
-    통역: [reply('보고')],
+    리드: [reply('보고')],
   });
   const finish = store.finishStepRun.bind(store);
   vi.spyOn(store, 'finishStepRun').mockImplementation((id, status, ...rest) => {
     finish(id, status, ...rest);
     if (status === 'stopped') chat.tasks.stop(task.id);
   });
-  const task = chat.tasks.start(s.id, 'code', 't', 'r', store.readMember(p.id, 'coder'), true);
+  const task = startChange(chat, s.id, 't', 'r');
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('stopped'));
   expect(store.lastSay(task.id)!.code).toBe('task.stopped');
   expect(chat.tasks.resume(task.id)).toBe(true);
@@ -775,7 +811,7 @@ test('a stop pressed while a usage limit is settling stops the task instead of l
 });
 
 test('an error nobody expected ends the task with its words, instead of leaving it at work', async () => {
-  const { store, chat, s } = openChat({ 통역: [reply('보고')] });
+  const { store, chat, s } = openChat({ 리드: [reply('보고')] });
   chat.tasks.steps = async () => {
     throw new Error('disk gone');
   };
@@ -801,7 +837,7 @@ test("a file one task made goes to the next only once the first task's version i
     };
   const { store, chat, p, s, project } = openChat(
     {
-      통역: [reply('보고'), reply('보고')],
+      리드: [reply('보고'), reply('보고')],
       '코드 작성': [write('one', () => new Promise((r) => (release = r)))],
       시험: [write('two', async () => {})],
     },
@@ -837,7 +873,7 @@ test("a file one task made goes to the next only once the first task's version i
 
 test('a task cut before its start was kept has it kept when it resumes, and one whose folder is gone fails saying so', async () => {
   const { store, chat, s, project } = openChat(
-    { 통역: [reply('보고'), reply('보고')], 조사: [handback('r', { summary: '조사' })] },
+    { 리드: [reply('보고'), reply('보고')], 조사: [handback('r', { summary: '조사' })] },
     { files: { 'a.js': 'a' } },
   );
   const [step] = chat.workflows.shipped.find((w) => w.kind === 'research')!.steps;

@@ -22,7 +22,7 @@ const TROUBLE = 'trouble';
 // A long log opens on its newest rows, and more are drawn as the user scrolls up to them
 const FIRST = 150;
 const MORE = 300;
-type Logged = Handback & { version?: number };
+export type Logged = Handback & { version?: number };
 // A line of the record with its detail read once, as it comes in
 type Entry = { event: Event; handback: Logged | null; errors: string[] | null; mark: Mark };
 
@@ -91,7 +91,7 @@ export function Log({
   const authors = [...new Set(members.map((m) => m.base))].filter((base) => seen.has(base));
   return (
     <div className="log">
-      <Toolbar>
+      <Toolbar title={t('tab.log')}>
         <Choice
           label={t('log.task')}
           value={taskId ? String(taskId) : ALL}
@@ -136,14 +136,16 @@ export function Log({
         <Empty>{t(entries.length && (taskId || only) ? 'log.noneSuch' : 'log.empty')}</Empty>
       )}
       {entries && (
-        <LogList
-          // Another view of the log starts at its bottom, on its newest rows
-          key={`${taskId} ${only}`}
-          entries={shown}
-          tasks={tasks}
-          members={members}
-          onChanges={onChanges}
-        />
+        <div className="log-sheet">
+          <LogList
+            // Another view of the log starts at its bottom, on its newest rows
+            key={`${taskId} ${only}`}
+            entries={shown}
+            tasks={tasks}
+            members={members}
+            onChanges={onChanges}
+          />
+        </div>
       )}
     </div>
   );
@@ -319,7 +321,7 @@ const Row = memo(function Row({
   );
 });
 
-function HandbackView({ hb, onFile }: { hb: Logged; onFile: ((file: string) => void) | null }) {
+export function HandbackView({ hb, onFile }: { hb: Logged; onFile: ((file: string) => void) | null }) {
   return (
     <div className="log-detail">
       {hb.files.length > 0 && (
@@ -417,6 +419,7 @@ function markOf(e: Event, hb: Handback | null, errors: string[] | null): Mark {
   if (errors) return mark('bad', 'mark.failed');
   if (hb) return hb.verdict === 'rework' ? mark('wait', 'mark.rework') : mark('ok', 'mark.done');
   if (e.kind === 'step') return e.detail ? mark('wait', 'mark.incomplete') : mark('info', 'mark.started');
+  if (['task.unsaid', 'task.notPassed'].includes(e.say.code)) return mark('bad', 'mark.failed');
   if (e.kind === 'denied') return mark('bad', 'mark.denied');
   if (e.kind === 'approved') return mark('ok', 'mark.approved');
   if (e.kind === 'refused') return mark('wait', 'mark.refused');
@@ -431,7 +434,7 @@ function wordsOf(text: string, role: string | null) {
   return words.startsWith(`${role} `) ? words.slice(role.length + 1) : words;
 }
 
-function hasDetail(hb: Logged) {
+export function hasDetail(hb: Logged) {
   return !!(hb.files.length || hb.points.length || hb.checks.length || hb.notes?.length || hb.body);
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { judgeStep, nextStatus, satisfied, track } from '../../src/backend/domain/task';
+import { nextStatus, satisfied, track } from '../../src/backend/domain/task';
 import type { StepRun } from '../../src/backend/domain/records';
 import { CREW } from '../support';
 
@@ -38,9 +38,8 @@ test('a review of an older version that arrives late does not satisfy the newer 
   expect(satisfied(w, runs, 'review')).toBe(false);
 });
 
-test('a task is told step by step: done, at work with who and since when, sent back, and the closing look last', () => {
+test('a task is told step by step: done, at work with who and since when, or sent back', () => {
   const w = CREW.workflows.find((x) => x.kind === 'code')!;
-  const judge = judgeStep('감독');
   const at = (minute: number) => `2026-01-01T00:0${minute}:00Z`;
   const run = (id: number, stepId: string, more: Partial<StepRun> = {}): StepRun => ({
     id,
@@ -56,18 +55,11 @@ test('a task is told step by step: done, at work with who and since when, sent b
     endedAt: null,
     ...more,
   });
-  const states = (runs: StepRun[]) => track(w, runs, judge).map((s) => `${s.id} ${s.state}`);
+  const states = (runs: StepRun[]) => track(w, runs).map((s) => `${s.id} ${s.state}`);
   const planned = [run(1, 'plan'), run(2, 'plan_review', { verdict: 'pass' })];
-  expect(states(planned)).toEqual([
-    'plan done',
-    'plan_review done',
-    'develop left',
-    'review left',
-    'test left',
-    'judge left',
-  ]);
+  expect(states(planned)).toEqual(['plan done', 'plan_review done', 'develop left', 'review left', 'test left']);
   const working = [...planned, run(3, 'develop', { status: 'running' })];
-  expect(track(w, working, judge)[2]).toEqual({
+  expect(track(w, working)[2]).toEqual({
     id: 'develop',
     label: w.steps[2].label,
     state: 'work',
@@ -83,6 +75,6 @@ test('a task is told step by step: done, at work with who and since when, sent b
     run(5, 'test', { verdict: 'rework' }),
     run(6, 'develop', { status: 'running' }),
   ];
-  expect(states(redone).slice(2)).toEqual(['develop work', 'review back', 'test back', 'judge left']);
-  expect(track(w, redone, judge)[2].tries).toBe(2);
+  expect(states(redone).slice(2)).toEqual(['develop work', 'review back', 'test back']);
+  expect(track(w, redone)[2].tries).toBe(2);
 });

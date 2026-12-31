@@ -2,6 +2,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 import type { Account } from '../../backend/domain/providers';
 import type { Say } from '../../shared';
 import { call, follow } from '../api';
+import { type Catalog, forgetModels, keptModels, readingModels, readModels } from '../catalog';
 import { modelLabel, providerName, say } from '../locale';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -9,15 +10,15 @@ import { Confirm } from '../ui/Confirm';
 import { Choice } from '../ui/Choice';
 import { Input, Label } from '../ui/Field';
 import { Fold } from '../ui/Fold';
+import { Toolbar } from '../ui/Toolbar';
 import { t } from '../lang';
 
 type Provider = Awaited<ReturnType<typeof call<'connections.list'>>>[number];
-type Catalog = Awaited<ReturnType<typeof call<'connections.openCodeModels'>>>;
 
 const KEYS_PAGE = 'https://platform.claude.com/settings/keys';
 
 // The connections tab: each service the app can run the crew on, for every project, and the one it runs on now
-export function Connections() {
+export function Connections({ onCrew }: { onCrew: (() => void) | null }) {
   const [providers, setProviders] = useState<Provider[]>([]);
   useEffect(
     () =>
@@ -30,6 +31,7 @@ export function Connections() {
   );
   return (
     <div className="connections">
+      <Toolbar title={t('tab.connect')} />
       {providers.length > 0 && <p className="connections-intro">{t('connect.intro')}</p>}
       {providers.map((p) =>
         p.id === 'opencode-local' ? (
@@ -39,6 +41,14 @@ export function Connections() {
         ) : (
           <LoginConnection key={p.id} provider={p} />
         ),
+      )}
+      {onCrew && (
+        <p className="connections-intro">
+          {t('connect.each')}{' '}
+          <Button variant="link" onClick={onCrew}>
+            {t('connect.crew')}
+          </Button>
+        </p>
       )}
     </div>
   );
@@ -242,29 +252,15 @@ function KeyConnection({ provider: p }: { provider: Provider }) {
   );
 }
 
-// Reading the models starts OpenCode, for minutes the first time, so one reading is kept while the window is open, also
-// one still under way when the user looks at another tab
-let reading: Promise<Catalog> | null = null;
-let kept: Catalog | null = null;
-function readModels() {
-  const now = (reading ??= call('connections.openCodeModels').catch(
-    (): Catalog => ({ ok: false, error: { code: 'connect.opencodeFailed' } }),
-  ));
-  // A failure is read again the next time
-  void now.then((got) => {
-    if (reading !== now) return;
-    if (got.ok) kept = got;
-    else reading = null;
-  });
-  return now;
-}
 // What stands in the way when the program itself is at fault, which naming another one puts right
 const WRONG_PROGRAM = ['connect.opencodeMissing', 'connect.opencodeExe', 'connect.opencodeVersion'];
 
 function OpenCodeConnection({ provider: p }: { provider: Provider }) {
   const { active, model, path } = p;
   const [file, setFile] = useState(path ?? '');
-  const [catalog, setCatalog] = useState<Catalog | 'reading' | null>(kept ?? (reading && 'reading'));
+  const [catalog, setCatalog] = useState<Catalog | 'reading' | null>(
+    () => keptModels() ?? (readingModels() ? 'reading' : null),
+  );
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Account | null>(null);
@@ -273,7 +269,7 @@ function OpenCodeConnection({ provider: p }: { provider: Provider }) {
 
   // Only for whoever runs on it: opening the tab must not start a program the user may never use
   useEffect(() => {
-    if (!kept && (active || reading)) return show();
+    if (!keptModels() && (active || readingModels())) return show();
   }, [active]);
 
   // Naming another program while one is still being read leaves the first one's answer behind
@@ -292,7 +288,7 @@ function OpenCodeConnection({ provider: p }: { provider: Provider }) {
     };
   }
   const reload = () => {
-    reading = kept = null;
+    forgetModels();
     setResult(null);
     show();
   };

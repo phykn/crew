@@ -1,29 +1,12 @@
 import { changedFiles, type DiffLine, type Handback, type Member, type Task } from '../domain/records';
 import { pauses } from '../domain/failure';
 import { ancestors, type Step } from '../domain/workflow';
-import {
-  isReplan,
-  lastDone,
-  pendingJudge,
-  planStep,
-  REPLAN,
-  RESTARTED,
-  satisfied,
-  sendsBack,
-  USER,
-  ASSIGN,
-  JUDGE,
-  whyText,
-} from '../domain/task';
+import { isReplan, lastDone, planStep, RESTARTED, satisfied, sendsBack, USER, whyText } from '../domain/task';
 import { type Say, baseKey, lineNumbers } from '../../shared';
 import type { Tasks } from './tasks';
 
 // What a run whose answer could not be used is told on its retry, in the session that holds its brief
 export const retryText = {
-  assignment: (problem: string) =>
-    `Your assignment could not be used: ${problem}. Answer again with a valid assignment.`,
-  judgment: (problem: string) =>
-    `Your step: judge. Your judgment could not be used: ${problem}. Answer again with a valid judgment.`,
   handback: (why: string) =>
     `Your answer could not be used: ${why}. Answer again with the complete structured handback.`,
   missing: (missing: string[]) =>
@@ -63,14 +46,14 @@ export async function brief(t: Tasks, task: Task, step: Step) {
     });
   const sentBackBy = sendsBack(w, runs, step.id, own?.id).map((r) =>
     section(
-      `Sent back by ${w.steps.find((s) => s.id === r.stepId)?.label ?? (r.stepId === JUDGE ? t.judgeStep().label : isReplan(r) ? 'the app, to plan again' : 'the user')}`,
+      `Sent back by ${w.steps.find((s) => s.id === r.stepId)?.label ?? (isReplan(r) ? 'the app, to plan again' : 'the user, through the lead')}`,
       r.handback!,
     ),
   );
   return [
     ...(before
       ? [`[Task #${task.id}] ${task.title}, continued`]
-      : [`[Task #${task.id}] ${task.title}`, `The user's request, through the interpreter:\n${task.request}`]),
+      : [`[Task #${task.id}] ${task.title}`, `The user's request, through the lead:\n${task.request}`]),
     `Your step: ${step.label}. ${step.does}`,
     ...(before
       ? []
@@ -95,63 +78,17 @@ export async function brief(t: Tasks, task: Task, step: Step) {
   ].join('\n\n');
 }
 
-// What the conductor needs to judge a task: the request, and every step's report as it stands
-export function judgeBrief(t: Tasks, task: Task) {
-  const runs = t.chat.store.listStepRuns(task.id);
-  const making = task.workflow.steps
-    .filter((s) => !s.verdict)
-    .map((s) => `- ${s.id}: ${s.label} (${t.roleOf(task, s)})`);
-  const word = pendingJudge(runs);
-  const before = seenBy(t, task, t.memberFor(task, t.judgeStep()));
-  const reports = task.workflow.steps
-    .filter((s) => lastDone(runs, s.id) && (!before || lastDone(runs, s.id)!.id > before.id))
-    .map((s) => section(`${s.id}: ${s.label} (${t.roleOf(task, s)})`, lastDone(runs, s.id)!.handback!));
-  return [
-    ...(before
-      ? [`[Task #${task.id}] ${task.title}, continued`]
-      : [`[Task #${task.id}] ${task.title}`, `The user's request, through the interpreter:\n${task.request}`]),
-    word && isReplan(word)
-      ? `Your step: judge. The task got stuck: ${word.handback!.summary.slice(REPLAN.length)}. Decide how it goes on: send a step back with new points that get past it, or fail.`
-      : word
-        ? `Your step: judge. The user added to the request: ${word.handback!.summary}\nDecide which step redoes what, as rework with its points; done only when nothing needs redoing.`
-        : 'Your step: judge. Every step has finished and every check passed. Decide from the reports whether the task reached the goal the user asked for.',
-    ...(reports.length ? [before ? '# Reports since your last turn' : '# Reports', ...reports] : []),
-    `# Steps that can fix points\n${making.join('\n')}`,
-    'Answer done when the goal is reached; rework with a target step and its points when something the user asked for is missing or wrong; replan when the plan itself was wrong; fail when only the user can decide. Do not send work back for what the request did not ask.',
-    'Answer with the structured judgment. Write summary, body, and points in the user’s language.',
-  ].join('\n\n');
-}
-
-// What the conductor needs to assign a task: the request, and the kinds and members to choose from
-export function assignBrief(t: Tasks, task: Task) {
-  const project = t.projectOf(task);
-  const kinds = t.chat.workflows.shipped.map((w) => `- ${w.kind}: ${w.use}`);
-  const members = t
-    .alone(project.id)
-    .map((m) => `- ${m.key} (${t.chat.crew.defOf(m).role}): ${t.chat.crew.defOf(m).description}`);
-  return [
-    `[Task #${task.id}] ${task.title}`,
-    `The user's request, through the interpreter:\n${task.request}`,
-    `Your step: assign. Decide how this task is done.`,
-    `Project folder: ${project.path}`,
-    `# Kinds\n${kinds.join('\n')}`,
-    `# Members who can take a request alone\n${members.join('\n')}`,
-    'A kind runs its steps with the members its workflow names. Give one member the whole request only when the request is that member’s work alone and needs none of the checks. A code change is small when it stays within one or two files and needs no design choice, which skips the plan and its review.',
-    'Answer with the structured assignment: summary, body, kind, size, and member only when one member takes it alone. Write summary and body in the user’s language.',
-  ].join('\n\n');
-}
-
 // The member's last finished run of this task, when its Claude session goes on and so still holds what that run was told
 function seenBy(t: Tasks, task: Task, member: Member) {
   if (!t.chat.runs.resumes(member, task.sessionId)) return null;
   return (
     t.chat.store
       .listStepRuns(task.id)
-      .findLast((r) => r.memberId === member.id && ![USER, ASSIGN].includes(r.stepId) && r.status === 'done') ?? null
+      .findLast((r) => r.memberId === member.id && r.stepId !== USER && r.status === 'done') ?? null
   );
 }
 
-// The interpreter words the report itself from each step's outcome; the librarian, who keeps the wiki from it, gets every body
+// The lead words the report itself from each step's outcome; the librarian, who keeps the wiki from it, gets every body
 export function report(t: Tasks, task: Task, outcome: Say, full = false) {
   const runs = t.chat.store.listStepRuns(task.id);
   const plan = planStep(task.workflow);
@@ -161,20 +98,12 @@ export function report(t: Tasks, task: Task, outcome: Say, full = false) {
     .filter((s) => lastDone(runs, s.id))
     .map((s) => {
       const hb = lastDone(runs, s.id)!.handback!;
-      return (full || found(s, hb) ? section : outcomeOf)(`${s.label} (${t.roleOf(task, s)})`, hb);
+      return (full || found(s, hb) ? section : outcomeOf)(`${s.id}: ${s.label} (${t.roleOf(task, s)})`, hb);
     });
-  const judged = lastDone(runs, JUDGE);
-  if (judged)
-    steps.push(
-      (full ? section : outcomeOf)(
-        `${t.judgeStep().label} (${t.chat.crew.defOf(t.memberFor(task, t.judgeStep())).role})`,
-        judged.handback!,
-      ),
-    );
   const left = task.workflow.steps.filter((s) => !satisfied(task.workflow, runs, s.id)).map((s) => s.label);
   const head =
     outcome.code === 'done'
-      ? `[Task #${task.id} finished] "${task.title}" passed every check.`
+      ? `[Task #${task.id} finished] "${task.title}" ${task.workflow.steps.some((s) => s.verdict) ? 'passed every check' : 'is finished; no one else checked it'}.`
       : pauses(outcome)
         ? `[Task #${task.id} paused] "${task.title}" had to stop: ${whyText(outcome)}. The work so far is kept, and the user can resume it once that is out of the way.`
         : `[Task #${task.id} stopped] "${task.title}" could not finish: ${whyText(outcome)}.`;

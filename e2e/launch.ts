@@ -1,4 +1,4 @@
-import { _electron as electron, type ElectronApplication } from '@playwright/test';
+import { expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -108,9 +108,44 @@ export async function openProject(
   return page;
 }
 
+export const openTab = (page: Page, name: string) => page.getByRole('tab', { name }).click();
+
+// Opens the list of every project and conversation, the last line of the project picker
+export async function manage(page: Page) {
+  await page.getByLabel('프로젝트', { exact: true }).click();
+  await page.getByRole('option', { name: '프로젝트와 대화 관리' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+}
+
+// Goes from a report to its task's window, where the files it changed are
+export async function openReport(page: Page) {
+  await page
+    .getByRole('button', { name: /^업무 열기/ })
+    .last()
+    .click();
+  return page.locator('.task-files');
+}
+
+// A task's line in the list on the left, which says how the task stands
+export const taskRow = (page: Page, title: string) =>
+  page.getByRole('button', { name: new RegExp(`^${title} 열기, `) });
+
+// Opens a task's own window and gives the card at its top
+export async function openTask(page: Page, title: string) {
+  await taskRow(page, title).click();
+  return page.getByRole('group', { name: `업무 ${title}`, exact: true });
+}
+
 // Run once before the tests: the first launch after a new package can take most of a minute on macOS while the system
 // looks the new app over, which would time out whichever tests happen to start first
 export default async function warmUp() {
   const app = await launchApp(makeScratch().db);
   await app.close();
 }
+
+// The steps 리드 gives for a code change that is reviewed and tested, for a scripted start_task
+export const CHANGE = [
+  { id: 'develop', member: 'coder', label: '코드 작성', does: 'x' },
+  { id: 'review', member: 'reviewer', label: '코드 검토', does: 'x', checks: 'develop' },
+  { id: 'test', member: 'tester', label: '시험', does: 'x', checks: 'develop' },
+];

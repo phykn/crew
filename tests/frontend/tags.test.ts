@@ -64,3 +64,9 @@ test('a tag stays in sight and out from under the legend', () => {
   expect(meets(placed.get('under')!, legend)).toBe(false);
   expect(placed.get('under')!.t).toBeGreaterThanOrEqual(0);
 });
+
+test('a tag keeps to the side it stood on while that is free, rather than hopping back with each step of a neighbour', () => {
+  const alone = (spot?: number) => placeTags([person('a', 200, 150, 100, { ...status, spot })], VIEW, []).get('a')!;
+  expect(alone().spot).toBe(0);
+  expect(alone(1).spot).toBe(1);
+});

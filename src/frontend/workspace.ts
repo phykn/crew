@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ListedProject, Project, Session } from '../backend/domain/records';
+import type { Board } from '../backend/app/talk';
 import type { CrewMember } from '../backend/domain/crew';
 import type { Mode } from '../shared';
 import { call, follow, onChanged } from './api';
@@ -62,6 +63,21 @@ export function useSessions(first: First | null, project: Project | null) {
   return { sessions: sessions.filter((s) => s.projectId === project?.id), waiting };
 }
 
+// Every task of the project and the lead's open cards, as the board lists them; null until they are read
+export function useBoard(project: Project | null) {
+  const [board, setBoard] = useState<(Board & { projectId: number }) | null>(null);
+  const id = project?.id;
+  useEffect(() => {
+    if (id === undefined) return;
+    return follow(
+      async () => ({ projectId: id, ...(await call('board.read', { projectId: id })) }),
+      setBoard,
+      (topic) => ['tasks', 'messages', 'runs', 'sessions'].includes(topic),
+    );
+  }, [id]);
+  return board?.projectId === id ? board : null;
+}
+
 // The project, session, and crew the window shows, and every way to switch or change them
 export function useWorkspace(first: First | null) {
   const [projects, setProjects] = useState<ListedProject[]>(first?.projects ?? []);
@@ -71,7 +87,7 @@ export function useWorkspace(first: First | null) {
   // The project being shown or switched to; a reply read for any other one arrives too late and is dropped
   const current = useRef<number | null>(first?.project.id ?? null);
 
-  // Whoever changes the record, the window or 통역, the main process says so and the window reads it again
+  // Whoever changes the record, the window or 리드, the main process says so and the window reads it again
   useEffect(
     () =>
       onChanged(async (t) => {

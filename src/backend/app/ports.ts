@@ -63,9 +63,9 @@ interface MemberRecords {
   listMembers(projectId: number): Member[];
   readMember(projectId: number, key: string): Member;
   readMemberById(id: number): Member;
-  addMember(projectId: number, m: { key: string; nickname: string; model: string; temp: boolean }): Member;
+  addMember(projectId: number, m: Pick<Member, 'key' | 'nickname' | 'model' | 'openModel' | 'temp'>): Member;
   writeLeaving(id: number, leaving: boolean): void;
-  updateMember(id: number, change: { nickname?: string; model?: string; status?: Member['status'] }): void;
+  updateMember(id: number, change: Partial<Pick<Member, 'nickname' | 'model' | 'openModel' | 'status'>>): void;
   writeConfig(id: number, config: Record<string, unknown>, change: Say): void;
   listPermissionChanges(memberId: number): { say: Say; at: string }[];
 }
@@ -85,12 +85,16 @@ export interface ConversationRecords {
   addQuestion(q: Omit<Question, 'id' | 'answer'>): number;
   readQuestion(id: number): Question;
   listOpenQuestions(sessionId: number): Question[];
+  listAnswered(taskId: number): { at: string; question: Question }[];
   listWaiting(): { id: number; sessionId: number }[];
   openQuestionIds(sessionId: number, taskId: number | null): number[];
   answerQuestion(id: number, answer: string): void;
   isGranted(sessionId: number, taskId: number | null, memberId: number, tool: string): boolean;
   addEvent(e: Omit<Event, 'id' | 'at'>): void;
   listEvents(sessionId: number, after?: number): Event[];
+  listTaskEvents(taskId: number): Event[];
+  // What the user said in the windows of a session's tasks, and what they were answered, after a time
+  listSaid(sessionId: number, since: string): Event[];
   lastEventId(sessionId: number): number;
   // How the session's last task ended, until the user says something or a task moves on
   lastOutcome(sessionId: number): 'done' | 'failed' | null;
@@ -111,6 +115,8 @@ interface TaskRecords {
   createTask(t: { sessionId: number; kind: string; title: string; request: string; workflow: Workflow }): Task;
   readTask(id: number): Task;
   listTasks(sessionId: number): Task[];
+  // Every task of a project, newest change first, without its request and steps
+  listProjectTasks(projectId: number): Omit<Task, 'request' | 'workflow'>[];
   dismissTask(id: number): number | null;
   writeTaskStatus(id: number, status: TaskStatus, stage: string, say: Say): void;
   writeTaskWorkflow(taskId: number, w: Workflow): void;
@@ -142,6 +148,10 @@ interface TaskRecords {
 
 interface WorkflowRecords {
   latestWorkflow(projectId: number, kind: string): { version: number; rules: Workflow; layout: unknown } | null;
+  listWorkflowKinds(projectId: number): string[];
+  // A name no workflow or task of the project has had, own-<n>
+  nextWorkflowKind(projectId: number): string;
+  deleteWorkflow(projectId: number, kind: string): void;
   // null when another version was saved after base
   addWorkflowVersion(
     projectId: number,

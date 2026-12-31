@@ -13,6 +13,7 @@ import { IMAGE_TYPES, MAX_MESSAGE, MODELS, MODES, MenuWords, Names, View } from 
 
 const id = z.number().int().positive();
 // The last line of the log the window has, so only later ones are sent
+const Layout = z.record(z.string(), z.object({ x: z.number(), y: z.number() }));
 const since = z.number().int().min(0).optional();
 const provider = z.enum(PROVIDERS.map((p) => p.id) as [(typeof PROVIDERS)[number]['id']]);
 // The window writes as the user; names on record are keys the screen words
@@ -74,7 +75,7 @@ export function windowHandlers(store: Store, win: () => BrowserWindow | null) {
 
 // Every other call the window can make, with the schema its arguments must pass
 export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
-  const { store, crew, members, workflows, wiki, tasks } = chat;
+  const { store, crew, members, workflows, wiki, tasks, talk } = chat;
   return {
     'projects.list': handle(z.undefined(), () => store.listProjects()),
     // The window's only door onto the clipboard, so what lands there is a copy the user asked for
@@ -150,6 +151,12 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'messages.stop': handle(z.object({ sessionId: id }), (a) => {
       void chat.runs.live(a.sessionId)?.stop();
     }),
+    // The first screen: every task of the project, whichever session it came from
+    'board.read': handle(z.object({ projectId: id }), (a) => talk.board(a.projectId)),
+    'talk.read': handle(z.object({ taskId: id }), (a) => talk.read(a.taskId)),
+    'talk.say': handle(z.object({ taskId: id, text: z.string().trim().min(1).max(MAX_MESSAGE) }), (a) => {
+      void talk.say(a.taskId, a.text);
+    }),
     'tasks.list': handle(z.object({ sessionId: id }), (a) => store.listTasks(a.sessionId)),
     'tasks.stop': handle(z.object({ id }), (a) => tasks.stop(a.id)),
     'tasks.resume': handle(z.object({ id }), (a) => tasks.resume(a.id)),
@@ -196,15 +203,29 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
       openFile(wiki.notesFile(a.projectId, a.memberId)),
     ),
     'usage.list': handle(z.object({ sessionId: id }), (a) => chat.runs.spend(a.sessionId)),
-    'workflows.kinds': handle(z.undefined(), () => workflows.shipped.map((w) => ({ kind: w.kind, label: w.label }))),
+    'workflows.kinds': handle(z.object({ projectId: id }), (a) => workflows.list(a.projectId)),
     'workflows.read': handle(z.object({ projectId: id, kind: z.string() }), (a) => workflows.read(a.projectId, a.kind)),
+    // From the steps on the editor's canvas, or from those a task ran
+    'workflows.create': handle(
+      z.object({
+        projectId: id,
+        label: z.string(),
+        use: z.string().optional(),
+        from: z.union([z.object({ steps: z.unknown() }), z.object({ taskId: id })]),
+        layout: Layout.optional(),
+      }),
+      (a) => workflows.create({ ...a, by: USER }),
+    ),
+    'workflows.remove': handle(z.object({ projectId: id, kind: z.string() }), (a) =>
+      workflows.remove(a.projectId, a.kind),
+    ),
     'workflows.save': handle(
       z.object({
         projectId: id,
         kind: z.string(),
         base: z.number().int().min(0),
         rules: z.unknown(),
-        layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
+        layout: Layout.optional(),
         reason: z.string().optional(),
       }),
       (a) => workflows.save({ ...a, by: USER, scope: 'future' }),
@@ -218,6 +239,7 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'questions.waiting': handle(z.undefined(), () =>
       store.listWaiting().map((q) => ({
         id: q.id,
+        taskId: store.readQuestion(q.id).taskId,
         session: store.readSession(q.sessionId),
         project: store.projectOf(q.sessionId),
       })),
@@ -233,6 +255,7 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
         id,
         nickname: z.string().trim().min(1).max(12).optional(),
         model: z.enum(MODELS).optional(),
+        openModel: z.string().min(1).max(300).nullable().optional(),
         status: z.enum(['hired', 'unhired']).optional(),
       }),
       ({ id, ...change }) => members.update(id, change),

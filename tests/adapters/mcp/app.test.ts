@@ -5,7 +5,7 @@ import { checkCall } from '../../../src/backend/domain/policy';
 import { say } from '../../../src/frontend/locale';
 import { never, openChat, reply, toolText, type Turn } from '../../support';
 
-test('통역 finds the stopped test task the user picks, opens its log, resumes only that one, and renames a member, all without another run', async () => {
+test('리드 finds the stopped test task the user picks, opens its log, resumes only that one, and renames a member, all without another run', async () => {
   const navigated: unknown[] = [];
   const tool = (name: string, a: Record<string, unknown>) => toolText(fake, name, a);
   // The scripted model acts on what the tools answer, as a real one would
@@ -22,7 +22,7 @@ test('통역 finds the stopped test task the user picks, opens its log, resumes 
     return reply(`${done} ${named}`, 's')(p, o);
   };
   const { store, fake, chat, p, s, project } = openChat(
-    { 통역: [finds, resumes], 시험: [never] },
+    { 리드: [finds, resumes], 시험: [never] },
     { emit: (ch, payload) => ch === 'navigate' && navigated.push(payload) },
   );
   const research = chat.workflows.shipped.find((w) => w.kind === 'research')!;
@@ -54,18 +54,18 @@ test('통역 finds the stopped test task the user picks, opens its log, resumes 
   expect(stopped.map((t) => store.readTask(t.id).status)).toEqual(['stopped', 'running']);
   expect(store.readMember(p.id, 'tester').nickname).toBe('새별');
   // The only other run is the resumed task's own step
-  await vi.waitFor(() => expect(fake.calls.map((c) => c.role)).toEqual(['통역', '통역', '시험']));
+  await vi.waitFor(() => expect(fake.calls.map((c) => c.role)).toEqual(['리드', '리드', '시험']));
 
   // Another project's task is not there for this session, and nothing opens
   const other = store.createSession(store.addProject(`${project}-other`).id);
   appServer(fake.sdk, chat, other.id);
   expect(await tool('app_act', { action: 'open.log', args: { task_id: stopped[0].id } })).toContain('has no task');
   expect(navigated).toHaveLength(1);
-  expect(await tool('app_act', { action: 'open.workflow', args: { kind: 'nope' } })).toContain('Wrong arguments');
+  expect(await tool('app_act', { action: 'open.workflow', args: { kind: 'nope' } })).toContain('no workflow nope');
   // A read goes through app_read only, so a read-only grant cannot be used to act
   expect(await tool('app_act', { action: 'help', args: {} })).toContain('app_read');
 
-  // With read access only, resuming is not 통역's to do
+  // With read access only, resuming is not 리드's to do
   const secretary = store.readMember(p.id, 'interpreter');
   chat.members.setPermissions(secretary.id, { mcp: [{ server: 'app', access: 'read' }] });
   const policy = chat.runs.policy(store.readMemberById(secretary.id), p, `session-${s.id}`);
@@ -76,7 +76,13 @@ test('통역 finds the stopped test task the user picks, opens its log, resumes 
 test('a temp whose work is done leaves without a card, and a regular leaves or comes back only once allowed', async () => {
   const { store, fake, chat, p, s } = openChat();
   appServer(fake.sdk, chat, s.id);
-  const temp = store.addMember(p.id, { key: 'researcher-1-research', nickname: '이안2', model: 'haiku', temp: true });
+  const temp = store.addMember(p.id, {
+    key: 'researcher-1-research',
+    nickname: '이안2',
+    model: 'haiku',
+    openModel: null,
+    temp: true,
+  });
   const hire = (role: string, hired: boolean) =>
     toolText(fake, 'app_act', { action: 'crew.hire', args: { role, hired } });
   const card = () => store.listMessages(s.id).at(-1)?.question;
@@ -85,8 +91,8 @@ test('a temp whose work is done leaves without a card, and a regular leaves or c
   expect(store.readMemberById(temp.id).status).toBe('unhired');
   expect(card()).toBeUndefined();
 
-  // 통역 cannot be let go, so that is refused without asking
-  expect(await hire('통역', false)).toContain('cannot be let go');
+  // 리드 cannot be let go, so that is refused without asking
+  expect(await hire('리드', false)).toContain('cannot be let go');
   expect(card()).toBeUndefined();
 
   // 시험 ends in a consonant, so the card shows whether its particle follows the role and not the bracket
@@ -140,4 +146,18 @@ test('deleting a session or document that cannot go is refused before any card',
   expect(await act('sessions.delete', { session_id: other.id })).toContain('has no session');
   expect(await act('sessions.delete', { session_id: s.id })).toContain('cannot be deleted');
   expect(store.listMessages(s.id).filter((m) => m.question)).toEqual([]);
+});
+
+test('a saved workflow is deleted only once the user allows it, and a sample never', async () => {
+  const { store, fake, chat, p, s } = openChat();
+  appServer(fake.sdk, chat, s.id);
+  const { steps } = chat.workflows.current(p.id, 'research').rules;
+  chat.workflows.create({ projectId: p.id, label: '내 조사', from: { steps }, by: { name: 'test' } });
+  const remove = (kind: string) => toolText(fake, 'app_act', { action: 'workflows.remove', args: { kind } });
+  expect(await remove('code')).toContain('cannot be deleted');
+  const allowed = remove('내 조사');
+  await vi.waitFor(() => expect(say(store.listMessages(s.id).at(-1)!.question!.say!)).toContain('내 조사'));
+  chat.questions.answer(store.listMessages(s.id).at(-1)!.question!.id, 'allow');
+  expect(await allowed).toContain('Deleted');
+  expect(chat.workflows.list(p.id).every((w) => w.sample)).toBe(true);
 });

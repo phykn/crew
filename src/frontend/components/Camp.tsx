@@ -9,6 +9,9 @@ import { createWalkers } from '../camp/walkers.js';
 import type { CampNow } from './CampSide';
 import { calm, createStage, type Walkers } from '../camp/stage/stage';
 
+// Kept while the camp's tab is closed, so nobody walks in anew each time it opens
+let crowd: Walkers | null = null;
+
 // The camp, drawn with WebGL behind the legend; it follows the crew list it is given
 export function Camp({
   members,
@@ -21,11 +24,12 @@ export function Camp({
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const walkers = useRef<Walkers | null>(null);
-  if (!walkers.current) {
-    walkers.current = createWalkers();
+  if (!crowd) {
+    crowd = createWalkers();
     // Known before anyone arrives, who then need not walk in
-    walkers.current.rest(calm.matches);
+    crowd.rest(calm.matches);
   }
+  walkers.current ??= crowd;
   const stage = useRef<ReturnType<typeof createStage> | null>(null);
   // The camp starts once its place has a size, and starts over for a screen of another pixel ratio
   const [shown, setShown] = useState(false);
@@ -45,7 +49,7 @@ export function Camp({
         .filter((m) => m.status === 'hired')
         .map((m) => {
           const work = state?.working[m.key],
-            // 통역 tells the user how a task ended
+            // 리드 tells the user how a task ended
             ended = m.key === 'interpreter' && state?.ended;
           return {
             team: m.key,

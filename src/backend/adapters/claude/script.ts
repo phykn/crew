@@ -43,12 +43,8 @@ export function scriptSdk(file: string): Sdk {
     const cutOff = new Promise<'cut'>((resolve) => (cut = () => resolve('cut')));
     async function* run(): AsyncGenerator<SDKMessage> {
       let failed: string | undefined;
-      for await (const msg of prompt as AsyncIterable<SDKUserMessage>) {
-        // The conductor's judgment reads from its own lines, judge, and passes when none is given
-        const judging = role === 'conductor' && JSON.stringify(msg.message.content).includes('Your step: judge.');
-        const turn = judging
-          ? (script.judge?.shift() ?? { structured: { summary: 'pass', body: '', decision: 'done' } })
-          : script[role]?.shift();
+      for await (const _msg of prompt as AsyncIterable<SDKUserMessage>) {
+        const turn = script[role]?.shift();
         if (!turn) throw new Error(`no scripted turn left for ${role}`);
         const result = turn.call
           ? ((await tools.get(turn.call.name)!(turn.call.input)) as { content: { text: string }[] })

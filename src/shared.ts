@@ -41,8 +41,8 @@ export const Names = z.object({
   modes: z.record(z.string(), z.string()),
 });
 export type Names = z.infer<typeof Names>;
-// What the menu asks of the window: a tab to show, or something to do there
-export const TABS = ['chat', 'log', 'memory', 'workflow', 'connect'] as const;
+// What the menu asks of the window: a screen to show, in the order the list on the left has them, or something to do there
+export const TABS = ['chat', 'crew', 'log', 'memory', 'workflow', 'connect'] as const;
 export type Tab = (typeof TABS)[number];
 export const COMMANDS = [...TABS, 'newSession', 'openFolder', 'sessions', 'message'] as const;
 export type Command = (typeof COMMANDS)[number];
@@ -80,10 +80,10 @@ export const MenuWords = z.record(
   z.string(),
 );
 export type MenuWords = z.infer<typeof MenuWords>;
-// How the user left the window's own parts: the camp's share of it, beside the panel and over it, and whether the crew's board is open
+// How the user left the window's own parts: the task board's share of it, beside the panel and over it, and whether the crew's list is open
 export const View = z.object({
-  split: z.number().min(0).max(100).optional(),
-  stacked: z.number().min(0).max(100).optional(),
+  board: z.number().min(0).max(100).optional(),
+  boardStacked: z.number().min(0).max(100).optional(),
   legend: z.boolean().optional(),
 });
 export type View = z.infer<typeof View>;
@@ -108,3 +108,6 @@ export const baseKey = (key: string) => key.split('-')[0];
 
 // A task in these states is being driven: it can be stopped, and what is added to it joins without a new drive
 export const ACTIVE: readonly TaskStatus[] = ['queued', 'running', 'reviewing', 'fixing', 'waiting'];
+
+// The kind of a task whose steps the lead chose itself, rather than a saved workflow
+export const LED = 'led';

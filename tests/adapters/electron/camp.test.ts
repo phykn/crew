@@ -32,9 +32,9 @@ test('the record plays in the camp: assignment, work, request, waiting, failure,
   const held: Turn = (p, o) =>
     new Promise((r) => (release = () => r(handback('c', { summary: '계획' })(p, o) as never)));
   const { store, fake, chat, p, s } = openChat({
-    지휘: [held],
+    계획: [held],
     '코드 검토': [handback('r', { summary: '반려', verdict: 'rework', points: ['x'] })],
-    통역: [reply('보고')],
+    리드: [reply('보고')],
   });
   const keys = ['interpreter', 'conductor', 'reviewer', 'proofreader'];
   const w = createWalkers();
@@ -52,11 +52,11 @@ test('the record plays in the camp: assignment, work, request, waiting, failure,
   feed(w);
 
   chat.tasks.start(s.id, 'code', '검색', 'r');
-  await vi.waitFor(() => expect(fake.calls.some((c) => c.role === '지휘')).toBe(true));
+  await vi.waitFor(() => expect(fake.calls.some((c) => c.role === '계획')).toBe(true));
   const st = feed(w);
   expect(st.working.conductor).toMatchObject({ step: '계획' });
   expect(w.people.get('conductor')!.room.doing).toBe('계획 중');
-  // 통역 walks over to hand the work out
+  // 리드 walks over to hand the work out
   expect(w.people.get('interpreter')!.path.at(-1)?.say?.text).toContain('업무 배정');
 
   const q = chat.questions.choose(s.id, { code: 'card.whichTask' }, ['a', 'b']);
@@ -84,7 +84,7 @@ test('the record plays in the camp: assignment, work, request, waiting, failure,
   expect(said(w, 'reviewer')).toBe('수정 요청');
   store.writeTaskStatus(1, 'done', '', { code: 'task.done', title: '검색' });
   feed(w);
-  // The report stays over 통역 for as long as the state says so, and the fire answers it
+  // The report stays over 리드 for as long as the state says so, and the fire answers it
   expect(campState(chat, s.id).ended).toBe('report');
   expect(w.mood).toMatchObject({ kind: 'report' });
 
@@ -132,10 +132,10 @@ test('scenes come from what a line records, not its words: a passing step that m
   expect(campState(chat, s.id, read.last)).toMatchObject({ log: [], last: read.last });
 });
 
-test('a run without a step shows its member at work too: 통역 answering, 기록 keeping the record, a colleague asked', async () => {
+test('a run without a step shows its member at work too: 리드 answering, 기록 keeping the record, a colleague asked', async () => {
   const release: (() => void)[] = [];
   const held: Turn = (p, o) => new Promise((r) => release.push(() => r(reply('답')(p, o) as never)));
-  const { chat, store, p, s } = openChat({ 통역: [held], 기록: [held], 조사: [held] });
+  const { chat, store, p, s } = openChat({ 리드: [held], 기록: [held], 조사: [held] });
   const member = (key: string) => store.readMember(p.id, key);
   chat.send(s.id, '안녕');
   const task = openTask(store, chat, s.id, p.id);

@@ -4,7 +4,6 @@
   z-index: var(--z-overlay);
   background: var(--surface-veil);
 }
-/* Wood frame: 3px wood with a dark rim */
 .ui-dialog {
   position: fixed;
   top: 50%;
@@ -13,12 +12,10 @@
   max-height: var(--h-dialog-max);
   overflow: auto;
   padding: var(--sp-4);
-  background: var(--surface-frame);
-  border: var(--bw-frame) solid var(--frame);
-  border-radius: var(--r);
-  box-shadow:
-    0 0 0 var(--bw-frame) var(--frame-rim),
-    var(--shadow-float);
+  background: var(--surface-page);
+  border: var(--bw) solid var(--border-control);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-float);
   color: var(--text);
   transform: translate(-50%, -50%);
 }
@@ -49,7 +46,7 @@
   gap: var(--sp-2);
   margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)) 0;
   padding: var(--sp-4) var(--sp-4) var(--sp-3);
-  background: var(--surface-frame);
+  background: var(--surface-page);
 }
 .ui-dialog-title {
   min-width: 0;
@@ -60,7 +57,6 @@
   color: var(--text-heading);
   font: var(--type-title);
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 /* What follows the title, such as a close button, keeps to the right edge */
 .ui-dialog-head > :last-child:not(:first-child) {
@@ -72,7 +68,7 @@
   z-index: 1;
   margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
   padding: var(--sp-2) var(--sp-4) var(--sp-4);
-  background: var(--surface-frame);
+  background: var(--surface-page);
 }
 .ui-dialog-actions {
   display: flex;

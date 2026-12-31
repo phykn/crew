@@ -1,4 +1,4 @@
-/* Farm-menu look: parchment in wood frames, flat pastel fills, no gradients. Every value comes from tokens.css;
+/* Warm paper: a list on parchment, a page beside it, and white sheets on that, parted by hairlines. Every value comes from tokens.css;
    shared shapes are defined once in the first section and the parts below only add what differs */
 
 /* Areas still scroll by wheel, touch, and keys; the bars only took room */
@@ -14,15 +14,15 @@ body,
 }
 /* What takes the keyboard without being a part, such as a list that scrolls, rings inside its own edge */
 :focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: calc(-1 * var(--bw));
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--bw-ring));
 }
 body {
   overflow: hidden;
-  background: var(--surface-app);
+  background: var(--surface-page);
   color: var(--text);
   font: var(--type-ui);
-  /* Bold in the pixel face is its shadow alone; the browser must not thicken it as well */
+  /* The pixel face has no bold worth drawing, and the browser must not thicken it */
   font-synthesis-weight: none;
   /* Korean wraps between words, not inside one; a word too long for its box still breaks */
   word-break: keep-all;
@@ -37,23 +37,10 @@ body {
 .log-text,
 .log-detail,
 .note-body {
-  --bold: none;
   font-family: var(--font-text);
-  text-shadow: none;
 }
 code {
-  --bold: none;
   font-family: var(--font-code);
-}
-/* What a browser makes bold on its own */
-b,
-strong,
-h1,
-h2,
-h3,
-h4,
-th {
-  text-shadow: var(--bold);
 }
 /* The words of a log line, a step over the labels beside them */
 .log-text {
@@ -76,7 +63,9 @@ th {
 .answer-card,
 .composer,
 .usage,
+.log-sheet,
 .log-detail,
+.note,
 .changes-list,
 .wiki-toc,
 .wiki-doc,
@@ -113,7 +102,6 @@ th {
 .tree-name {
   color: var(--text-heading);
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 /* Tags: small colored labels */
 .task-pill,
@@ -122,11 +110,6 @@ th {
   padding: 0 var(--sp-1);
   border-radius: var(--r-sm);
   font: var(--type-label);
-}
-/* Rows split by a dashed line */
-.task-card + .task-card,
-.note {
-  border-top: var(--bw) dashed var(--border-subtle);
 }
 
 /* Scroll cues: an edge with more past it fades out, and one with nothing past it does not */
@@ -150,6 +133,7 @@ th {
     --fade-end: var(--sp-4);
   }
 }
+.board-list,
 .messages,
 .chat-start,
 .answer-what,
@@ -177,6 +161,7 @@ th {
 }
 
 /* Lists without bullets */
+.board-group ul,
 .legend-list,
 .log-list,
 .wiki-toc,
@@ -201,14 +186,14 @@ th {
   height: 100%;
 }
 
-/* Title strip: plain parchment, so the campfire's dark logs show; no bottom line, since the system's window buttons cover its right end */
+/* Title strip: parchment light enough for the campfire's dark logs; its line is the body's, since the system's window buttons would cover one here */
 .titlebar {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   height: var(--h-title);
   padding: 0 var(--sp-4);
-  background: var(--surface-frame);
+  background: var(--surface-title);
   color: var(--text-heading);
   -webkit-app-region: drag;
 }
@@ -232,12 +217,10 @@ th {
   gap: var(--sp-2);
 }
 .titlebar .title {
-  font: var(--type-title);
-  font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
+  font: var(--type-brand);
 }
 .titlebar .version {
-  color: var(--text-emphasis);
+  color: var(--text-muted);
   font: var(--type-label);
 }
 /* Beside the window's own buttons: the overlay's box says where they start, on the right on Windows and the left on a Mac */
@@ -268,15 +251,128 @@ th {
   flex: 1;
   display: flex;
   min-height: 0;
-  background: var(--emphasis);
+  border-top: var(--bw) solid var(--border-control);
 }
-/* The camp gives way first, so the panel keeps its minimum in a window too narrow for both shares */
-.camp {
-  position: relative;
-  flex: 0 1 var(--camp-share);
+/* The one way to every screen: the project, the lead, the project's tasks, and the tools at its foot; it gives way first, so the panel keeps its minimum in a window too narrow for both shares */
+.board {
+  display: flex;
+  flex: 0 1 var(--board-share);
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  background: var(--surface-frame);
+}
+/* What the list holds is a card each, so where one ends shows without pointing at it */
+.board-item {
+  flex: none;
+  background: var(--surface-sheet);
+  border: var(--bw) solid var(--border-subtle);
+  border-radius: var(--r);
+}
+.board-item[data-open] {
+  border-color: var(--emphasis);
+}
+.board-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-1) 0;
+}
+/* The tools stand apart from the tasks, however far the list goes */
+.board-tools {
+  flex: none;
+  padding-top: var(--sp-2);
+  border-top: var(--bw) solid var(--border-subtle);
+}
+.board-group h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0 var(--sp-2) var(--sp-1);
+  color: var(--text-muted);
+  font: var(--type-label);
+  font-weight: var(--fw-bold);
+}
+.board-group[data-tone='wait'] h2 {
+  color: var(--status-wait-text);
+}
+.board-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.board-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+.board-group[data-tone='wait'] .board-item:not([data-open]) {
+  background: var(--status-wait-bg);
+  border-color: var(--status-wait-edge);
+}
+.board-head,
+.board-work {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.board-name {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-row[data-over] .board-name,
+.board-time,
+.board-from,
+.board-note {
+  color: var(--text-muted);
+}
+.board-time,
+.board-from,
+.board-work {
+  font: var(--type-label);
+}
+/* The question or the reason in two lines at most; its window shows it whole */
+.board-note {
+  display: -webkit-box;
+  overflow: hidden;
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-normal);
+  line-height: var(--lh-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.board-from {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-empty {
+  margin: 0;
+  padding: var(--sp-2);
+  color: var(--text-muted);
+  font-family: var(--font-text);
+  line-height: var(--lh-text);
+}
+.board-more {
+  margin-left: var(--sp-2);
+}
+/* The camp and the crew's list, in a tab of their own */
+.camp {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  overflow: hidden;
   background: var(--surface-camp);
+  border-radius: var(--r-sm);
 }
 .camp-canvas {
   position: absolute;
@@ -294,24 +390,31 @@ th {
   flex-direction: column;
   gap: var(--sp-3);
   min-width: var(--w-panel-min);
-  padding: var(--sp-4);
-  background: var(--surface-frame);
-  border-left: var(--bw-frame) solid var(--frame);
+  padding: var(--sp-2) var(--sp-4) var(--sp-4);
+  background: var(--surface-page);
 }
 
-.project-bar {
-  display: flex;
-  gap: var(--sp-2);
-}
-
-/* The folder lines up with the first two tabs below it; the session, named after what was asked and so the longer of the two, takes the rest, and the folder gives way once the session would be shorter than its minimum */
 .project-picker {
-  flex: 0 1 calc(2 * var(--w-tab) + var(--sp-1));
+  flex: none;
   min-width: 0;
+}
+/* Over the conversation, on its column: which one this is, and a fresh one beside it */
+.session-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  width: 100%;
+  max-width: var(--w-talk);
+  margin-inline: auto;
 }
 .session-picker {
-  flex: 1 0 var(--w-session-min);
+  flex: 0 1 auto;
   min-width: 0;
+}
+.session-new {
+  flex: none;
 }
 /* Two lines of a long name tell it from the others */
 .session-name {
@@ -337,7 +440,7 @@ th {
   font: var(--type-label);
 }
 
-/* Tabs and their frame: the one 3px frame in the panel */
+/* The list and the page it opens */
 .tabs {
   flex: 1;
   display: flex;
@@ -347,8 +450,8 @@ th {
 .tab-icon,
 .tab-icon svg {
   display: block;
-  width: var(--icon-lg);
-  height: var(--icon-lg);
+  width: var(--icon-md);
+  height: var(--icon-md);
 }
 .tab-body {
   flex: 1;
@@ -379,9 +482,15 @@ th {
   min-width: 0;
 }
 
-/* The sheets scroll past a short window */
+/* The sheets scroll past a short window, and keep to a column as the talk does */
 .connections {
   overflow-y: auto;
+  padding-bottom: var(--sp-1);
+}
+.connections > * {
+  width: 100%;
+  max-width: var(--w-talk);
+  margin-inline: auto;
 }
 /* Connections: one sheet per service, its name and state on top, its key below; the one in use is edged in the emphasis colour */
 .connection {
@@ -394,24 +503,32 @@ th {
 .connection[data-active] {
   border-color: var(--emphasis);
 }
+/* A badge is taller than the name in some fonts, so the line is as tall with one as without */
 .connection-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
+  min-height: var(--h-sm);
 }
 .connection-head h3 {
   margin: 0;
   font: var(--type-ui);
+  font-weight: var(--fw-bold);
 }
 .connections-intro {
   flex: none;
-  margin: 0;
-  --bold: none;
+  margin-block: 0;
   font-family: var(--font-text);
   line-height: var(--lh-text);
 }
 .connection-how,
+.member-hint,
+/* It belongs to the model over it, not to what the member may do below */
+.member-hint {
+  margin-bottom: var(--sp-3);
+  color: var(--text-muted);
+}
 .connection-status {
   margin: 0;
   font-family: var(--font-text);
@@ -456,6 +573,15 @@ th {
   gap: 0;
   /* What it holds folds up when it is short, whatever made it so */
   container: chat / size;
+}
+/* Lines too long to follow tire the eye, so in a wide window the talk keeps to a column in the middle */
+.chat > * {
+  width: 100%;
+  max-width: var(--w-talk);
+  margin-inline: auto;
+}
+.chat[hidden] {
+  display: none;
 }
 .conversation {
   position: relative;
@@ -559,6 +685,35 @@ th {
   flex-direction: column;
   align-items: flex-start;
 }
+/* A task's window: how the task stands, and what each member said and handed in */
+.talk-who {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-1);
+  font: var(--type-label);
+}
+/* What happened to the task, between what people say */
+.talk-news {
+  align-self: center;
+  max-width: var(--w-bubble-max);
+  margin: 0;
+  color: var(--text-muted);
+  font: var(--type-label);
+  line-height: var(--lh-text);
+  text-align: center;
+}
+.task-window .log-detail {
+  margin: var(--sp-1) 0 0;
+}
+.talk-box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+}
+.talk-box .composer-text {
+  flex: 1;
+}
 /* Under an answer: the copy icon, then when it came */
 .message-foot {
   display: flex;
@@ -595,18 +750,18 @@ th {
 }
 .bubble {
   padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--bw) var(--r-lg) var(--r-lg) var(--r-lg);
+  border-radius: var(--r-sm) var(--r-lg) var(--r-lg) var(--r-lg);
   line-height: var(--lh-text);
   white-space: pre-wrap;
 }
 .message.user .bubble {
   background: var(--status-info-bg);
   border-color: var(--status-info-edge);
-  border-radius: var(--r-lg) var(--bw) var(--r-lg) var(--r-lg);
+  border-radius: var(--r-lg) var(--r-sm) var(--r-lg) var(--r-lg);
 }
 .bubble code,
 .md code {
-  padding: var(--bw-thin) var(--sp-1);
+  padding: var(--bw) var(--sp-1);
   background: var(--highlight);
   border-radius: var(--r-sm);
   color: var(--text-heading);
@@ -636,7 +791,6 @@ th {
   color: var(--text-heading);
   font-size: inherit;
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 .md > h4:not(:first-child) {
   margin-top: var(--sp-1);
@@ -696,7 +850,7 @@ th {
 }
 .md :is(th, td) {
   padding: var(--sp-1) var(--sp-2);
-  border: var(--bw-thin) solid var(--border-subtle);
+  border: var(--bw) solid var(--border-subtle);
   /* Words stay whole, however narrow the table's other columns make theirs */
   overflow-wrap: normal;
   text-align: left;
@@ -725,6 +879,10 @@ th {
   border-color: var(--border-control);
   border-radius: var(--r-lg);
 }
+/* The color of what waits on the user in the list, so the two are seen as one */
+.answer-card:not([data-answered]) {
+  border-color: var(--status-wait-edge);
+}
 .answer-prompt {
   padding: var(--sp-3);
   border-bottom: var(--bw) dashed var(--border-subtle);
@@ -743,11 +901,17 @@ th {
   white-space: pre-wrap;
 }
 .answer-options {
-  /* One option per line, so long options stay inside the card */
+  /* Short options share a line, and a long one takes its own */
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: var(--sp-2);
   padding: var(--sp-3);
+}
+.answer-options > * {
+  flex: 1 1 auto;
+}
+.answer-options > :is(.answer-hint, .answer-words) {
+  flex-basis: 100%;
 }
 .answer-hint {
   margin: 0;
@@ -769,7 +933,6 @@ th {
   padding: var(--sp-2) var(--sp-3);
   color: var(--action-primary-edge);
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 /* The words take the box's whole width and grow upward; the buttons keep one row under them */
 .composer {
@@ -864,38 +1027,17 @@ th {
   opacity: 0.7;
 }
 
-/* Pinned tasks: a notice strip, rows split by lines instead of boxed */
-.task-cards {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  max-height: var(--h-tasks-max);
-  overflow-y: auto;
-  margin: 0 0 var(--sp-2);
-  padding: var(--sp-1) var(--sp-3);
-  background: var(--highlight);
-  border: var(--bw) solid var(--border-control);
-  border-radius: var(--r);
-}
-.task-count {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  margin: 0;
-  background: var(--highlight);
-  color: var(--text-muted);
-  font: var(--type-label);
-}
 .task-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-2) 0;
-}
-/* A card that is not the open one keeps to one line, cutting its title */
-.task-card:not([data-full]) {
-  flex-wrap: nowrap;
+  flex: none;
+  margin-bottom: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface-sheet);
+  border: var(--bw) solid var(--border-subtle);
+  border-radius: var(--r-lg);
 }
 .task-icon {
   flex: none;
@@ -918,31 +1060,36 @@ th {
 }
 .task-title {
   flex: 1;
+  margin: 0;
+  font: var(--type-ui);
   min-width: 0;
   overflow: hidden;
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .task-pill {
   flex: none;
-  padding: var(--bw) var(--sp-2);
+  padding: var(--bw-ring) var(--sp-2);
   background: var(--status-ok-bg);
-  border: var(--bw) solid var(--action-primary-edge);
+  box-shadow: 0 0 0 var(--bw) var(--status-ok-edge);
   color: var(--status-ok-text);
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 .task-pill[data-tone='wait'] {
   background: var(--status-wait-bg);
-  border-color: var(--status-wait-edge);
+  box-shadow: 0 0 0 var(--bw) var(--status-wait-edge);
   color: var(--status-wait-text);
 }
 .task-pill[data-tone='stop'] {
   background: var(--status-bad-bg);
-  border-color: var(--status-bad);
+  box-shadow: 0 0 0 var(--bw) var(--status-bad);
   color: var(--status-bad-text);
+}
+.task-pill[data-tone='done'] {
+  background: var(--surface-control);
+  box-shadow: 0 0 0 var(--bw) var(--border-subtle);
+  color: var(--text-muted);
 }
 .task-pill[data-tone='work']::before,
 .doing::before {
@@ -951,8 +1098,9 @@ th {
   width: var(--mark-sm);
   height: var(--mark-sm);
   margin-right: var(--sp-1);
-  vertical-align: var(--bw-thin);
+  vertical-align: var(--bw);
   background: var(--action-primary-edge);
+  border-radius: 50%;
   animation: blink var(--t-blink) steps(2) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -966,8 +1114,8 @@ th {
     opacity: 0;
   }
 }
-/* The open card gives its title a line of its own */
-.task-card[data-full] > .task-head {
+/* The title has a line of its own */
+.task-card:has(> .task-story) > .task-head {
   flex-basis: 100%;
 }
 /* Under the title, beside the buttons: how far it is, who is at work, and what they are doing */
@@ -1025,7 +1173,7 @@ th {
   .task-story {
     display: none;
   }
-  .task-card[data-full] > .task-head {
+  .task-card:has(> .task-story) > .task-head {
     flex-basis: auto;
   }
   .chat-start-body {
@@ -1081,14 +1229,14 @@ th {
   /* A wider gap between role and nickname than between the other columns, so the two names read apart */
   padding-right: var(--sp-2);
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 .hired-dot {
   width: var(--mark);
   height: var(--mark);
   /* A member's own tag color, set on the row; one with none keeps the hired green */
   background: var(--tag, var(--action-primary-bg));
-  border: var(--bw-thin) solid var(--frame-rim);
+  border: var(--bw) solid var(--frame-rim);
+  border-radius: 50%;
 }
 .legend-row[data-unhired] .hired-dot {
   background: transparent;
@@ -1195,7 +1343,6 @@ th {
 }
 .changes-total,
 .file-size {
-  --bold: none;
   font-family: var(--font-code);
   font-size: var(--fs-xs);
 }
@@ -1222,7 +1369,6 @@ th {
   font-size: var(--fs-sm);
 }
 .file-row .file-folder {
-  --bold: none;
   font-weight: var(--fw-normal);
   color: var(--text-muted);
   font-family: var(--font-code);
@@ -1487,12 +1633,10 @@ th {
   border-bottom: var(--bw) solid var(--border-subtle);
   color: var(--text-muted);
   font-weight: var(--fw-normal);
-  text-shadow: none;
 }
 .usage tfoot :is(th, td) {
   border-top: var(--bw) solid var(--border-subtle);
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 .usage-note {
   margin: 0;
@@ -1503,6 +1647,12 @@ th {
 .wiki-change time {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+.log-sheet {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: var(--sp-1);
 }
 .log-list {
   line-height: var(--lh-text);
@@ -1579,14 +1729,14 @@ th {
 }
 .log-who {
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
 }
 .log-row[data-kind='status'] .log-text {
   color: var(--text-muted);
 }
 .log-detail {
-  margin: var(--sp-1) 0 var(--sp-2) var(--sp-2);
+  margin: var(--sp-1) var(--sp-2) var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-page);
   font-size: var(--fs-sm);
 }
 .log-detail section > h4 {
@@ -1594,7 +1744,6 @@ th {
   color: var(--text-muted);
   font: var(--type-label);
   font-weight: var(--fw-normal);
-  text-shadow: none;
 }
 .log-detail section > ul {
   margin: 0;
@@ -1616,6 +1765,10 @@ th {
 }
 .log-body {
   margin: var(--sp-2) 0 0;
+}
+.log-detail > :first-child,
+.log-detail > :first-child > h4 {
+  margin-top: 0;
 }
 
 /* Memory: toolbar, then the document filling the tab, then its changes */
@@ -1830,15 +1983,15 @@ th {
 }
 /* Each member's notes under one heading */
 .notes {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: var(--sp-3);
   overflow-y: auto;
 }
 .note {
-  padding: var(--sp-3) 0;
-}
-.note:first-child {
-  padding-top: 0;
-  border-top: none;
+  flex: none;
+  padding: var(--sp-3);
 }
 .note-head {
   display: flex;
@@ -1867,13 +2020,12 @@ th {
 /* Workflow tab */
 .workflow-view {
   gap: var(--sp-2);
-  background: var(--surface-field);
   container: workflow / size;
 }
 .workflow-pick {
-  display: none;
-  flex: 1;
+  flex: 1 1 14em;
   min-width: 0;
+  max-width: var(--w-menu-max);
 }
 .workflow-note {
   display: flex;
@@ -1884,6 +2036,19 @@ th {
   color: var(--text-muted);
   font-family: var(--font-text);
   font-size: var(--fs-sm);
+}
+.workflow-more {
+  display: flex;
+  gap: var(--sp-3);
+  margin-left: auto;
+}
+.workflow-name {
+  display: grid;
+  margin-top: var(--sp-3);
+  gap: var(--sp-3);
+}
+.workflow-problem {
+  color: var(--status-bad-edge);
 }
 .workflow-note.ok {
   color: var(--status-ok-edge);
@@ -1906,6 +2071,7 @@ th {
 }
 .wiki-graph {
   flex: 1;
+  overflow: hidden;
   border: var(--bw) solid var(--border-subtle);
   border-radius: var(--r);
 }
@@ -1942,8 +2108,8 @@ th {
 }
 /* The library takes the browser's own ring off its nodes */
 .react-flow__node:focus-visible > div {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: var(--bw);
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: var(--bw-ring);
 }
 /* Big dots to drag a link from and onto */
 .workflow-node .react-flow__handle {
@@ -2005,14 +2171,6 @@ th {
 .side-text {
   min-height: var(--h-side-textarea);
   field-sizing: content;
-}
-@container workflow (max-width: 30em) {
-  .workflow-kinds {
-    display: none;
-  }
-  .workflow-pick {
-    display: block;
-  }
 }
 @container workflow (min-width: 42em) {
   .workflow-body {
@@ -2149,16 +2307,16 @@ th {
   white-space: nowrap;
 }
 
-/* A report's changed files sit on their own line under its words */
-.report-files {
+/* The files a task changed, on a line of their own under what can be done about it */
+.task-files {
   display: flex;
+  flex: 1 1 100%;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--sp-1) var(--sp-2);
-  margin-top: var(--sp-2);
   font-size: var(--fs-sm);
 }
-.report-note {
+.task-files-note {
   flex: 1 1 100%;
   margin: 0;
   color: var(--text-muted);
@@ -2238,13 +2396,13 @@ th {
   flex: none;
   width: var(--h-md);
   height: var(--h-md);
-  border: var(--bw-thin) solid var(--border-control);
+  border: var(--bw) solid var(--border-control);
   border-radius: var(--r-sm);
 }
 .gallery-space {
   height: var(--sp-4);
   background: var(--highlight);
-  border: var(--bw-thin) solid var(--border-control);
+  border: var(--bw) solid var(--border-control);
 }
 .gallery-corner,
 .gallery-height {
@@ -2259,20 +2417,30 @@ th {
   height: var(--h-lg);
 }
 
-/* Narrow windows stack like a phone: the camp on top, the panel under it (media queries cannot read tokens); down to a small laptop the two still sit side by side, since a stacked camp is too short to read */
+/* Narrow windows stack like a phone: the task board on top, the panel under it (media queries cannot read tokens); down to a small laptop the two still sit side by side, since a stacked board is too short to read */
 @media (max-width: 800px) {
   .body {
     flex-direction: column;
   }
-  .camp {
-    flex: 0 1 var(--camp-share-stacked);
+  .board {
+    display: grid;
+    flex: 0 1 var(--board-share-stacked);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
     min-height: 0;
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .board-list,
+  .board-tools {
+    grid-column: 1 / -1;
+  }
+  .board-list {
+    align-self: stretch;
   }
   .panel {
     min-width: 0;
     min-height: var(--h-panel-min);
-    border-left: none;
-    border-top: var(--bw-frame) solid var(--frame);
   }
   .legend {
     top: var(--sp-2);
@@ -2297,7 +2465,6 @@ th {
 }
 .no-project p {
   margin: 0;
-  --bold: none;
   font-family: var(--font-text);
   line-height: var(--lh-text);
 }

@@ -72,7 +72,7 @@ export function createWindow(store: Store) {
     // The title bar is drawn by the window itself, like the concept image; the OS keeps only its buttons
     titleBarStyle: 'hidden',
     // --surface-frame and --text-heading from tokens.css; the main process cannot read CSS
-    titleBarOverlay: { color: '#fbe7bd', symbolColor: '#5c3213', height: 46 },
+    titleBarOverlay: { color: '#dbc9a9', symbolColor: '#4a2f1a', height: 46 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
   });
   if (UNSEEN) {
@@ -85,7 +85,10 @@ export function createWindow(store: Store) {
   win.on('focus', () => win?.flashFrame(false));
   win.on('closed', () => (win = null));
   // A file dropped anywhere but the chat input would otherwise replace the app with that file
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // Loading itself again is let through: Vite asks for it while the page is first read, and a refusal there leaves it dead
+  win.webContents.on('will-navigate', (e) => {
+    if (e.url !== win?.webContents.getURL()) e.preventDefault();
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   // The parts gallery opens only when started for it; the window has no way to get there itself
   const hash = process.env.CREW_GALLERY === '1' ? 'gallery' : '';

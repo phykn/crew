@@ -60,12 +60,12 @@ export function Changes({
   target,
   waiting,
   onClose,
-  onChat,
+  onAnswer,
 }: {
   target: ChangesTarget | null;
   waiting: boolean;
   onClose: () => void;
-  onChat: () => void;
+  onAnswer: () => void;
 }) {
   const [file, setFile] = useState('');
   // Each file's diff once read; null when git kept nothing for it
@@ -229,7 +229,7 @@ export function Changes({
           )}
         </div>
         {waiting && (
-          <Button variant="primary" onClick={onChat}>
+          <Button variant="primary" onClick={onAnswer}>
             {t('diff.answer')}
           </Button>
         )}

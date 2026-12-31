@@ -1,6 +1,5 @@
 import type { Chat } from '../../app/chat';
 import type { StepRun } from '../../domain/records';
-import { JUDGE } from '../../domain/task';
 
 // scene names what plays, for the window to word: a report, a failed task, a note or its answer, a failed step, a redo
 type CampLine = {
@@ -31,9 +30,7 @@ export function campState(chat: Chat, sessionId: number, after?: number) {
     tasks[key] = r.taskId;
     last[key] = r.status;
     if (r.status !== 'running') continue;
-    const step =
-      store.readTask(r.taskId).workflow.steps.find((s) => s.id === r.stepId)?.label ??
-      (r.stepId === JUDGE ? chat.tasks.judgeStep().label : r.stepId);
+    const step = store.readTask(r.taskId).workflow.steps.find((s) => s.id === r.stepId)?.label ?? r.stepId;
     working[key] = { step, since: r.startedAt };
   }
   for (const a of chat.runs.active) {

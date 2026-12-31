@@ -1,6 +1,6 @@
 {
   "kind": "code",
-  "use": "Change code in the project: the conductor's plan, its review, the coder's change, then code review and tests side by side. A small change skips the plan and its review.",
+  "use": "Change code in the project: the planner's plan, its review, the coder's change, then code review and tests side by side. For a change large enough to need all of them.",
   "steps": [
     {
       "id": "plan",

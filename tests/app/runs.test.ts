@@ -3,7 +3,7 @@ import { NOT_HIRED, skipped } from '../../src/backend/domain/records';
 import { openChat, reply } from '../support';
 
 test('a model change starts a fresh Claude session that is handed the conversation', async () => {
-  const { store, fake, chat, p, s } = openChat({ 통역: [reply('안녕하세요', 'claude-a'), reply('네', 'claude-b')] });
+  const { store, fake, chat, p, s } = openChat({ 리드: [reply('안녕하세요', 'claude-a'), reply('네', 'claude-b')] });
   await chat.send(s.id, '첫 질문');
   store.updateMember(store.readMember(p.id, 'interpreter').id, { model: 'opus' });
   await chat.send(s.id, '두 번째');
@@ -28,7 +28,7 @@ test('a member let go while queued does not run, and hiring again keeps them', a
 test('the busy feed says when the first run starts and the last one ends, so the computer stays awake in between', async () => {
   const busy: unknown[] = [];
   const { chat, s } = openChat(
-    { 통역: [reply('네')] },
+    { 리드: [reply('네')] },
     { emit: (channel, payload) => channel === 'busy' && busy.push(payload) },
   );
   await chat.send(s.id, '안녕');

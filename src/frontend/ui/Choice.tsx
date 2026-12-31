@@ -1,11 +1,12 @@
 import * as Select from '@radix-ui/react-select';
 import type { ReactNode } from 'react';
 import { Chevron } from '../components/Icons';
-import { SelectItem, SelectMenu } from './Menu';
+import { SelectGroup, SelectItem, SelectMenu } from './Menu';
 import './Choice.css';
 
 // A hint shows only in the open menu, so the closed control stays one word
-type Option = { value: string; label: string; hint?: string };
+// group: the heading it stands under; options of one group follow one another
+type Option = { value: string; label: string; hint?: string; group?: string };
 type Size = 'sm' | 'md' | 'lg';
 
 // The closed control; a screen with its own menu (projects, sessions) puts it in its own Select.Root.
@@ -67,6 +68,12 @@ export function Choice({
   wide?: boolean;
   title?: string;
 }) {
+  const item = (o: Option) => (
+    <SelectItem key={o.value} value={o.value} hint={o.hint}>
+      {o.label}
+    </SelectItem>
+  );
+  const groups = [...new Set(options.map((o) => o.group))];
   return (
     <Select.Root value={value} onValueChange={onChange}>
       <ChoiceTrigger label={label} size={size} wide={wide} title={title}>
@@ -75,11 +82,16 @@ export function Choice({
         </ChoiceValue>
       </ChoiceTrigger>
       <SelectMenu>
-        {options.map((o) => (
-          <SelectItem key={o.value} value={o.value} hint={o.hint}>
-            {o.label}
-          </SelectItem>
-        ))}
+        {groups.map((g) => {
+          const items = options.filter((o) => o.group === g).map(item);
+          return g ? (
+            <SelectGroup key={g} label={g}>
+              {items}
+            </SelectGroup>
+          ) : (
+            items
+          );
+        })}
       </SelectMenu>
     </Select.Root>
   );

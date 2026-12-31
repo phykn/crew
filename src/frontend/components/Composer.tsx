@@ -9,7 +9,7 @@ import { Choice } from '../ui/Choice';
 import { FileInput, TextArea } from '../ui/Field';
 import { ListMenu, ListOption } from '../ui/Menu';
 
-// The window's own commands: typed after a slash, they act here and never reach 통역
+// The window's own commands: typed after a slash, they act here and never reach 리드
 // The label says it in the window's language, since the names are English
 export type Command = { name: string; label: string; run: () => void };
 // What each approval mode lets a member do without asking
@@ -47,7 +47,7 @@ export const Composer = memo(function Composer({
   onStop,
 }: {
   sessionId: number;
-  // 통역 is answering, so a message may wait in line and the answer can be stopped
+  // 리드 is answering, so a message may wait in line and the answer can be stopped
   busy: boolean;
   mode: Mode;
   commands: Command[];
@@ -74,7 +74,7 @@ export const Composer = memo(function Composer({
     command.run();
   }
 
-  // Now joins 통역's answer at once; later waits in line while 통역 is answering
+  // Now joins 리드's answer at once; later waits in line while 리드 is answering
   function send(later = false) {
     if (!ready) return;
     const command = !images.length && commands.find((c) => `/${c.name}` === text);

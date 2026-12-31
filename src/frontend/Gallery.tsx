@@ -20,8 +20,8 @@ import { Toolbar, ToolbarEnd } from './ui/Toolbar';
 import { PencilIcon, TabIcon, TrashIcon } from './components/Icons';
 
 const OPTIONS = [
-  { value: 'a', label: '첫째', hint: '설명이 붙은 항목' },
-  { value: 'b', label: '둘째' },
+  { value: 'a', label: '첫째', hint: '설명이 붙은 항목', group: '한 묶음' },
+  { value: 'b', label: '둘째', group: '다른 묶음' },
 ];
 const noop = () => {};
 
@@ -106,12 +106,14 @@ export function Gallery() {
 
       <Section title="묶기">
         <Row label="tabs">
-          <Tabs value={tab} onValueChange={setTab}>
-            <TabList>
-              <Tab value="a" name="대화" icon={<TabIcon tab="chat" />} />
-              <Tab value="b" name="로그" icon={<TabIcon tab="log" />} waiting />
-            </TabList>
-          </Tabs>
+          <div className="gallery-row">
+            <Tabs value={tab} onValueChange={setTab}>
+              <TabList label="화면">
+                <Tab value="a" name="대화" icon={<TabIcon tab="chat" />} />
+                <Tab value="b" name="로그" icon={<TabIcon tab="log" />} />
+              </TabList>
+            </Tabs>
+          </div>
         </Row>
         <Row label="fold">
           <Fold size="lg" label="크게" open={fold} onOpenChange={setFold}>
@@ -253,7 +255,7 @@ export function Gallery() {
         </Row>
         <Row label="toolbar">
           <div className="gallery-wide">
-            <Toolbar>
+            <Toolbar title="제목">
               <Button pressed>왼쪽</Button>
               <ToolbarEnd>
                 <Button>오른쪽</Button>

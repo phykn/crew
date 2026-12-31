@@ -5,6 +5,11 @@
   gap: var(--sp-2);
   min-height: var(--h-md);
 }
+.ui-toolbar-title {
+  margin: 0 var(--sp-2) 0 0;
+  color: var(--text-heading);
+  font: var(--type-title);
+}
 .ui-toolbar-end {
   display: flex;
   align-items: center;

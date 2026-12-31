@@ -10,6 +10,8 @@
   align-self: flex-start;
   align-items: center;
   gap: var(--sp-1);
+  /* Its words start where the lines over it do; only the highlight reaches past them */
+  margin-left: calc(-1 * var(--sp-1));
   padding: 0 var(--sp-1);
   background: none;
   border: none;
@@ -17,15 +19,14 @@
   color: var(--text-emphasis);
   font: inherit;
   font-weight: var(--fw-bold);
-  text-shadow: var(--bold);
   cursor: pointer;
 }
 .ui-fold-head:hover {
   background: var(--highlight);
 }
 .ui-fold-head:focus-visible {
-  outline: var(--bw) solid var(--focus-ring);
-  outline-offset: var(--bw);
+  outline: var(--bw-ring) solid var(--focus-ring);
+  outline-offset: var(--bw-ring);
 }
 .ui-fold--lg > .ui-fold-head {
   color: var(--text-heading);

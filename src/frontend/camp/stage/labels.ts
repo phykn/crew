@@ -4,7 +4,7 @@ import { COLOR as C, FONT } from '../palette.js';
 import { headTop } from '../figure.js';
 import type { Box } from './light';
 import type { Person } from './people';
-import { type Rect, placeTags, type Tag } from './tags';
+import { type Placed, type Rect, placeTags, type Tag } from './tags';
 import { t } from '../../lang';
 
 // The pixel font is drawn on a 12 by 12 grid, so it is crisp only at whole multiples of that on the screen
@@ -88,6 +88,8 @@ class Label {
   said: Text;
   // When something newly said, or a ✓ that just came, last popped out
   popped = -Infinity;
+  // Where round the head it stood last
+  spot: number | undefined;
   // A tag made for someone already speaking, as on a resize, says nothing new
   fresh = true;
   // What was last said, without the minutes, which only count on
@@ -163,7 +165,7 @@ export function createLabels(layer: Container, box: Box) {
     p: Person,
     l: Label,
     f: Offset,
-    to: Rect,
+    to: Placed,
     { said, kind }: ReturnType<typeof word>,
     now: number,
     part: number,
@@ -234,6 +236,8 @@ export function createLabels(layer: Container, box: Box) {
         if (x < view.l || x > view.r || y < view.t || y > view.b) continue;
         const first = p.room.team === hovered,
           words = word(p, l, first, now, still);
+        // Names that walk about with everyone draw the eye for nothing: one shows while it says something or is pointed at
+        if (!words.said && !first && !l.check.visible) continue;
         worded.set(p, words);
         tags.push({
           key: p,
@@ -245,14 +249,18 @@ export function createLabels(layer: Container, box: Box) {
           first,
           status: words.status,
           gives: !words.status && !first && !l.check.visible,
+          spot: l.spot,
           depth: p.x + p.y,
         });
       }
       const m = 2 * px,
         room = { l: view.l + m, r: view.r - m, t: view.t + m, b: view.b };
       let lively = false;
-      for (const [p, to] of placeTags(tags, room, keepOut))
-        if (show(p, labels.get(p)!, iso(p.x, p.y), to, worded.get(p)!, now, part)) lively = true;
+      for (const [p, to] of placeTags(tags, room, keepOut)) {
+        const l = labels.get(p)!;
+        l.spot = to.spot;
+        if (show(p, l, iso(p.x, p.y), to, worded.get(p)!, now, part)) lively = true;
+      }
       for (const [p, l] of labels) {
         // Out of sight a tag keeps no place to glide from
         if (!l.root.visible) p.tag = undefined;

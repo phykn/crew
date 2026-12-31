@@ -39,7 +39,10 @@ test('selects an explicit OpenCode model and keeps the current one when another 
     .mockResolvedValueOnce(unavailable);
   await expect(chat.connections.useOpenCode(model.id)).resolves.toEqual({ ok: true });
   expect(chat.connections.engine()).toBe('opencode');
-  expect(chat.connections.model('opencode', 'sonnet')).toBe(model.id);
+  expect(chat.connections.model('opencode', { model: 'sonnet', openModel: null })).toBe(model.id);
+  // One given a model of its own runs on that, and on Claude still on its Claude model
+  expect(chat.connections.model('opencode', { model: 'sonnet', openModel: 'ollama/other' })).toBe('ollama/other');
+  expect(chat.connections.model('claude', { model: 'sonnet', openModel: 'ollama/other' })).toBe('sonnet');
   await expect(chat.connections.useOpenCode('ollama/missing')).resolves.toEqual(unavailable);
   expect(chat.connections.localModel()).toBe(model.id);
   expect(models.mock.calls).toEqual([[model.id], ['ollama/missing']]);
@@ -53,7 +56,7 @@ test('the connection in use is known to work or not from its checks and its runs
   const topics: string[] = [];
   const noLogin = fails('Not logged in', { error: 'authentication_failed' });
   const { chat, s } = openChat(
-    { 통역: [reply('1'), reply('2'), noLogin, limited(), reply('3')] },
+    { 리드: [reply('1'), reply('2'), noLogin, limited(), reply('3')] },
     { emit: (channel, e) => channel === 'changed' && topics.push((e as { topic: string }).topic) },
   );
   const now = () => {

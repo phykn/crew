@@ -4,157 +4,180 @@ import type { ListedProject, ListedSession, Project, Session } from '../../backe
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ChoiceTrigger, ChoiceValue } from '../ui/Choice';
-import { SelectItem, SelectMenu, SelectSeparator } from '../ui/Menu';
+import { SelectItem, SelectMenu } from '../ui/Menu';
 import type { Waiting } from '../workspace';
-import { ExplorerIcon, FolderIcon } from './Icons';
+import { FolderIcon, PlusIcon } from './Icons';
 import { SessionState, inOrder, sessionLabel } from './SessionState';
 import { t } from '../lang';
 import { keyOf, withKey } from '../keys';
 
 const OPEN = 'open';
-const NEW = 'new';
+const MANAGE = 'manage';
 
-type Props = {
+const Shortcut = () => (
+  <kbd className="shortcut" aria-hidden="true">
+    {keyOf('openFolder')}
+  </kbd>
+);
+
+// After a pick the message box takes the focus, and the picker must not take it back; words typed there would pick again
+function usePick() {
+  const picked = useRef(false);
+  return {
+    opening: () => void (picked.current = false),
+    closing: (e: Event) => picked.current && e.preventDefault(),
+    pick: (go: () => void) => {
+      picked.current = true;
+      go();
+    },
+  };
+}
+
+// The project all the rest of the window is about
+export function ProjectPicker({
+  projects,
+  project,
+  waiting,
+  onProject,
+  onOpenFolder,
+  onOpenList,
+  onManage,
+}: {
   projects: ListedProject[];
   project: Project | null;
-  sessions: ListedSession[];
-  session: Session | null;
   waiting: Waiting[];
-  // The session list, which a key opens too
-  listing: boolean;
-  onListing: (open: boolean) => void;
   onProject: (p: Project) => void;
   onOpenFolder: () => void;
   onOpenList: () => void;
-  onSession: (s: Session) => void;
-  onNewSession: () => void;
-  onExplorer: () => void;
-};
-
-const marked = (name: string, waiting: boolean) => (waiting ? t('tab.waiting', { name }) : name);
-
-export function ProjectBar(props: Props) {
-  const { projects, project, sessions, session, waiting } = props;
-  const [order, setOrder] = useState<number[]>([]);
-  const others = inOrder(
-    sessions.filter((s) => s.id !== session?.id),
-    (s) => s.id,
-    order,
-  );
-  const [shown, setShown] = useState(false);
-  if (props.listing !== shown) {
-    setShown(props.listing);
-    if (props.listing) setOrder(sessions.map((s) => s.id));
-  }
-  // After a pick the message box takes the focus, and the picker must not take it back; words typed there would pick another session
-  const picked = useRef(false);
-  const closing = (e: Event) => picked.current && e.preventDefault();
-  const pick = (go: () => void) => {
-    picked.current = true;
-    go();
-  };
+  onManage: () => void;
+}) {
+  const { opening, closing, pick } = usePick();
+  const managing = useRef(false);
   const waits = (id: number) => waiting.some((w) => w.project.id === id);
   const elsewhere = waiting.some((w) => w.project.id !== project?.id);
-  const beside = waiting.some((w) => w.project.id === project?.id && w.session.id !== session?.id);
   return (
-    <div className="project-bar">
-      <Select.Root
-        value={project ? String(project.id) : ''}
-        onOpenChange={(o) => {
-          if (!o) return;
-          picked.current = false;
-          props.onOpenList();
+    <Select.Root
+      value={project ? String(project.id) : ''}
+      onOpenChange={(o) => {
+        if (!o) return;
+        opening();
+        onOpenList();
+      }}
+      onValueChange={(v) => {
+        if (v === MANAGE) return void (managing.current = true);
+        pick(() => (v === OPEN ? onOpenFolder() : onProject(projects.find((p) => String(p.id) === v)!)));
+      }}
+    >
+      <ChoiceTrigger
+        label={elsewhere ? t('tab.waiting', { name: t('project.label') }) : t('project.label')}
+        size="lg"
+        className="project-picker"
+        title={project?.path}
+        waiting={elsewhere}
+      >
+        <FolderIcon />
+        {/* The value is the title of what is open */}
+        <ChoiceValue>
+          <b>{project?.name ?? t('project.open')}</b>
+        </ChoiceValue>
+      </ChoiceTrigger>
+      <SelectMenu
+        onClosing={(e) => {
+          closing(e);
+          // Once the picker has the focus back, so that closing the list of everything returns there
+          if (managing.current) setTimeout(onManage);
+          managing.current = false;
         }}
-        onValueChange={(v) =>
-          pick(() => (v === OPEN ? props.onOpenFolder() : props.onProject(projects.find((p) => String(p.id) === v)!)))
-        }
+      >
+        {/* The open one is already on the button, so the menu lists only where else to go */}
+        {projects
+          .filter((p) => p.id !== project?.id)
+          .map((p) => (
+            <SelectItem
+              key={p.id}
+              value={String(p.id)}
+              title={p.path}
+              disabled={p.missing}
+              aside={
+                p.missing ? (
+                  <Badge tone="bad">{t('project.missing')}</Badge>
+                ) : (
+                  waits(p.id) && <Badge tone="wait">{t('session.waiting')}</Badge>
+                )
+              }
+            >
+              {p.name}
+            </SelectItem>
+          ))}
+        <SelectItem value={OPEN} action aside={<Shortcut />}>
+          {t('project.openMore')}
+        </SelectItem>
+        {/* It also clears projects whose folder is gone, so it is there with none open */}
+        <SelectItem value={MANAGE} action>
+          {t('tree.title')}
+        </SelectItem>
+      </SelectMenu>
+    </Select.Root>
+  );
+}
+
+// Which of the conversations with 리드 is open, over the conversation itself, and a fresh one
+export function SessionBar({
+  sessions,
+  session,
+  listing,
+  onListing,
+  onSession,
+  onNew,
+}: {
+  sessions: ListedSession[];
+  session: Session;
+  // The list, which a key opens too
+  listing: boolean;
+  onListing: (open: boolean) => void;
+  onSession: (s: Session) => void;
+  onNew: () => void;
+}) {
+  const { opening, closing, pick } = usePick();
+  const [order, setOrder] = useState<number[]>([]);
+  const [shown, setShown] = useState(false);
+  if (listing !== shown) {
+    setShown(listing);
+    if (listing) setOrder(sessions.map((s) => s.id));
+  }
+  return (
+    <div className="session-bar">
+      <Select.Root
+        value={String(session.id)}
+        open={listing}
+        onOpenChange={(o) => {
+          if (o) opening();
+          onListing(o);
+        }}
+        onValueChange={(v) => pick(() => onSession(sessions.find((s) => String(s.id) === v)!))}
       >
         <ChoiceTrigger
-          label={marked(t('project.label'), elsewhere)}
-          size="lg"
-          className="project-picker"
-          title={project?.path}
-          waiting={elsewhere}
+          label={t('session.label')}
+          size="md"
+          className="session-picker"
+          title={withKey(sessionLabel(session), 'sessions')}
         >
-          <FolderIcon />
-          {/* The value is the title of what is open */}
           <ChoiceValue>
-            <b>{project?.name ?? t('project.open')}</b>
+            <b>{sessionLabel(session)}</b>
           </ChoiceValue>
         </ChoiceTrigger>
         <SelectMenu onClosing={closing}>
-          {/* The open one is already on the button, so the menu lists only where else to go */}
-          {projects
-            .filter((p) => p.id !== project?.id)
-            .map((p) => (
-              <SelectItem
-                key={p.id}
-                value={String(p.id)}
-                title={p.path}
-                disabled={p.missing}
-                aside={
-                  p.missing ? (
-                    <Badge tone="bad">{t('project.missing')}</Badge>
-                  ) : (
-                    waits(p.id) && <Badge tone="wait">{t('session.waiting')}</Badge>
-                  )
-                }
-              >
-                {p.name}
-              </SelectItem>
-            ))}
-          <SelectItem value={OPEN} action aside={<Shortcut of="openFolder" />}>
-            {t('project.openMore')}
-          </SelectItem>
-        </SelectMenu>
-      </Select.Root>
-      <Select.Root
-        value={session ? String(session.id) : ''}
-        disabled={!project}
-        open={props.listing}
-        onOpenChange={(o) => {
-          if (o) picked.current = false;
-          props.onListing(o);
-        }}
-        onValueChange={(v) =>
-          pick(() => (v === NEW ? props.onNewSession() : props.onSession(sessions.find((s) => String(s.id) === v)!)))
-        }
-      >
-        <ChoiceTrigger
-          label={marked(t('session.label'), beside)}
-          size="lg"
-          className="session-picker"
-          title={withKey(session ? sessionLabel(session) : t('session.label'), 'sessions')}
-          waiting={beside}
-        >
-          <ChoiceValue>
-            <b>{session ? sessionLabel(session) : t('session.label')}</b>
-          </ChoiceValue>
-        </ChoiceTrigger>
-        <SelectMenu align="end" onClosing={closing}>
-          <SelectItem value={NEW} action aside={<Shortcut of="newSession" />}>
-            {t('chat.newSession')}
-          </SelectItem>
-          {others.length > 0 && <SelectSeparator />}
-          {others.map((s) => (
+          {inOrder(sessions, (s) => s.id, order).map((s) => (
             <SelectItem key={s.id} value={String(s.id)} title={sessionLabel(s)} aside={<SessionState session={s} />}>
               <span className="session-name">{sessionLabel(s)}</span>
             </SelectItem>
           ))}
         </SelectMenu>
       </Select.Root>
-      {/* Folders and sessions both, so it sits beside the two pickers rather than in either; it also clears projects whose folder is gone */}
-      <Button size="lg" iconOnly aria-label={t('tree.title')} title={t('tree.title')} onClick={props.onExplorer}>
-        <ExplorerIcon />
+      <Button className="session-new" title={withKey(t('chat.newSession'), 'newSession')} onClick={onNew}>
+        <PlusIcon />
+        {t('chat.newSession')}
       </Button>
     </div>
-  );
-}
-
-function Shortcut({ of }: { of: 'openFolder' | 'newSession' }) {
-  return (
-    <kbd className="shortcut" aria-hidden="true">
-      {keyOf(of)}
-    </kbd>
   );
 }

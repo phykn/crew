@@ -13,12 +13,10 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Notice';
 import { AnswerCard } from './AnswerCard';
-import type { ChangesTarget } from './Changes';
 import { imageSrc } from './Composer';
 import { Find } from './Find';
 import { DownIcon, UpIcon } from './Icons';
 import { Inline, Markdown } from './Markdown';
-import { Undo } from './Undo';
 
 // Asks that suit any project, for a session with nothing in it yet
 const STARTERS: Key[] = ['chat.start.explain', 'chat.start.test', 'chat.start.docs'];
@@ -39,11 +37,11 @@ const FAILURES: Record<string, { tone: 'info' | 'wait' | 'bad'; connect?: boolea
   'chat.untold': { tone: 'info', again: true },
 };
 
-// A message held back until 통역 is done answering
+// A message held back until 리드 is done answering
 export type Queued = { id: number; sessionId: number; text: string; images: Image[] };
 
 type Ways = {
-  onChanges: (target: ChangesTarget) => void;
+  onTask: (taskId: number) => void;
   onConnect: () => void;
   onAgain: () => void;
 };
@@ -104,7 +102,7 @@ export function Messages({
   // The answer coming in; null when there is none to show
   tail: string | null;
   busy: boolean;
-  // 통역's own card waits for the user, so nothing is being thought about
+  // 리드's own card waits for the user, so nothing is being thought about
   asking: boolean;
   speaker: number | undefined;
   queued: Queued[];
@@ -249,7 +247,7 @@ const Row = memo(function Row({
   result,
   offer,
   lang,
-  onChanges,
+  onTask,
   onConnect,
   onAgain,
 }: {
@@ -269,7 +267,7 @@ const Row = memo(function Row({
       {clock(m.createdAt)}
     </time>
   );
-  // Only two people talk here, so the side a bubble sits on says who said it: me right, 통역 left
+  // Only two people talk here, so the side a bubble sits on says who said it: me right, 리드 left
   return (
     <div
       className={`message ${m.author}`}
@@ -309,12 +307,17 @@ const Row = memo(function Row({
           )}
           {/* The user's own words stay as typed; only what the crew writes is laid out */}
           {text && (m.author === 'user' ? <Inline text={text} /> : <Markdown text={text} />)}
-          {result && <ReportFiles result={result} title={title} onChanges={onChanges} />}
         </div>
       )}
       {m.author === 'secretary' && !m.question && !failure && text ? (
         <div className="message-foot">
           <CopyAnswer text={text} />
+          {m.taskId !== null && title && (
+            <Button variant="link" size="sm" onClick={() => onTask(m.taskId!)}>
+              {result?.files.length ? t('task.showFiles', { n: result.files.length }) : t('task.show')}
+            </Button>
+          )}
+          {result?.undone && <Badge tone="wait">{t('undo.done')}</Badge>}
           {time}
         </div>
       ) : (
@@ -324,7 +327,7 @@ const Row = memo(function Row({
   );
 });
 
-// The answer coming in: its words so far and, while no new ones come, what 통역 is doing
+// The answer coming in: its words so far and, while no new ones come, what 리드 is doing
 function Pending({ text, quiet, speaker }: { text: string; quiet: boolean; speaker: number | undefined }) {
   const words = useRef(text);
   words.current = text;
@@ -418,49 +421,5 @@ function CopyAnswer({ text }: { text: string }) {
         </svg>
       )}
     </Button>
-  );
-}
-
-// Under a finished task's report: the files it changed, each opening its diff, and the undo or, once undone, the way back
-function ReportFiles({
-  result,
-  title,
-  onChanges,
-}: {
-  result: TaskResult;
-  title: string;
-  onChanges: (target: ChangesTarget) => void;
-}) {
-  const { taskId, versionId, files, kept, undone } = result;
-  if (!files.length) return null;
-  return (
-    <div className="report-files">
-      <span className="muted">{t('diff.files')}</span>
-      {undone && <Badge tone="wait">{t('undo.done')}</Badge>}
-      {files.map((file) =>
-        kept ? (
-          <Button
-            key={file}
-            variant="link"
-            title={t('diff.show')}
-            onClick={() => onChanges({ taskId, title, versionId, file, files })}
-          >
-            {file}
-          </Button>
-        ) : (
-          <span key={file}>{file}</span>
-        ),
-      )}
-      <Undo
-        title={title}
-        result={result}
-        trigger={(open, label) => (
-          <Button variant="link" tone={undone ? undefined : 'danger'} onClick={open}>
-            {label}
-          </Button>
-        )}
-      />
-      {!kept && <p className="report-note">{t('diff.noGit')}</p>}
-    </div>
   );
 }

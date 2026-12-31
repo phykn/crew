@@ -5,7 +5,7 @@ test("a first start speaks the system's language, Korean or else English, until 
   // The last --lang is the one that counts
   for (const [system, tab] of [
     ['ko-KR', '대화'],
-    ['fr', 'Chat'],
+    ['fr', 'Talk to the lead'],
   ]) {
     const app = await launchApp(makeScratch().db, undefined, {}, [`--lang=${system}`]);
     await expect((await app.firstWindow()).getByRole('tab', { name: tab })).toBeVisible();
@@ -39,15 +39,16 @@ test('the title bar switches the window to English beside the window buttons, an
   expect(edges.title).toBeGreaterThan(edges.free.left);
 
   await toggle.getByRole('button', { name: 'ENG' }).click();
-  await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Talk to the lead' })).toBeVisible();
   await expect(page.getByLabel('Message')).toBeVisible();
   // Names handed to the main process follow, so the legend shows the English roles
-  await expect(page.getByRole('button', { name: 'Interpreter settings' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Crew' }).click();
+  await expect(page.getByRole('button', { name: 'Lead settings' })).toBeVisible();
   await app.close();
 
   const again = await launchApp(scratch.db);
   const page2 = await again.firstWindow();
-  await expect(page2.getByRole('tab', { name: 'Chat' })).toBeVisible();
+  await expect(page2.getByRole('tab', { name: 'Talk to the lead' })).toBeVisible();
   await page2.getByRole('group', { name: 'Language' }).getByRole('button', { name: '한국어' }).click();
   await expect(page2.getByRole('tab', { name: '대화' })).toBeVisible();
   await again.close();
