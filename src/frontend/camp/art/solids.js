@@ -30,6 +30,14 @@ export const WATER = [C.water, C.water, C.water, C.water, C.water];
 export const RUG = [C.rugBinding, C.rugBinding, C.rugDark, C.rug, C.rug];
 export const SAND = [C.rugBinding, C.rugBinding, C.rugDark, C.rugBorder, C.rugBorder];
 export const SAGE = [C.rugBinding, C.rugBinding, C.rugDark, C.rugAccent, C.rugAccent];
+// The other seats' weaves, and the tents' stripes
+export const PLUM = [C.rugBinding, C.rugBinding, C.plumDark, C.plum, C.plum];
+export const MUSTARD = [C.rugBinding, C.rugBinding, C.mustardDark, C.mustard, C.mustard];
+export const SEA = [C.rugBinding, C.rugBinding, C.seaDark, C.sea, C.sea];
+export const RED = [C.leather, C.stripeRedDeep, C.stripeRedDark, C.stripeRedDark, C.stripeRed];
+export const TEAL = [C.leather, C.stripeTealDeep, C.stripeTealDark, C.stripeTealDark, C.stripeTeal];
+export const CAP = [C.capDeep, C.capDark, C.cap, C.cap, C.capLight];
+export const STALK = [C.capDeep, C.capDark, C.stalk, C.stalk, C.stalk];
 export const IRON = [C.eye, C.leather, C.iron, C.muted, C.rockLight];
 
 // Light from the upper left: tops are lightest, faces toward +y next, faces toward +x darkest

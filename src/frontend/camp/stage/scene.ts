@@ -8,7 +8,8 @@ import { paintGrass } from '../art/ground.js';
 import { grain, rim } from '../art/finish.js';
 import { bake, type Rect as Area, textureOf, tightArea } from './bake';
 import { createLight, textures, type Box, type Caster } from './light';
-import { createFlames, createNight, createWards, TORCH_CASTERS } from './effects';
+import { createFlames, createNight, TORCH_CASTERS } from './effects';
+import { Ward } from './wards';
 import { createLabels, type Moment } from './labels';
 import { PersonView, sizePeople, type Person } from './people';
 import { ask, painted, type Prop } from './painter';
@@ -77,7 +78,6 @@ export function createScene(renderer: Renderer) {
   items.sortableChildren = true;
   const light = createLight(renderer, CASTERS),
     flames = createFlames(items),
-    wards = createWards(),
     night = createNight(light.haze, textures().glow);
   world.addChild(grass, low, light.shade, items);
   top.addChild(light.haze);
@@ -189,12 +189,13 @@ export function createScene(renderer: Renderer) {
     draw(people: Map<string, Person>, at: Moment, mood: Mood) {
       const left = work(),
         here = new Set(people.values());
-      wards.draw(at.fire);
       const fire = swell(mood, at.now);
       let pace = left ? PACE.brisk : fire === 1 ? PACE.calm : PACE.stroll;
       for (const p of here) {
-        if (!views.has(p)) views.set(p, new PersonView(items, wards.make()));
-        views.get(p)!.draw(p, at.now, at.fire);
+        if (!views.has(p)) views.set(p, new PersonView(items, new Ward(p.room.role, p.room.color)));
+        const v = views.get(p)!;
+        v.draw(p, at.now, at.fire, at.still);
+        if (v.ward.changing) pace = PACE.brisk;
         if (p.moving) pace = Math.max(pace, p.fast ? PACE.brisk : PACE.stroll);
       }
       for (const [p, v] of views)
@@ -211,7 +212,6 @@ export function createScene(renderer: Renderer) {
       views.forEach((v) => v.destroy());
       labels?.destroy();
       light.destroy();
-      wards.destroy();
       for (const s of [grass, ...pieces.map((p) => p.sprite)]) if (s.visible) s.texture.destroy(true);
       root.destroy({ children: true });
     },

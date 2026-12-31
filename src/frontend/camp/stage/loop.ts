@@ -25,8 +25,9 @@ export function createLoop(draw: (now: number) => number) {
     last = now;
     gap = 1000 / draw(now);
     const wait = now + gap + PAST - performance.now();
-    // A brisk frame is due at the next beat or the one after, too soon for a timer to be worth it
-    if (gap < 1000 / PACE.stroll || wait <= 0) ask();
+    // A frame of any walk is due at the next beat or the one after, too soon for a timer: one that rings late misses its
+    // beat, and on a Mac strolls ran at 20 frames a second for it
+    if (gap <= 1000 / PACE.stroll || wait <= 0) ask();
     else timer = setTimeout(ask, Math.ceil(wait));
   }
   ask();

@@ -7,6 +7,7 @@ import { forgetGradients, type Box } from './light';
 import { createLoop } from './loop';
 import { forgetPainted } from './painter';
 import { forgetFigures } from './people';
+import { forgetWards } from './wards';
 import { createScene } from './scene';
 
 export type Walkers = ReturnType<typeof createWalkers>;
@@ -150,6 +151,7 @@ export function createStage(app: Application, el: HTMLElement, walkers: Walkers)
     forgetPeople();
     forgetFigures();
     forgetGradients();
+    forgetWards();
     scene = createScene(app.renderer);
     scene.shade.visible = shown;
     app.stage.addChild(scene.root);

@@ -17,6 +17,15 @@ export const TORCHES = [24, 90, 150, 210, 270, 330].map((deg) => around(deg, 7.6
 // A torch's cup stands this high, a little over everyone's heads, with its flame on top
 export const TORCH_TOP = 50;
 
+// Strings of lights hung between the torches at the back, away from the crew's faces
+export const GARLANDS = [
+  [2, 3],
+  [3, 4],
+].map(([a, b]) => {
+  const [from, to] = [TORCHES[a], TORCHES[b]];
+  return { from, to, mid: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 } };
+});
+
 // r is how far around a piece nobody walks
 export const PROPS = [
   // The pine stands just past the trodden ground, so it is always painted behind everyone
@@ -37,7 +46,7 @@ export const blocked = (x, y) =>
   Math.hypot(x - FIRE.x, y - FIRE.y) > GROUND || SOLID.some((s) => Math.hypot(x - s.x, y - s.y) < s.r + 0.35);
 
 // Every ridge runs along y, so each tent's open end faces the camera and the fire behind it
-const TENTS = [place('tent', 227, 11.8), place('tent', 256, 11.4)];
+const TENTS = [place('tent', 227, 11.8, { dye: 'teal' }), place('tent', 256, 11.4)];
 const TENT_LANTERNS = TENTS.map((t) => ({ kind: 'lantern', x: t.x + 1, y: t.y + 1.9 }));
 // Three staggered rows with a fixed rhythm of heights read as a treeline, not scatter
 const TREELINE = [0, 1, 2].flatMap((row) =>
@@ -61,13 +70,22 @@ const NEAR = [
   ...[-30, -15, 8, 37, 53, 100, 115, 130].map((deg, i) => place('fern', deg, 10.6 + (i % 2) * 0.5)),
   ...[-22, 0, 45, 60, 85, 108, 122].map((deg, i) => place('tuft', deg, 10.1 + (i % 2) * 0.4)),
   place('rock', 45, 10.9, { size: 0.8 }),
-  place('rock', 92, 11, { size: 0.7 }),
   // A second, looser row further out fills the bottom of a tall window
   ...[-5, 20, 32, 58, 72, 96].map((deg, i) => place('fern', deg, 12 + (i % 2) * 0.6)),
   ...[10, 45, 84].map((deg) => place('tuft', deg, 11.8)),
   place('rock', 40, 12.6, { size: 1 }),
   place('rock', 66, 12.4, { size: 0.6 }),
 ];
+
+// Mushrooms that glow in the dark, in small rings at the camp's edge
+export const GLOWCAPS = [
+  [198, 10.2],
+  [292, 10.1],
+  [118, 10],
+  [-12, 10.2],
+  [35, 11.4],
+  [80, 11.6],
+].map(([deg, d]) => place('glowcaps', deg, d));
 
 // Tall pieces past the trodden ground keep to the far side and the screen edges, so nothing hides the camp
 export const WILDS = [
@@ -92,5 +110,6 @@ export const WILDS = [
   ...TORCHES.map((t) => ({ kind: 'tuft', x: FIRE.x + (t.x - FIRE.x) * 1.08, y: FIRE.y + (t.y - FIRE.y) * 1.08 })),
   ...[150, 170, 344, 356].map((deg, i) => place('tuft', deg, 10.2 + (i % 2) * 0.4)),
   ...LOW_LANTERNS,
+  ...GLOWCAPS,
   ...NEAR,
 ];

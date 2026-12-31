@@ -373,3 +373,24 @@ test('a report flares the fire once; another session starts with the fire at res
   c.w.applyLog([{ id: 9, who: 'interpreter', scene: 'failed', text: '', kind: 'rework' }], true);
   expect(c.w.mood).toBeNull();
 });
+
+test('a word for someone hemmed in by props is still walked over, never lost', () => {
+  const w = createWalkers(() => 0);
+  const crew = ['a', 'b'].map((k) => ({ team: k, name: k, color: '#fff', state: 'idle' }));
+  w.applyStaff(crew);
+  w.applyLog([]);
+  for (const p of w.people.values()) Object.assign(p, { x: FIRE.x + 4, y: FIRE.y, path: [], entering: false });
+  // Where the teal tent, the wagon, or the edge leaves no room at either side
+  const spots = [
+    [7.09, 12.1],
+    [15.46, 6.52],
+    [22.59, 10.17],
+    [14.43, 23.61],
+  ];
+  spots.forEach(([x, y], i) => {
+    Object.assign(w.people.get('b')!, { x, y });
+    Object.assign(w.people.get('a')!, { path: [], bubble: null });
+    w.applyLog([{ id: i + 1, who: 'a', to: 'b', text: `memo ${i}`, kind: 'request', scene: 'note' }]);
+    expect(w.people.get('a')!.path.at(-1)?.say?.text).toBe(`memo ${i}`);
+  });
+});

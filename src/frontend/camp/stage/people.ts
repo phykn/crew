@@ -1,12 +1,12 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import { FIRE } from '../layout.js';
 import { iso } from '../projection.js';
-import { PIXEL, SEAT, isCasting } from '../figure.js';
+import { PIXEL, SEAT, fitPixel, isCasting } from '../figure.js';
 import type { Offset } from './labels';
 import { anchorOf, framesOf, personPicture } from '../art/figures.js';
 import { blotTexture } from './light';
 import { textureOf } from './bake';
-import type { Ward } from './effects';
+import type { Ward } from './wards';
 
 export type Person = {
   // Who they are, with the words for what they are at and since when, and how the last task ended for whoever tells it
@@ -34,7 +34,9 @@ export type Person = {
 };
 
 // Casting plays its start once, then loops, and plays its end once when the work stops; ms a frame
-const CAST = 180;
+const RAISE = 180,
+  // The paws rise and sink a pixel, slow as a breath
+  BREATH = 1400;
 // Eyes close for a moment every few seconds, each person on their own beat
 const BLINK = { every: 4200, for: 160 };
 
@@ -55,7 +57,14 @@ function textureFor(canvas: OffscreenCanvas) {
   return t;
 }
 // `res` is how many screen pixels a scene unit takes
-export const sizePeople = (res: number) => (small = res * PIXEL < 1);
+export function sizePeople(res: number) {
+  fitPixel(res);
+  screen = res;
+  small = res * PIXEL < 0.99;
+}
+let screen = 1;
+// The nearest place whose pixels are the screen's own
+const onScreen = (v: number) => Math.round(v * screen) / screen;
 export const forgetFigures = () => made.clear();
 
 // One person on the stage: the ward on the ground, the spot under the feet, and the figure with its firelit copy over it
@@ -78,7 +87,6 @@ export class PersonView {
   ) {
     this.spot.anchor.set(0.5);
     this.spot.tint = 0x000000;
-    this.spot.alpha = 0.5;
     this.spot.width = 25.5;
     this.spot.height = 9;
     this.figure.addChild(this.body, this.lit);
@@ -94,22 +102,26 @@ export class PersonView {
     if (!casting && this.castFrom !== null) [this.castFrom, this.castTo] = [null, now];
     if (p.sitting) return ['sit', blink];
     // Legs move with the ground covered, not the clock, so a walker speeding up or slowing down never skates; tiles per frame
-    if (p.moving) return ['walk', Math.floor(this.stride / 0.32) % framesOf(role, 'walk')];
+    if (p.moving) return ['walk', Math.floor(this.stride / 0.2) % framesOf(role, 'walk')];
     if (casting) {
-      const k = Math.floor((now - this.castFrom!) / CAST),
+      const at = now - this.castFrom!,
         start = framesOf(role, 'castStart');
-      return k < start ? ['castStart', k] : ['castLoop', (k - start) % framesOf(role, 'castLoop')];
+      return at < start * RAISE
+        ? ['castStart', Math.floor(at / RAISE)]
+        : ['castLoop', Math.floor((at - start * RAISE) / BREATH) % framesOf(role, 'castLoop')];
     }
-    const end = this.castTo === null ? Infinity : Math.floor((now - this.castTo) / CAST);
+    const end = this.castTo === null ? Infinity : Math.floor((now - this.castTo) / RAISE);
     return end < framesOf(role, 'castEnd') ? ['castEnd', end] : ['idle', blink];
   }
 
   // `beat` is the flames' time, which a ring keeps too
-  draw(p: Person, now: number, beat: number) {
+  draw(p: Person, now: number, beat: number, still: boolean) {
     const f = iso(p.x, p.y),
       casting = isCasting(p);
     this.root.zIndex = p.x + p.y;
     this.spot.visible = !p.sitting;
+    // A ward gives its own light, so little shade is left under its caster
+    this.spot.alpha = casting ? 0.25 : 0.5;
     this.spot.position.set(f.x, f.y);
     if (this.at) this.stride += Math.hypot(p.x - this.at.x, p.y - this.at.y);
     this.at = { x: p.x, y: p.y };
@@ -122,13 +134,13 @@ export class PersonView {
     this.body.texture = textureFor(body);
     this.lit.texture = textureFor(personPicture(p.room.role, pose, k, toward));
     // The picture stands on its bottom row, over the column under its standing head
-    for (const s of [this.body, this.lit]) s.anchor.set((anchorOf(p.room.role) + 0.5) / body.width, 1);
-    this.figure.position.set(Math.round(f.x), Math.round(f.y + (p.sitting ? SEAT : 0)));
+    for (const s of [this.body, this.lit]) s.anchor.set(anchorOf(p.room.role) / body.width, 1);
+    this.figure.position.set(onScreen(f.x), onScreen(f.y + (p.sitting ? SEAT : 0)));
     this.figure.scale.set(PIXEL * flip, PIXEL);
     this.lit.alpha = Math.max(0, 1 - Math.hypot(p.x - FIRE.x, p.y - FIRE.y) / 10);
     // Someone with nothing to do fades a little, so the eye finds who is at work
     this.figure.alpha = p.state === 'idle' ? 0.85 : 1;
-    this.ward.show(casting ? 'work' : p.state === 'waiting' && !p.moving ? 'wait' : null, f, beat);
+    this.ward.show(casting ? 'work' : p.state === 'waiting' && !p.moving ? 'wait' : null, f, now, beat, still);
   }
 
   destroy() {

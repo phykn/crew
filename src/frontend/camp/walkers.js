@@ -125,6 +125,9 @@ export function createWalkers(clock = () => performance.now()) {
       open = beside.filter((s) => !blocked(s.x, s.y));
     const end = { wait: 2500, say: { text, kind, to: given ? to : null } };
     for (const s of [...open.filter((s) => isFree(s, all, covers)), ...open]) if (walk(p, s, true, end)) return;
+    // Someone by a prop or the edge may have no room at either side: the words are said a little way off, never lost
+    const close = findSpot(p, at, 5);
+    if (!close || !walk(p, close, true, end)) speak(p, text, kind);
   }
 
   const sitWhile = (now) => now + SIT_FOR[0] + Math.random() * SIT_FOR[1];
@@ -149,7 +152,7 @@ export function createWalkers(clock = () => performance.now()) {
     }
     if (resting) return;
     for (const o of others(p)) {
-      if (o.state !== 'idle' || o.path.length || o.leaving || apart(endOf(p), o, 58)) continue;
+      if (o.state !== 'idle' || o.path.length || o.leaving || apart(endOf(p), o, true)) continue;
       const s = findSpot(o, o, 5) ?? findSpot(o);
       if (s) walk(o, s, false);
     }

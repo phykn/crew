@@ -10,12 +10,14 @@ import tester from './people/tester.js';
 import writer from './people/writer.js';
 
 // A person is a pixel picture at the size the camp shows them (about two screen pixels to a world pixel), one letter
-// a pixel and each letter a shade from the role's colors, darkest first. graphics/characters/trace.py makes them from
-// the approved sheets, repainting each part (hair, skin, coat, ...) in a few flat shades so it reads clean at this
-// size. The fire lights the edge of the figure turned toward it
+// a pixel and each letter a shade from the role's colors. graphics/characters/make.mjs draws them. The fire lights the
+// edge of the figure turned toward it
 
-// Each role's colors and frames, made by graphics/characters/trace.py from its approved sheets
+// Each role's colors and frames
 const PEOPLE = { interpreter, conductor, researcher, coder, writer, reviewer, proofreader, tester, images, librarian };
+
+// Work is laid down the way it was taken up
+for (const { poses } of Object.values(PEOPLE)) poses.castEnd = [...poses.castStart].reverse();
 
 const channels = (hex) => {
   const n = parseInt(hex.slice(1), 16);

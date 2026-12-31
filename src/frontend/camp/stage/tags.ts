@@ -17,16 +17,21 @@ export type Tag<K> = {
   depth: number;
 };
 
+// Someone standing still, with the head no tag may lie on
+export type Body<K> = Rect & { key: K; head: Rect };
 export type Placed = Rect & { spot: number };
 
 const meets = (a: Rect, b: Rect) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+const shared = (a: Rect, b: Rect) =>
+  Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
 // How far past the middle of the head a tag set to one side of it still reaches, in tag heights
 const HOLD = 0.6;
 
 // Where every tag goes: over its own head where that is free, else to the side of it, and only then higher. A status is
 // placed before a mere name, and the nearer person before the farther. Tags keep off each other, off other people's
-// faces, and off `taken`; `view` is what shows of the camp
-export function placeTags<K>(tags: Tag<K>[], view: Rect, taken: Rect[]): Map<K, Placed> {
+// faces, and off `taken`; `view` is what shows of the camp. `bodies` are the people standing still, whom a tag covers as
+// little as it can; one who walks past is left out, or the tag would step aside for every passer-by
+export function placeTags<K>(tags: Tag<K>[], view: Rect, taken: Rect[], bodies: Body<K>[] = []): Map<K, Placed> {
   const placed = new Map<K, Placed>(),
     used = [...taken],
     rank = (t: Tag<K>) => (t.first ? 2 : t.status ? 1 : 0);
@@ -34,9 +39,14 @@ export function placeTags<K>(tags: Tag<K>[], view: Rect, taken: Rect[]): Map<K, 
     const { x, head, w, h, face } = tag,
       hold = Math.min(w / 2, h * HOLD),
       hitOf = (box: Rect) =>
-        used.find((o) => meets(o, box)) ?? tags.find((o) => o.key !== tag.key && meets(o.face, box))?.face;
+        used.find((o) => meets(o, box)) ??
+        tags.find((o) => o.key !== tag.key && meets(o.face, box))?.face ??
+        bodies.find((o) => o.key !== tag.key && meets(o.head, box))?.head;
+    // Covering someone counts as much as standing off its place by as many units, over the tag's width
+    const covered = (box: Rect) => bodies.reduce((sum, o) => (o.key === tag.key ? sum : sum + shared(o, box) / w), 0);
     let best: Placed | null = null,
-      moved = Infinity;
+      moved = Infinity,
+      least = Infinity;
     // Over the head, over it to one side, and beside the face at its height
     const spots = [
       [x - w / 2, 0],
@@ -67,8 +77,10 @@ export function placeTags<K>(tags: Tag<K>[], view: Rect, taken: Rect[]): Map<K, 
         box.b += by;
       }
       const off = Math.abs(rest - box.b);
-      if (off < moved) [best, moved] = [box, off];
-      if (!moved) break;
+      const cost = off + covered(box);
+      // The first is where it stands now, which it leaves only for a place clearly better
+      if (cost < least - (best && best.spot === tag.spot ? h / 4 : 0)) [best, moved, least] = [box, off, cost];
+      if (!least) break;
     }
     // A crowd of names would stack into a tower, so a name with nothing to say wants its own head's place, and no tag
     // right under it to be mistaken for its own

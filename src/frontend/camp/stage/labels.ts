@@ -4,7 +4,7 @@ import { COLOR as C, FONT } from '../palette.js';
 import { headTop } from '../figure.js';
 import type { Box } from './light';
 import type { Person } from './people';
-import { type Placed, type Rect, placeTags, type Tag } from './tags';
+import { type Body, type Placed, type Rect, placeTags, type Tag } from './tags';
 import { t } from '../../lang';
 
 // The pixel font is drawn on a 12 by 12 grid, so it is crisp only at whole multiples of that on the screen
@@ -28,8 +28,10 @@ const BAR: Record<string, number> = {
 // asked for less motion, who is pointed at, and what floats over the camp, which tags stay out from under as they do
 // from each other; places are in camp units
 export type Moment = { now: number; fire: number; view: Rect; still: boolean; hovered: string | null; keepOut: Rect[] };
-// A face and shoulders, around the middle of the head; a tag over them hides who it is
-const FACE = { half: 8, down: 14 };
+// A head and its ears, around their middle; a tag over them hides who it is
+const FACE = { half: 12, down: 24 };
+// Ears stand this far over a head's top
+const EARS = 4;
 
 // Past a minute, how long the work has taken so far
 function lasting(since: number | null) {
@@ -225,6 +227,7 @@ export function createLabels(layer: Container, box: Box) {
       const part = still ? 1 : 1 - Math.pow(1 - GLIDE, (Math.max(0, now - last) * 60) / 1000);
       last = now;
       const tags: Tag<Person>[] = [],
+        bodies: Body<Person>[] = [],
         worded = new Map<Person, ReturnType<typeof word>>();
       for (const p of people) {
         if (!labels.has(p)) labels.set(p, new Label(layer, stems, GRID * px, res, px));
@@ -234,6 +237,9 @@ export function createLabels(layer: Container, box: Box) {
         l.hide();
         // Someone still walking in from beyond the edge would leave a tag pinned to the border with nobody under it
         if (x < view.l || x > view.r || y < view.t || y > view.b) continue;
+        const side = { l: x - FACE.half, r: x + FACE.half };
+        if (!p.path.length)
+          bodies.push({ key: p, ...side, t: top, b: y, head: { ...side, t: top - EARS, b: top + FACE.down } });
         const first = p.room.team === hovered,
           words = word(p, l, first, now, still);
         // Names that walk about with everyone draw the eye for nothing: one shows while it says something or is pointed at
@@ -256,7 +262,7 @@ export function createLabels(layer: Container, box: Box) {
       const m = 2 * px,
         room = { l: view.l + m, r: view.r - m, t: view.t + m, b: view.b };
       let lively = false;
-      for (const [p, to] of placeTags(tags, room, keepOut)) {
+      for (const [p, to] of placeTags(tags, room, keepOut, bodies)) {
         const l = labels.get(p)!;
         l.spot = to.spot;
         if (show(p, l, iso(p.x, p.y), to, worded.get(p)!, now, part)) lively = true;
