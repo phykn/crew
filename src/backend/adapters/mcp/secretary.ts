@@ -161,7 +161,10 @@ ${a.original}`;
         `Keep a set of steps as a workflow of the user's own, when they ask to save one ("save how you did that"): the steps a task ran, by its task_id, or steps you write. To change one that is there, use change_workflow.`,
         {
           name: z.string().min(1).max(40).describe("A few words in the user's language, shown in the workflow list"),
-          use: z.string().min(1).describe('What kind of work it is for, in one sentence; you read it to know when to suggest it'),
+          use: z
+            .string()
+            .min(1)
+            .describe('What kind of work it is for, in one sentence; you read it to know when to suggest it'),
           task_id: z.number().int().optional().describe('The task whose steps to keep'),
           steps: Steps.optional().describe('Steps to keep instead; write each does for any request of its kind'),
         },
