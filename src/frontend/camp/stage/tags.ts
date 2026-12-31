@@ -17,7 +17,8 @@ export type Tag<K> = {
   depth: number;
 };
 
-export type Body<K> = Rect & { key: K };
+// Someone standing still, with the head no tag may lie on
+export type Body<K> = Rect & { key: K; head: Rect };
 export type Placed = Rect & { spot: number };
 
 const meets = (a: Rect, b: Rect) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
@@ -38,7 +39,9 @@ export function placeTags<K>(tags: Tag<K>[], view: Rect, taken: Rect[], bodies: 
     const { x, head, w, h, face } = tag,
       hold = Math.min(w / 2, h * HOLD),
       hitOf = (box: Rect) =>
-        used.find((o) => meets(o, box)) ?? tags.find((o) => o.key !== tag.key && meets(o.face, box))?.face;
+        used.find((o) => meets(o, box)) ??
+        tags.find((o) => o.key !== tag.key && meets(o.face, box))?.face ??
+        bodies.find((o) => o.key !== tag.key && meets(o.head, box))?.head;
     // Covering someone counts as much as standing off its place by as many units, over the tag's width
     const covered = (box: Rect) => bodies.reduce((sum, o) => (o.key === tag.key ? sum : sum + shared(o, box) / w), 0);
     let best: Placed | null = null,

@@ -30,6 +30,8 @@ const BAR: Record<string, number> = {
 export type Moment = { now: number; fire: number; view: Rect; still: boolean; hovered: string | null; keepOut: Rect[] };
 // A head and its ears, around their middle; a tag over them hides who it is
 const FACE = { half: 12, down: 24 };
+// Ears stand this far over a head's top
+const EARS = 4;
 
 // Past a minute, how long the work has taken so far
 function lasting(since: number | null) {
@@ -235,7 +237,9 @@ export function createLabels(layer: Container, box: Box) {
         l.hide();
         // Someone still walking in from beyond the edge would leave a tag pinned to the border with nobody under it
         if (x < view.l || x > view.r || y < view.t || y > view.b) continue;
-        if (!p.path.length) bodies.push({ key: p, l: x - FACE.half, r: x + FACE.half, t: top, b: y });
+        const side = { l: x - FACE.half, r: x + FACE.half };
+        if (!p.path.length)
+          bodies.push({ key: p, ...side, t: top, b: y, head: { ...side, t: top - EARS, b: top + FACE.down } });
         const first = p.room.team === hovered,
           words = word(p, l, first, now, still);
         // Names that walk about with everyone draw the eye for nothing: one shows while it says something or is pointed at
