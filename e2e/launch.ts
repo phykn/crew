@@ -114,3 +114,10 @@ export default async function warmUp() {
   const app = await launchApp(makeScratch().db);
   await app.close();
 }
+
+// The steps 리드 gives for a code change that is reviewed and tested, for a scripted start_task
+export const CHANGE = [
+  { id: 'develop', member: 'coder', label: '코드 작성', does: 'x' },
+  { id: 'review', member: 'reviewer', label: '코드 검토', does: 'x', checks: 'develop' },
+  { id: 'test', member: 'tester', label: '시험', does: 'x', checks: 'develop' },
+];

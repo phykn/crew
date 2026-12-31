@@ -70,7 +70,7 @@ export function follow<T>(
   };
 }
 
-// 통역 opening a screen, the way a click would, or a notification the session it is about
+// 리드 opening a screen, the way a click would, or a notification the session it is about
 type Navigate =
   | { sessionId: number; view: 'log' | 'wiki' | 'workflow'; taskId?: number; kind?: string }
   | { view: 'chat'; project: Project; session: Session; questionId?: number };
@@ -102,7 +102,7 @@ export function onStream(fn: (ev: StreamEvent) => void) {
   return window.crew.on('stream', (p) => fn(p as StreamEvent));
 }
 
-// What a member is doing this moment; taskId is null for 통역 answering and other work outside a task
+// What a member is doing this moment; taskId is null for 리드 answering and other work outside a task
 export type Activity = { sessionId: number; taskId: number | null; memberId: number; act: Act };
 
 export function onActivity(fn: (ev: Activity) => void) {

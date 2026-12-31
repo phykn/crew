@@ -5,14 +5,14 @@ test('the legend lists the crew with their models, and its settings change nickn
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
-  const roles = ['통역', '지휘', '조사', '코드 작성', '문서 작성', '코드 검토', '문서 검토', '시험', '이미지', '기록'];
+  const roles = ['리드', '계획', '조사', '코드 작성', '문서 작성', '코드 검토', '문서 검토', '시험', '이미지', '기록'];
   await expect(page.locator('.legend-row .role')).toHaveText(roles);
   await expect(page.getByLabel('코드 작성 설정')).toContainText('Sonnet');
   await expect(page.locator('.legend .ui-fold-head')).toHaveText('크루 10명 고용');
 
   // Kept roles have no hiring switch
-  await page.getByLabel('통역 설정').click();
-  await expect(page.getByLabel('통역 고용')).toHaveCount(0);
+  await page.getByLabel('리드 설정').click();
+  await expect(page.getByLabel('리드 고용')).toHaveCount(0);
   // The keyboard is inside the sheet, though in none of its fields
   await expect(page.getByRole('dialog')).toBeFocused();
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();

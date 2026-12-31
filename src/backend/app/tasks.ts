@@ -11,20 +11,10 @@ import {
   type StepRun,
   type Task,
 } from '../domain/records';
-import type { Step, Workflow } from '../domain/workflow';
+import { ancestors, problemText, Step, validateWorkflow, type Workflow } from '../domain/workflow';
+import { checksOf, owedChecks } from '../domain/checks';
 import {
-  ASSIGN,
-  ASSIGN_SCHEMA,
-  type Assignment,
-  AssignShape,
-  assignFlow,
   CODE_SCOPE,
-  JUDGE,
-  JUDGE_LOOPS,
-  JUDGE_SCHEMA,
-  type Judgment,
-  JudgeShape,
-  judgeStep,
   DRIVEN,
   ENDED,
   HALTED,
@@ -35,29 +25,30 @@ import {
   nextStatus,
   HandbackShape,
   isReplan,
-  pendingJudge,
+  LED,
   REPLAN,
   RESTARTED,
   USER,
   satisfied,
   sentBack,
-  solo,
   stuck,
   type TaskEvent,
   track,
   type TrackStep,
-  withoutPlan,
+  UNDECIDED,
   whyText,
 } from '../domain/task';
 import { REFUSE } from '../domain/answers';
 import { failure, pauses } from '../domain/failure';
-import { assignBrief, brief, judgeBrief, notesText, report, retryText } from './briefs';
+import { brief, notesText, report, retryText } from './briefs';
 import type { Locks } from './locks';
 import { ACTIVE, type Say, baseKey } from '../../shared';
 import type { Act } from '../domain/activity';
 
 // Transient failures of one step are retried this many times
 const RETRIES = 3;
+// How many times the lead may send one task back before the user speaks again
+const REDO = 2;
 const STOPPED: Say = { code: 'stopped' };
 const DONE: Say = { code: 'done' };
 const HANDBACK_FORMAT = 'the result did not match the handback format';
@@ -65,6 +56,15 @@ const BAD_FORMAT: Say = { code: 'badFormat' };
 const OVERLOADED: Say = { code: 'overloaded' };
 const NO_RESULT: Say = { code: 'noResult' };
 
+// A step as the lead gives it: who does what after which, and for a check, the step it may send back
+export type LedStep = {
+  id: string;
+  member: string;
+  label: string;
+  does: string;
+  after?: string[];
+  checks?: string;
+};
 // What a task left behind, as the window shows it under its report
 export type Reverted = { ok: true; restored: string[]; kept: string[] } | { ok: false; why: Say };
 export type TaskResult = { taskId: number; versionId: number; files: string[]; kept: boolean; undone: boolean };
@@ -79,7 +79,7 @@ export type TaskProgress = {
 // A run's answer, taken or sent back with what to fix
 type Accepted =
   | { problem: string; say?: Say; retry: string; hb?: Handback; missing?: string[] }
-  | { hb: Handback; detail?: unknown; next?: () => Say };
+  | { hb: Handback; detail?: unknown };
 
 export class Tasks {
   // Each task's current drive; a loop or a queued step from an earlier drive sees it is no longer current and ends
@@ -90,32 +90,63 @@ export class Tasks {
   // How long to wait before each retry of a failed run, so an overloaded server has time to recover
   retryWaits = [2_000, 10_000, 30_000];
 
+  // How often the lead sent each task back since the user last spoke, so a report never sets off an endless round
+  private redone = new Map<number, number>();
+
   constructor(public chat: Chat) {}
 
-  // What the interpreter opens: the conductor's assign step decides the rest
-  open(sessionId: number, title: string, request: string): Task {
-    const label = this.chat.crew.names.workflows[ASSIGN]?.steps[ASSIGN] ?? ASSIGN;
-    return this.create(sessionId, ASSIGN, title, request, assignFlow(label));
+  // A task that runs one of the project's saved workflows
+  start(sessionId: number, kind: string, title: string, request: string): Task {
+    const { rules } = this.chat.workflows.current(this.chat.store.projectOf(sessionId).id, kind);
+    return this.create(sessionId, kind, title, scoped(rules, request), rules);
   }
 
-  // A task whose kind is already decided, as the conductor's assignment or a test gives it
-  start(sessionId: number, kind: string, title: string, request: string, one?: Member, small = false): Task {
-    const shaped = this.shape(this.chat.store.projectOf(sessionId).id, kind, one, small);
-    const task = this.create(sessionId, shaped.kind, title, scoped(shaped.workflow, request), shaped.workflow);
-    if (shaped.writer) for (const s of makers(shaped.workflow)) this.chat.store.assign(task.id, s.id, shaped.writer.id);
-    return task;
+  // A task whose steps the lead chose for this request alone; a problem is told back instead
+  lead(sessionId: number, title: string, request: string, steps: LedStep[]): Task | string {
+    const w = this.withSteps(
+      this.chat.store.projectOf(sessionId).id,
+      { kind: LED, label: '', use: '', steps: [] },
+      steps,
+    );
+    return typeof w === 'string' ? w : this.create(sessionId, LED, title, scoped(w, request), w);
   }
 
-  // The steps a kind, size, and lone member make
-  shape(projectId: number, kind: string, one?: Member, small = false) {
-    // A member who writes the project makes a small code change, so its change gets every check; anyone else works alone
-    const writer = one && this.chat.members.settings(one).write === 'project' ? one : undefined;
-    const rules =
-      one && !writer
-        ? solo(this.chat.crew.defOf(one).role, one.key, this.chat.crew.soloStep(one))
-        : this.chat.workflows.current(projectId, writer ? 'code' : kind).rules;
-    const workflow = small || writer ? withoutPlan(rules) : rules;
-    return { kind: one && !writer ? kind : workflow.kind, workflow, writer };
+  // A workflow with the lead's steps added, or why they cannot run
+  withSteps(projectId: number, w: Workflow, steps: LedStep[]): Workflow | string {
+    const able = this.workers(projectId);
+    const added: Step[] = [];
+    for (const s of steps) {
+      const named = this.chat.members.find(projectId, s.member);
+      const member = able.find((m) => m.id === named?.id);
+      if (!member) return `${s.member} cannot take a step; the members who can: ${able.map((m) => m.key).join(', ')}`;
+      const step = Step.safeParse({
+        id: s.id,
+        role: member.key,
+        label: s.label,
+        does: s.does,
+        after: [...new Set([...(s.after ?? []), ...(s.checks ? [s.checks] : [])])],
+        verdict: !!s.checks,
+        rework: s.checks || undefined,
+        requires: s.checks && member.key === 'tester' ? ['checks'] : [],
+      });
+      if (!step.success) return `step ${s.id}: ${step.error.issues.map((i) => i.message).join('; ')}`;
+      added.push(step.data);
+    }
+    const whole = { ...w, steps: [...w.steps, ...added] };
+    // Members let go since still hold steps already done, so only the new steps' members were looked at above
+    const problems = validateWorkflow(whole, [...new Set(whole.steps.map((s) => s.role))]);
+    if (problems.length) return problems.map(problemText).join('; ');
+    // One task's writes never wait for each other, so two at once could overwrite one another
+    const makes = whole.steps.filter((s) => !s.verdict && this.writes(this.chat.store.readMember(projectId, s.role)));
+    for (const a of makes)
+      for (const b of makes)
+        if (a !== b && !ancestors(whole, a.id).includes(b.id) && !ancestors(whole, b.id).includes(a.id))
+          return `${a.id} and ${b.id} both change project files at once; put one after the other, or open a task for each when they touch different files`;
+    return whole;
+  }
+
+  private writes(member: Member) {
+    return this.chat.members.settings(member).write === 'project';
   }
 
   create(sessionId: number, kind: string, title: string, request: string, workflow: Workflow): Task {
@@ -141,23 +172,6 @@ export class Tasks {
     // The run that waits for it says what went wrong
     kept.catch(() => {});
     this.starting.set(task.id, kept);
-  }
-
-  // The conductor's answer, checked against the kinds and members there are; a problem goes back to it
-  settle(task: Task, a: Assignment): string | null {
-    const projectId = this.projectOf(task).id;
-    const kinds = this.chat.workflows.shipped.map((w) => w.kind);
-    if (!kinds.includes(a.kind)) return `kind ${a.kind} is not one of ${kinds.join(', ')}`;
-    // The conductor may name the member by key or by role, as members.find reads either
-    const named = a.member ? this.chat.members.find(projectId, a.member) : null;
-    const one = named ? this.alone(projectId).find((m) => m.id === named.id) : undefined;
-    if (a.member && !one) return `${a.member} is not one of the members listed`;
-    const shaped = this.shape(projectId, a.kind, one, a.size === 'small');
-    const { store } = this.chat;
-    // The request read now, so words the user added while the conductor decided are kept
-    store.settleTask(task.id, shaped.kind, scoped(shaped.workflow, store.readTask(task.id).request), shaped.workflow);
-    if (shaped.writer) for (const s of makers(shaped.workflow)) store.assign(task.id, s.id, shaped.writer.id);
-    return null;
   }
 
   // Who does a step: the member it was handed to, or the one holding its role
@@ -186,8 +200,9 @@ export class Tasks {
     return this.pausing.has(taskId) || HALTED.includes(this.chat.store.readTask(taskId).status);
   }
 
-  // More from the user goes to the conductor's plan, or without one to every step that made the task: a finished task opens again, one at work redoes once its turn ends
-  reopen(taskId: number, text: string) {
+  // More for a task: to the step named, the first of the steps added for it, its plan, or else every step that made the
+  // result. A finished task opens again, and one at work redoes the step once its turn ends
+  reopen(taskId: number, text: string, o: { step?: string; workflow?: Workflow } = {}) {
     const { store } = this.chat;
     const task = store.readTask(taskId);
     if (this.reverting.has(taskId)) return false;
@@ -203,16 +218,36 @@ export class Tasks {
     )
       return false;
     store.appendRequest(taskId, text);
-    // While the conductor assigns, the words join the request it settles on; after, its plan or its judgment takes them
-    if (task.kind !== ASSIGN) {
-      const target = planStep(task.workflow) ?? this.judgeStep();
-      store.addUserRework(taskId, this.memberFor(task, target).id, target.id, text);
-    }
+    const w = o.workflow ?? task.workflow;
+    if (o.workflow) store.writeTaskWorkflow(taskId, w);
+    const plan = planStep(w);
+    const named = o.step ?? w.steps[o.workflow ? task.workflow.steps.length : -1]?.id;
+    const targets = named ? w.steps.filter((s) => s.id === named) : plan ? [plan] : makers(w);
+    for (const s of targets) store.addUserRework(taskId, this.memberFor(task, s).id, s.id, text);
     if (!working) {
       this.rehire(task);
       void this.drive(taskId, true);
     }
     return true;
+  }
+
+  // The same asked by the lead: its steps checked first, and refused once it has sent the task back enough on its own
+  leadReopens(task: Task, text: string, o: { step?: string; steps?: LedStep[] }): string | null {
+    const n = this.redone.get(task.id) ?? 0;
+    if (n >= REDO)
+      return 'it was sent back twice since the user last spoke; report how it stands and let the user decide';
+    if (o.step && !task.workflow.steps.some((s) => s.id === o.step))
+      return `it has no step ${o.step}; its steps: ${task.workflow.steps.map((s) => s.id).join(', ')}`;
+    const workflow = o.steps?.length ? this.withSteps(this.projectOf(task).id, task.workflow, o.steps) : undefined;
+    if (typeof workflow === 'string') return workflow;
+    if (!this.reopen(task.id, text, { step: o.step, workflow })) return `it cannot be reopened now (${task.status})`;
+    this.redone.set(task.id, n + 1);
+    return null;
+  }
+
+  // The user spoke, so the lead may act on their words again
+  heard(sessionId: number) {
+    for (const t of this.chat.store.listTasks(sessionId)) this.redone.delete(t.id);
   }
 
   // Stops one task only: its running members are interrupted and its open cards refused; other tasks go on
@@ -370,26 +405,20 @@ export class Tasks {
       if (task.status === 'stopping')
         return this.move(taskId, 'STOPPED', '', { code: 'task.stopped', title: task.title });
       if (!DRIVEN.includes(task.status)) return;
+      // One an older version left before its way was decided goes the full way for code, whose plan sorts it out
+      if (task.kind === UNDECIDED) {
+        const { rules } = this.chat.workflows.current(this.projectOf(task).id, 'code');
+        store.settleTask(taskId, rules.kind, scoped(rules, task.request), rules);
+        continue;
+      }
       const w = task.workflow;
       const runs = store.listStepRuns(taskId);
       const holds = (id: string) => satisfied(w, runs, id);
-      const word = pendingJudge(runs);
-      if (word || w.steps.every((s) => holds(s.id))) {
-        // The conductor's pass on everything since is what ends a task
-        const last = runs.at(-1);
-        if (!word && last?.stepId === JUDGE && last.status === 'done' && last.verdict === 'pass')
-          return this.finish(task);
-        const judge = this.judgeStep();
-        const m = this.memberFor(task, judge);
-        if (this.chat.runs.busy(m.id, task.sessionId)) this.copy(task, judge, m);
-        this.move(taskId, 'REVIEW', judge.label, { code: 'task.stage', stage: judge.label });
-        const r = await this.runStep(task, judge, current);
-        if (!current()) return;
-        const now = store.readTask(taskId);
-        // A stop pressed meanwhile is what ends the task, whatever its runs came to
-        if (now.status === 'stopping') continue;
-        if (pauses(r)) return this.pause(now, r);
-        if (r !== DONE) return this.fail(now, r);
+      if (w.steps.every((s) => holds(s.id))) {
+        const owed = this.owed(task, runs);
+        if (!owed.length) return this.finish(task);
+        // Nobody can leave a change unchecked: the app adds what is missing and the task goes on
+        store.writeTaskWorkflow(taskId, { ...w, steps: [...w.steps, ...owed] });
         continue;
       }
       // What went before a re-plan or the user's new words counts no more, so the loop counts start over
@@ -446,15 +475,9 @@ export class Tasks {
     // A member let go takes no new step; the interpreter hears of it and can hand the step to someone else
     const absent: Say = { code: 'absent', role, step: step.label };
     if (member.status !== 'hired' || member.leaving) return absent;
-    const assigning = task.kind === ASSIGN && step.id === ASSIGN;
-    const judging = step.id === JUDGE;
     // Built when the run leaves the member's lane, so it reads the request and the session as they are then
     let retry: string | null = null;
-    const prompt = (resumes: boolean) => {
-      if (resumes && retry) return retry;
-      const now = store.readTask(task.id);
-      return assigning ? assignBrief(this, now) : judging ? judgeBrief(this, now) : brief(this, now, step);
-    };
+    const prompt = (resumes: boolean) => (resumes && retry ? retry : brief(this, store.readTask(task.id), step));
     const log = (say: Say, detail: unknown = null) =>
       store.addEvent({
         sessionId: task.sessionId,
@@ -477,7 +500,7 @@ export class Tasks {
         .member(task, step, member)
         .then((crew) =>
           this.chat.runs.run(member, task.sessionId, task.id, prompt, {
-            schema: assigning ? ASSIGN_SCHEMA : judging ? JUDGE_SCHEMA : HANDBACK_SCHEMA,
+            schema: HANDBACK_SCHEMA,
             mcpServers: { crew },
             alive: () => current() && !this.halted(task.id),
           }),
@@ -508,11 +531,7 @@ export class Tasks {
         }
         continue;
       }
-      const got = assigning
-        ? this.acceptAssignment(task, out.structured)
-        : judging
-          ? this.acceptJudgment(task, out.structured)
-          : await this.acceptHandback(task, step, member, out.structured);
+      const got = await this.acceptHandback(task, step, member, out.structured);
       // What it made is kept, so the next task may write there; a task being stopped frees them once it has closed
       if (!this.halted(task.id)) await this.free(task.id, locks);
       if ('problem' in got) {
@@ -530,43 +549,10 @@ export class Tasks {
         got.detail ?? got.hb,
       );
       this.chat.emit('changed', { topic: 'tasks', sessionId: task.sessionId });
-      return got.next?.() ?? DONE;
+      return DONE;
     }
     log({ code: 'step.failed', role, step: step.label, n: RETRIES }, { errors });
     return { code: 'retries', step: step.label, n: RETRIES, error: last };
-  }
-
-  // The conductor's assignment settles the task's kind and steps; one it cannot use goes back to it
-  acceptAssignment(task: Task, structured: unknown): Accepted {
-    const a = AssignShape.safeParse(structured);
-    const problem = a.success ? this.settle(task, a.data) : 'the result did not match the assignment format';
-    if (problem || !a.success)
-      return {
-        problem: problem!,
-        ...(a.success ? {} : { say: BAD_FORMAT }),
-        retry: retryText.assignment(problem!),
-      };
-    // The log line carries a handback like every step's, so the window reads and marks it the same way
-    return { hb: HandbackShape.parse({ summary: a.data.summary, body: a.data.body }) };
-  }
-
-  acceptJudgment(task: Task, structured: unknown): Accepted {
-    const j = JudgeShape.safeParse(structured);
-    const problem = j.success ? this.judgeProblem(task, j.data) : 'the result did not match the judgment format';
-    if (problem || !j.success)
-      return {
-        problem: problem!,
-        ...(j.success ? {} : { say: BAD_FORMAT }),
-        retry: retryText.judgment(problem!),
-      };
-    const verdict = j.data.decision === 'rework' ? 'rework' : j.data.decision === 'done' ? 'pass' : undefined;
-    const hb: Handback = {
-      ...HandbackShape.parse({ summary: j.data.summary, body: j.data.body, points: j.data.points }),
-      verdict,
-      // A rework names the step it sends back to, as the user's does
-      ...(j.data.decision === 'rework' ? { target: j.data.target } : {}),
-    };
-    return { hb, next: () => this.judged(task, j.data) };
   }
 
   async acceptHandback(task: Task, step: Step, member: Member, structured: unknown): Promise<Accepted> {
@@ -582,7 +568,7 @@ export class Tasks {
       };
     const hb: Handback = parsed.data;
     // A member who writes the project hands back what it really changed since the task began, whatever it lists
-    const writes = !step.verdict && this.chat.members.settings(member).write === 'project';
+    const writes = !step.verdict && this.writes(member);
     const snap = writes ? await this.chat.files.snapshot(project.path) : null;
     if (snap) hb.files = this.ownChanges(task, step, snap);
     const missing = step.requires.filter((k) => hb[k].length === 0);
@@ -650,13 +636,12 @@ export class Tasks {
   // Where each task still open stands, step by step, with what whoever is at work was last seen doing
   progress(sessionId: number): TaskProgress[] {
     const { store, runs } = this.chat;
-    const judge = this.judgeStep();
     return store
       .listTasks(sessionId)
       .filter((task) => task.status !== 'done' && !task.dismissed)
       .map((task) => ({
         taskId: task.id,
-        steps: track(task.workflow, store.listStepRuns(task.id), judge),
+        steps: track(task.workflow, store.listStepRuns(task.id)),
         acts: [...runs.active].flatMap((a) =>
           a.taskId === task.id && a.act ? [{ memberId: a.memberId, act: a.act }] : [],
         ),
@@ -773,44 +758,28 @@ export class Tasks {
     return all.filter((f) => earlier.includes(f) || locks.wrote(task.id, f));
   }
 
-  judgeStep() {
-    return judgeStep(this.chat.crew.names.workflows[JUDGE]?.steps[JUDGE] ?? JUDGE);
+  // The checks the app still wants on what the task changed, by the project's own rules for code and documents
+  private owed(task: Task, runs: StepRun[]): Step[] {
+    const projectId = this.projectOf(task).id;
+    const hired = new Set(this.workers(projectId).map((m) => m.key));
+    const rules = (kind: string) => {
+      const checks = checksOf(this.chat.workflows.current(projectId, kind).rules);
+      const able = checks.filter((s) => hired.has(s.role));
+      return able.length ? able : checks;
+    };
+    return owedChecks(task.workflow, runs, {
+      writes: (s) => this.writes(this.memberFor(task, s)),
+      who: (s) => baseKey(this.memberFor(task, s).key),
+      code: rules('code'),
+      doc: rules('doc'),
+    });
   }
 
-  // A judgment the task cannot follow goes back to the conductor
-  judgeProblem(task: Task, j: Judgment): string | null {
-    const ids = task.workflow.steps.filter((s) => !s.verdict).map((s) => s.id);
-    if (j.decision === 'rework' && !ids.includes(j.target ?? ''))
-      return `rework needs a target, one of ${ids.join(', ')}`;
-    if (j.decision === 'rework' && j.points.length === 0) return 'rework needs the points to fix';
-    const runs = this.chat.store.listStepRuns(task.id);
-    const all = task.workflow.steps.every((s) => satisfied(task.workflow, runs, s.id));
-    if (j.decision === 'done' && !all && !pendingJudge(runs))
-      return 'not every step has passed, so done cannot end it; send a step back or fail';
-    if (j.decision === 'replan' && !planStep(task.workflow))
-      return 'this task has no plan step to plan again; send a step back or fail';
-    return null;
-  }
-
-  // What follows the conductor's judgment: a rework past its limit, a second re-plan, or a failure stops the task for the user
-  judged(task: Task, j: Judgment): Say {
-    const why: Say = { code: 'judged', text: j.summary };
-    const runs = this.chat.store.listStepRuns(task.id);
-    if (j.decision === 'done') return DONE;
-    if (j.decision === 'fail') return why;
-    if (j.decision === 'replan') return this.replan(task, runs, why) ? DONE : why;
-    const since = runs.findLast((r) => r.stepId === USER)?.id ?? 0;
-    const sent = runs.filter(
-      (r) => r.id > since && r.stepId === JUDGE && r.status === 'done' && r.verdict === 'rework' && r.handback?.target,
-    );
-    return sent.length > JUDGE_LOOPS ? { code: 'overLimit', step: this.judgeStep().label, loops: JUDGE_LOOPS } : DONE;
-  }
-
-  // The members the conductor may give a whole request: hired, not a copy, and not one who runs the crew itself
-  alone(projectId: number) {
+  // The members a step may be given to: hired, not a copy, and not one who talks to the user or keeps the wiki
+  workers(projectId: number) {
     return this.chat.store
       .listMembers(projectId)
-      .filter((m) => m.status === 'hired' && !m.temp && !['interpreter', 'conductor', 'librarian'].includes(m.key));
+      .filter((m) => m.status === 'hired' && !m.temp && !['interpreter', 'librarian'].includes(m.key));
   }
 
   finish(task: Task) {
@@ -868,11 +837,12 @@ export class Tasks {
     return copy;
   }
 
-  // A failing task goes back to the conductor once, to plan the steps still left; a second failure stops it for the user
+  // A failing task that has a plan goes back to it once, to plan the steps still left; a second failure stops it for the user
   replan(task: Task, runs: StepRun[], why: Say) {
     if (runs.some((r) => isReplan(r))) return false;
-    // A task with no plan of the conductor's goes to its judgment instead, to send a step back in a new way
-    const target = planStep(task.workflow) ?? this.judgeStep();
+    // Without a plan to redo, the lead hears why and the user decides
+    const target = planStep(task.workflow);
+    if (!target) return false;
     const { store } = this.chat;
     store.addUserRework(task.id, this.memberFor(task, target).id, target.id, `${REPLAN}${whyText(why)}`);
     store.writeTaskStatus(task.id, task.status, task.stage, { code: 'task.replan', title: task.title, why });
@@ -894,10 +864,11 @@ export class Tasks {
       if (!open.some((t) => this.copies(t).some((x) => x.id === m.id))) this.chat.members.fire(m.id);
   }
 
-  // The copies a task's steps were handed to, its assign and judge steps included
+  // The copies a task's steps were handed to
   copies(task: Task) {
     const { store } = this.chat;
-    return [...task.workflow.steps.map((s) => s.id), ASSIGN, JUDGE]
+    return task.workflow.steps
+      .map((s) => s.id)
       .map((id) => store.assignee(task.id, id))
       .flatMap((id) => (id ? [store.readMemberById(id)] : []))
       .filter((m) => m.temp);
@@ -909,4 +880,5 @@ export class Tasks {
   }
 }
 // Every code task carries the scope the app sets
-const scoped = (w: Workflow, request: string) => (w.kind === 'code' ? `${request}\n\n${CODE_SCOPE}` : request);
+const scoped = (w: Workflow, request: string) =>
+  w.kind === 'code' || w.steps.some((s) => s.role === 'coder') ? `${request}\n\n${CODE_SCOPE}` : request;

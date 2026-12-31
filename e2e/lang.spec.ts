@@ -42,7 +42,7 @@ test('the title bar switches the window to English beside the window buttons, an
   await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible();
   await expect(page.getByLabel('Message')).toBeVisible();
   // Names handed to the main process follow, so the legend shows the English roles
-  await expect(page.getByRole('button', { name: 'Interpreter settings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lead settings' })).toBeVisible();
   await app.close();
 
   const again = await launchApp(scratch.db);

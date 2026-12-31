@@ -13,10 +13,10 @@ import {
   type Turn,
 } from '../support';
 
-test('통역 answers in its own Claude session and runs on the model chosen last', async () => {
+test('리드 answers in its own Claude session and runs on the model chosen last', async () => {
   const streamed: string[] = [];
   const { store, fake, chat, p, s } = openChat(
-    { 통역: [reply('파일은 README.md 하나입니다.'), reply('README.md라고 했습니다.')] },
+    { 리드: [reply('파일은 README.md 하나입니다.'), reply('README.md라고 했습니다.')] },
     {
       emit: (channel, payload) => {
         const delta = (payload as { delta?: string }).delta;
@@ -46,8 +46,8 @@ test('통역 answers in its own Claude session and runs on the model chosen last
   ]);
 });
 
-test('pictures go to 통역 before the words, stay with the message, and may go without words, which name no session', async () => {
-  const { store, fake, chat, s } = openChat({ 통역: [reply('고양이네요.'), reply('같은 고양이네요.')] });
+test('pictures go to 리드 before the words, stay with the message, and may go without words, which name no session', async () => {
+  const { store, fake, chat, s } = openChat({ 리드: [reply('고양이네요.'), reply('같은 고양이네요.')] });
   const png = { mediaType: 'image/png' as const, data: 'aGk=' };
 
   await chat.send(s.id, '', [png]);
@@ -67,10 +67,10 @@ test('pictures go to 통역 before the words, stay with the message, and may go 
   expect(store.listSessions(s.projectId)[0].title).toBe('이거 뭐야?');
 });
 
-test("통역's replies and cards reach the notification feed, so a user in another window hears of them", async () => {
+test("리드's replies and cards reach the notification feed, so a user in another window hears of them", async () => {
   const notes: unknown[] = [];
   const { store, chat, s } = openChat(
-    { 통역: [reply('끝났습니다.')] },
+    { 리드: [reply('끝났습니다.')] },
     { emit: (channel, payload) => channel === 'notify' && notes.push(payload) },
   );
   await chat.send(s.id, '어떻게 됐어?');
@@ -81,12 +81,12 @@ test("통역's replies and cards reach the notification feed, so a user in anoth
   ]);
 });
 
-test('a message said while 통역 is answering keeps the chat showing 통역 at work after the first reply', async () => {
+test('a message said while 리드 is answering keeps the chat showing 리드 at work after the first reply', async () => {
   let release = () => {};
   const held: Turn = (p, o) => new Promise((r) => (release = () => r(reply('첫 답', 's')(p, o) as never)));
   const streams: { delta?: string; done?: boolean }[] = [];
   const { store, fake, chat, s } = openChat(
-    { 통역: [held, reply('둘째 답', 's')] },
+    { 리드: [held, reply('둘째 답', 's')] },
     { emit: (channel, payload) => channel === 'stream' && streams.push(payload as never) },
   );
   const first = chat.send(s.id, '하나');
@@ -100,8 +100,8 @@ test('a message said while 통역 is answering keeps the chat showing 통역 at 
   expect(store.listMessages(s.id).map((m) => m.text)).toEqual(['하나', '둘', '첫 답', '둘째 답']);
 });
 
-test('stopping 통역 mid-answer ends that run, closes the card it left open, and says so in the chat', async () => {
-  const { store, chat, s } = openChat({ 통역: [never] });
+test('stopping 리드 mid-answer ends that run, closes the card it left open, and says so in the chat', async () => {
+  const { store, chat, s } = openChat({ 리드: [never] });
   const answering = chat.send(s.id, '길게 설명해줘');
   await vi.waitFor(() => expect(chat.runs.live(s.id)).toBeDefined());
   const picked = chat.questions.choose(s.id, { code: 'card.redo', change: '' }, ['#1', '#2']);
@@ -116,13 +116,13 @@ test('stopping 통역 mid-answer ends that run, closes the card it left open, an
   ).toEqual(['cancel', '답변을 멈췄습니다.']);
 });
 
-test('an error before 통역 can run is said in the chat instead of leaving 통역 answering', async () => {
+test('an error before 리드 can run is said in the chat instead of leaving 리드 answering', async () => {
   const { store, chat, s } = openChat({}, { sdk: broken });
   await chat.send(s.id, '안녕');
   expect(say(store.listMessages(s.id).at(-1)!.say!)).toBe('답하는 중 오류가 났습니다: SDK를 불러오지 못함');
 });
 
-test('a new session (/clear) starts an empty 통역 on the same crew while the old session works on; deleting counts what goes', async () => {
+test('a new session (/clear) starts an empty 리드 on the same crew while the old session works on; deleting counts what goes', async () => {
   let release = () => {};
   const held: Turn = (p, o) =>
     new Promise((r) => (release = () => r(handback('r', { summary: '조사 끝' })(p, o) as never)));
@@ -133,7 +133,7 @@ test('a new session (/clear) starts an empty 통역 on the same crew while the o
     p,
     s: old,
   } = openChat(
-    { 조사: [held], 통역: [reply('새 세션입니다', 'claude-new'), reply('보고', 'claude-old')] },
+    { 조사: [held], 리드: [reply('새 세션입니다', 'claude-new'), reply('보고', 'claude-old')] },
     { files: { 'a.md': 'x' } },
   );
   store.updateMember(store.readMember(p.id, 'researcher').id, { model: 'haiku' });
@@ -160,7 +160,7 @@ test('a new session (/clear) starts an empty 통역 on the same crew while the o
   expect(store.listProjects()).toEqual([]);
 });
 
-test('each change to the record is announced by the part that made it, whether the window or 통역 asked', () => {
+test('each change to the record is announced by the part that made it, whether the window or 리드 asked', () => {
   const changed: { topic: string; sessionId?: number }[] = [];
   const { store, chat, p, s } = openChat(
     {},
@@ -184,8 +184,8 @@ test('each change to the record is announced by the part that made it, whether t
   expect(said(() => chat.removeProject(p.id))).toEqual(['sessions', 'projects']);
 });
 
-test('a session deleted while 통역 answers takes no failure message, and the send settles quietly', async () => {
-  const { store, chat, s } = openChat({ 통역: [never] });
+test('a session deleted while 리드 answers takes no failure message, and the send settles quietly', async () => {
+  const { store, chat, s } = openChat({ 리드: [never] });
   const sent = chat.send(s.id, '안녕');
   await vi.waitFor(() => expect(chat.runs.live(s.id)).toBeTruthy());
   chat.deleteSession(s.id);
@@ -199,7 +199,7 @@ const texts = (chat: ReturnType<typeof openChat>) =>
 test('a request the service turns down is told by its cause, never as an answer, and Send again asks it once more', async () => {
   const lifts = Math.floor(Date.now() / 1000) + 60;
   const at = openChat({
-    통역: [
+    리드: [
       fails('Not logged in · Please run /login', { error: 'authentication_failed' }),
       fails('Credit balance is too low', { error: 'billing_error', status: 400 }),
       fails('API Error: 529', { error: 'overloaded', status: 529 }),
@@ -227,14 +227,14 @@ test('a request the service turns down is told by its cause, never as an answer,
 
 test('what was already said before a failure stays, above the line that tells it', async () => {
   const at = openChat({
-    통역: [fails('API Error: 529', { error: 'overloaded', status: 529, said: '먼저 살펴볼게요.' })],
+    리드: [fails('API Error: 529', { error: 'overloaded', status: 529, said: '먼저 살펴볼게요.' })],
   });
   await at.chat.send(at.s.id, '안녕');
   expect(texts(at)).toEqual(['안녕', '먼저 살펴볼게요.', 'chat.overloaded']);
 });
 
 test('a report that could not be given names its task, keeps its files under it, and Send again gives it', async () => {
-  const at = openChat({ 통역: [limited(), reply('보고')] });
+  const at = openChat({ 리드: [limited(), reply('보고')] });
   const { store, chat, s } = at;
   const { id } = store.createTask({
     sessionId: s.id,
@@ -261,9 +261,9 @@ function holding(text: string) {
   return { turn, release: () => release() };
 }
 
-test('reports that come while 통역 answers each get a run of their own, and what the user says between them joins the live one', async () => {
+test('reports that come while 리드 answers each get a run of their own, and what the user says between them joins the live one', async () => {
   const [first, one] = [holding('첫 답'), holding('보고 1')];
-  const at = openChat({ 통역: [first.turn, one.turn, reply('끼어든 말의 답', 's'), reply('보고 2', 's')] });
+  const at = openChat({ 리드: [first.turn, one.turn, reply('끼어든 말의 답', 's'), reply('보고 2', 's')] });
   const { store, fake, chat, s } = at;
   const [a, b] = ['하나', '둘'].map((title) =>
     store.createTask({ sessionId: s.id, kind: 'research', title, request: 'r', workflow: chat.workflows.shipped[0] }),
@@ -288,7 +288,7 @@ test('reports that come while 통역 answers each get a run of their own, and wh
 });
 
 test('a stop ends the answer under way and not the report waiting behind it; a deleted session takes no report', async () => {
-  const at = openChat({ 통역: [never, reply('보고'), never] });
+  const at = openChat({ 리드: [never, reply('보고'), never] });
   const { store, chat, s } = at;
   const task = store.createTask({
     sessionId: s.id,
@@ -316,7 +316,7 @@ test('a stop ends the answer under way and not the report waiting behind it; a d
   expect(at.fake.calls).toHaveLength(3);
 });
 
-// 통역 puts a card to the user and answers with what comes back
+// 리드 puts a card to the user and answers with what comes back
 const asking = (fake: () => ReturnType<typeof fakeCrew>): Turn => {
   return async (p, o) => {
     const out = (await fake().tools.get('ask_user')!({ question: '어느 쪽?', options: ['화면', '서버'] })) as {
@@ -326,8 +326,8 @@ const asking = (fake: () => ReturnType<typeof fakeCrew>): Turn => {
   };
 };
 
-test("words typed while 통역's own card is open answer it, close its other cards but no approval, and are answered once", async () => {
-  const at = openChat({ 통역: [asking(() => at.fake)] });
+test("words typed while 리드's own card is open answer it, close its other cards but no approval, and are answered once", async () => {
+  const at = openChat({ 리드: [asking(() => at.fake)] });
   const { store, chat, s, p } = at;
   const answering = chat.send(s.id, '고쳐줘');
   await vi.waitFor(() => expect(store.openQuestionIds(s.id, null)).toHaveLength(1));
@@ -350,8 +350,8 @@ test("words typed while 통역's own card is open answer it, close its other car
   expect(at.fake.calls).toHaveLength(1);
 });
 
-test('a picture sent while the card is open closes it and goes to 통역 as a message, since a card takes only words', async () => {
-  const at = openChat({ 통역: [asking(() => at.fake), reply('그림 답')] });
+test('a picture sent while the card is open closes it and goes to 리드 as a message, since a card takes only words', async () => {
+  const at = openChat({ 리드: [asking(() => at.fake), reply('그림 답')] });
   const { store, chat, s } = at;
   const answering = chat.send(s.id, '고쳐줘');
   await vi.waitFor(() => expect(store.openQuestionIds(s.id, null)).toHaveLength(1));
@@ -361,9 +361,9 @@ test('a picture sent while the card is open closes it and goes to 통역 as a me
   expect(store.listMessages(s.id).at(-1)!.text).toBe('그림 답');
 });
 
-test('통역 hears once of a task the user undid or put back, with the next message that reaches it', async () => {
+test('리드 hears once of a task the user undid or put back, with the next message that reaches it', async () => {
   const at = openChat({
-    통역: [
+    리드: [
       reply('답 1'),
       fails('busy', { error: 'overloaded', status: 529 }),
       reply('답 2'),

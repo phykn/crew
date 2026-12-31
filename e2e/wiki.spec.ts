@@ -1,23 +1,20 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { launchApp, makeScratch, openProject } from './launch';
+import { CHANGE, launchApp, makeScratch, openProject } from './launch';
 
 const hb = (summary: string) => ({ structured: { summary, body: '', points: [], files: [], checks: [] } });
 // The second task is code, so its change also goes through every check
 const pass = { structured: { summary: '통과', body: '', verdict: 'pass', points: [], files: [], checks: ['ok'] } };
-const start = (title: string) => ({
-  call: { name: 'start_task', input: { original: '원문', title, request: title } },
+const start = (title: string, steps: object[]) => ({
+  call: { name: 'start_task', input: { original: '원문', title, request: title, steps } },
   text: '시작했습니다.',
 });
+// 리드 gives the first task to 시험 alone and the second to 코드 작성, with every check
+const ALONE = [{ id: 'work', member: 'tester', label: '시험', does: 'x' }];
 // The members only hand back; the librarian folds each finished task into the wiki on its own
 const SCRIPT = {
-  통역: [start('시험 방법 정리'), { text: '보고 1' }, start('명령 보완'), { text: '보고 2' }],
-  // 지휘 gives the first task to 시험 alone and the second to 코드 작성
-  지휘: [
-    { structured: { summary: '배정', body: '', kind: 'code', member: '시험' } },
-    { structured: { summary: '배정', body: '', kind: 'code', member: '코드 작성' } },
-  ],
+  리드: [start('시험 방법 정리', ALONE), { text: '보고 1' }, start('명령 보완', CHANGE), { text: '보고 2' }],
   시험: [hb('정리'), pass],
   '코드 검토': [pass],
   '코드 작성': [hb('보완')],

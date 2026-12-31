@@ -8,4 +8,4 @@ Use it whenever you start a task with `start_task`; `reopen_task` takes the user
 - Done when: what the user will see or be able to do when it is finished, written so someone can check it; for a code change, include that its tests pass.
 - Settled: what you agreed with the user in the chat, which the crew cannot see otherwise.
 - Assumed: what you decided yourself without asking.
-- Leave out how to do it; the conductor works that out.
+- Leave out how to do it; that goes in the steps.

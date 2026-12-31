@@ -1,7 +1,7 @@
 <h1 align="center">crew</h1>
 
 <p align="center"><b>An AI dev team you can watch work.</b><br>
-Ask for a change in one line. A crew of agents plans it, builds it, reviews it, sends it back, and tests it again, in a pixel-art camp on your desktop.</p>
+Ask for a change in one line. A lead hands it to the agents it needs, and they build it, check it, and send it back until it holds, in a pixel-art camp on your desktop.</p>
 
 <p align="center">
   <a href="https://cdn.jsdelivr.net/gh/phykn/crew@main/assets/crew.mp4"><img src="assets/demo.webp" width="960" alt="A task typed in one line goes through plan, build, review, and tests in a pixel camp, and comes back as a report with its diff"></a><br>
@@ -17,17 +17,18 @@ Ask for a change in one line. A crew of agents plans it, builds it, reviews it, 
 
 ## Why crew
 
-One agent that writes code also grades its own homework. In crew, the one who writes the change never signs it off: a reviewer and a tester do, and they send it back with notes until it holds. You talk to one interpreter, and read one report at the end.
+One agent that writes code also grades its own homework. In crew, the one who writes the change never signs it off: someone else checks it, and sends it back with notes until it holds. The app sees to that, whatever the agents decide. You talk to one lead, and read one report at the end.
 
 And you can see it happen. Whoever is working is casting a spell by the fire; click them to read what they are doing.
 
 ## What it does
 
-- **Reviews its own work.** Plan, build, review, and test are separate members. Failed work goes back with concrete points, not a shrug.
+- **Takes the steps the work needs.** A typo is one edit and one test. A large change gets research, a plan, and reviews. The lead decides each time, and can add steps on the way.
+- **Never leaves a change unchecked.** The app looks at the files that really changed: a small change is tested, a larger one is reviewed too, and failed work goes back with concrete points.
 - **Asks before anything unusual.** Commands such as `git push` and `rm -r`, and writes outside a member's scope, are blocked. A tool outside a member's role comes to you as a card.
 - **Shows every line, and takes it back.** Open the diff of each file, drag across lines to leave notes, or undo the whole task. In a git project your branch, index, and HEAD stay untouched.
 - **Remembers your project.** What the crew learns goes into a wiki in the project's `.crew` folder, as plain Markdown.
-- **Works the way you say.** Redraw the workflow, and change each member's name, model, tools, skills, and MCP servers.
+- **Works the way you say.** Save a workflow of your own for the lead to run whole, and change each member's name, model, tools, skills, and MCP servers.
 - **Handles more than one thing.** Steps that can run side by side do, and a member needed twice sends a copy.
 
 ## Get started

@@ -74,7 +74,7 @@ export function Chat({
   const [progress, setProgress] = useState<TaskProgress[]>([]);
   // The session whose messages the window has read, so an empty one is told from one not read yet
   const [read, setRead] = useState<number | null>(opening ? session.id : null);
-  // What 통역 has said so far, by session, wherever it is answering now
+  // What 리드 has said so far, by session, wherever it is answering now
   const [streams, setStreams] = useState<ReadonlyMap<number, string>>(new Map());
   // An answer whose stream has ended stays until the record brings it back whole, so it never blinks away
   const [ended, setEnded] = useState<{ sessionId: number; text: string } | null>(null);
@@ -157,7 +157,7 @@ export function Chat({
   const tail = saying ?? (ended?.sessionId === session.id ? ended.text : null);
   const landed = !!tail && last?.author === 'secretary' && last.text === tail;
 
-  // Once 통역 is done, the oldest held message of a session goes; its answer holds the rest until it is done too
+  // Once 리드 is done, the oldest held message of a session goes; its answer holds the rest until it is done too
   useEffect(() => {
     const next = queued.find((q) => !streams.has(q.sessionId));
     if (next) sendQueued(next);

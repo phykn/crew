@@ -2,7 +2,7 @@ import { type ElectronApplication, type Page, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { launchApp, makeScratch, openProject } from '../e2e/launch';
+import { CHANGE, launchApp, makeScratch, openProject } from '../e2e/launch';
 import { fillProject, keepVersions, seed } from './seed';
 
 // How long the window takes at the things a user waits on, with a record as full as heavy use leaves it. Compare two
@@ -367,11 +367,13 @@ test('a task in a project of 20,000 files', async () => {
   const pass = { structured: { summary: 'ok', body: '', points: [], files: [], checks: ['ok'], verdict: 'pass' } };
   const each = <T>(turn: (n: number) => T) => [1, 2].map(turn);
   const app = await launchApp(db, {
-    통역: each((n) => [
-      { call: { name: 'start_task', input: { original: 'o', title: `일 ${n}`, request: 'r' } }, text: `시작 ${n}` },
+    리드: each((n) => [
+      {
+        call: { name: 'start_task', input: { original: 'o', title: `일 ${n}`, request: 'r', steps: CHANGE } },
+        text: `시작 ${n}`,
+      },
       { text: `끝 ${n}` },
     ]).flat(),
-    지휘: each(() => ({ structured: { summary: 'ok', body: '', kind: 'code', size: 'small' } })),
     // A command whose writes nobody can tell takes the whole project, as a member's test runs do
     '코드 작성': each((n) => ({
       tool: { name: 'Bash', input: { command: 'npm test' } },

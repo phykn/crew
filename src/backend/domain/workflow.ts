@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Say } from '../../shared';
 
-const Step = z.object({
+export const Step = z.object({
   id: z.string().regex(/^[a-z_]+$/),
   role: z.string(),
   label: z.string().default(''),

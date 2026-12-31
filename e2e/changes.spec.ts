@@ -2,24 +2,23 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { launchApp, makeScratch, openProject } from './launch';
+import { CHANGE, launchApp, makeScratch, openProject } from './launch';
 
 const hb = (summary: string, more: Record<string, unknown> = {}) => ({
   structured: { summary, body: '', points: [], files: [], checks: [], ...more },
 });
 const pass = hb('통과', { verdict: 'pass', checks: ['ok'] });
 const SCRIPT = {
-  통역: [
+  리드: [
     {
       call: {
         name: 'start_task',
-        input: { original: '원문', title: '검색 개선', request: 'r' },
+        input: { original: '원문', title: '검색 개선', request: 'r', steps: CHANGE },
       },
       text: '업무를 시작했습니다.',
     },
     { text: '검색을 고쳤습니다.' },
   ],
-  지휘: [{ structured: { summary: '배정', body: '', kind: 'code', size: 'small' } }],
   // The write goes through the guard, so the task knows the file as its own
   '코드 작성': [
     {
@@ -81,7 +80,12 @@ test('in a git project a file named in the log opens its diff in a popup', async
 
 test('notes on selected lines of the diff reopen the task with them', async () => {
   const scratch = gitScratch();
-  const app = await launchApp(scratch.db, { ...SCRIPT, 통역: [...SCRIPT.통역, { text: '메모를 반영했습니다.' }] });
+  const app = await launchApp(scratch.db, {
+    리드: [...SCRIPT.리드, { text: '메모를 반영했습니다.' }],
+    '코드 작성': [...SCRIPT['코드 작성'], hb('반영')],
+    '코드 검토': [pass, pass],
+    시험: [pass, pass],
+  });
   const page = await openProject(app, scratch.project);
   await page.getByLabel('메시지').fill('검색 고쳐줘');
   await page.getByLabel('메시지').press('Enter');

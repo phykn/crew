@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { tmpdir } from 'node:os';
 import { GitVersions } from '../../../src/backend/adapters/git/versions';
-import { handback, judges, never, openChat, reply, toolText, type Turn, words } from '../../support';
+import { handback, never, openChat, reply, startChange, toolText, type Turn, words } from '../../support';
 import { appServer } from '../../../src/backend/adapters/mcp/app';
 import { say } from '../../../src/frontend/locale';
 
@@ -33,7 +33,7 @@ const crew = (project: () => string) => {
     return handback('c', { summary: '수정' })(prompt, options);
   };
   const pass = handback('x', { summary: '통과', verdict: 'pass', checks: ['ok'] });
-  return { 통역: [reply('보고')], '코드 작성': [edit], '코드 검토': [pass], 시험: [pass] };
+  return { 리드: [reply('보고')], '코드 작성': [edit], '코드 검토': [pass], 시험: [pass] };
 };
 
 test(
@@ -64,7 +64,7 @@ test(
         .map((l) => (l.startsWith('1 ') ? `staged ${l.split(' ').at(-1)}` : l));
     const before = state();
 
-    const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+    const task = startChange(chat, s.id, '검색', '검색 고쳐줘');
     await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
 
     const versions = await chat.tasks.versions(task.id);
@@ -101,14 +101,14 @@ test(
     };
     const pass = handback('x', { summary: '통과', verdict: 'pass', checks: ['ok'] });
     const { store, chat, s, project } = openChat(
-      { 통역: [reply('보고')], '코드 작성': [edit], '코드 검토': [pass], 시험: [pass], 감독: [judges('done'), never] },
+      { 리드: [reply('보고')], '코드 작성': [edit, never], '코드 검토': [pass], 시험: [pass] },
       { files: { 'search.js': 'line 1\nline 2\n' } },
     );
     folder = project;
     git(project, 'init', '-q', '-b', 'main');
     git(project, 'add', '-A');
     git(project, 'commit', '-q', '-m', 'start');
-    const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+    const task = startChange(chat, s.id, '검색', '검색 고쳐줘');
     await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
     const [v] = await chat.tasks.versions(task.id);
 
@@ -139,7 +139,7 @@ test('outside a git repository the task runs as before and offers no diff', asyn
     { files: { 'search.js': 'line 1\nline 2\n' } },
   );
   folder = project;
-  const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+  const task = startChange(chat, s.id, '검색', '검색 고쳐줘');
   await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
   expect(store.latestVersion(task.id)!.files).toEqual(['search.js']);
   expect(await chat.tasks.versions(task.id)).toEqual([]);
@@ -246,14 +246,14 @@ test(
     };
     const pass = handback('x', { summary: '통과', verdict: 'pass', checks: ['ok'] });
     const { store, fake, chat, s, p, project } = openChat(
-      { 통역: [reply('보고')], '코드 작성': [edit], '코드 검토': [pass], 시험: [pass] },
+      { 리드: [reply('보고')], '코드 작성': [edit], '코드 검토': [pass], 시험: [pass] },
       { files: { 'search.js': 'v0\n' } },
     );
     folder = project;
     git(project, 'init', '-q', '-b', 'main');
     git(project, 'add', '-A');
     git(project, 'commit', '-q', '-m', 'start');
-    const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+    const task = startChange(chat, s.id, '검색', '검색 고쳐줘');
     await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('done'), { timeout: 30_000 });
     const read = (file: string) => fs.readFileSync(path.join(project, file), 'utf8');
     const librarian = vi.spyOn(chat.librarian, 'run').mockImplementation(() => {});
@@ -320,14 +320,14 @@ test(
       return never(prompt, options);
     };
     const { store, chat, s, project } = openChat(
-      { 통역: [reply('보고')], '코드 작성': [cut] },
+      { 리드: [reply('보고')], '코드 작성': [cut] },
       { files: { 'search.js': 'v0\n' } },
     );
     folder = project;
     git(project, 'init', '-q', '-b', 'main');
     git(project, 'add', '-A');
     git(project, 'commit', '-q', '-m', 'start');
-    const task = chat.tasks.start(s.id, 'code', '검색', '검색 고쳐줘', undefined, true);
+    const task = startChange(chat, s.id, '검색', '검색 고쳐줘');
     await vi.waitFor(() => expect(wrote).toBe(true), { timeout: 30_000 });
     expect(await chat.tasks.versions(task.id)).toEqual([]);
     chat.tasks.stop(task.id);

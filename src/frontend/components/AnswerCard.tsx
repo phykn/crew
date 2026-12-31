@@ -77,7 +77,7 @@ export const AnswerCard = memo(function AnswerCard({ question }: { question: Que
               {label(o)}
             </Button>
           ))}
-          {/* 통역's own card takes what is typed in the message box; another member's takes words only here */}
+          {/* 리드's own card takes what is typed in the message box; another member's takes words only here */}
           {question.say.code === 'card.ask' ? (
             <p className="answer-hint">{t('chat.freeHint')}</p>
           ) : (

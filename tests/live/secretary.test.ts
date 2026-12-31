@@ -6,7 +6,7 @@ import { ALLOW } from '../../src/backend/domain/answers';
 import { CREW, MemorySecrets, makeScratch, recordedAgents, recordedRuns } from '../support';
 import { say as words } from '../../src/frontend/locale';
 
-test('real Claude: 통역 lists files itself, remembers after a restart, and switches model', async () => {
+test('real Claude: 리드 lists files itself, remembers after a restart, and switches model', async () => {
   const scratch = makeScratch({ 'notes.txt': 'hello', 'todo.md': '- buy milk' });
   let store = new Store(scratch.db);
   let chat = wire({
@@ -51,7 +51,7 @@ test('real Claude: 통역 lists files itself, remembers after a restart, and swi
   ]);
 });
 
-test('real Claude: 통역 works the app itself, asking on cards only for what needs the user', async () => {
+test('real Claude: 리드 works the app itself, asking on cards only for what needs the user', async () => {
   const scratch = makeScratch();
   const store = new Store(scratch.db);
   const navigated: unknown[] = [];
@@ -79,7 +79,7 @@ test('real Claude: 통역 works the app itself, asking on cards only for what ne
     const before = cards.length;
     await chat.send(s.id, text);
     const asked = cards.slice(before);
-    console.log(`> ${text}\n  cards: ${JSON.stringify(asked)}\n  통역: ${store.listMessages(s.id).at(-1)!.text}`);
+    console.log(`> ${text}\n  cards: ${JSON.stringify(asked)}\n  리드: ${store.listMessages(s.id).at(-1)!.text}`);
     return asked;
   };
   const tester = () => store.readMember(p.id, 'tester');
@@ -107,7 +107,7 @@ test('real Claude: 통역 works the app itself, asking on cards only for what ne
     expect(await say('방금 고용한 알바는 이제 내보내줘')).toEqual([]);
     expect(store.readMemberById(temp.id).status).toBe('unhired');
 
-    // 통역 did the app work itself: only 인사 ran besides it, to design the temp
+    // 리드 did the app work itself: only 인사 ran besides it, to design the temp
     expect([...new Set(recordedAgents(store, s.id).map((a) => a.key))].sort()).toEqual(['hr', 'interpreter']);
   } finally {
     clearInterval(answering);

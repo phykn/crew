@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { QueryFn, Sdk } from '../src/backend/adapters/claude/agent';
+import type { Chat } from '../src/backend/app/chat';
 import type { Feed, Paths } from '../src/backend/app/ports';
 import { wire } from '../src/backend/wire';
 import type { Crew } from '../src/backend/domain/crew';
@@ -136,10 +137,8 @@ export function fakeCrew(scripts: Record<string, Turn[]>) {
           typeof content === 'string'
             ? content
             : content.map((b) => (b.type === 'text' ? b.text : `[${b.type}]`)).join('\n');
-        // 지휘's judgment reads from its own script, 감독, and passes when none is given
-        const judging = key === 'conductor' && text.includes('Your step: judge.');
-        calls.push({ role: judging ? '감독' : role, prompt: text, options });
-        const turn = judging ? (scripts.감독?.shift() ?? judges('done')) : scripts[role]?.shift();
+        calls.push({ role, prompt: text, options });
+        const turn = scripts[role]?.shift();
         if (!turn) throw new Error(`no scripted turn left for ${role}`);
         for (const msg of await Promise.race([turn(text, options), cutOff])) {
           if (msg.type === 'result' && msg.is_error)
@@ -225,14 +224,15 @@ export function fails(
 export const limited = (resetsAt?: number) =>
   fails("You've hit your limit", { error: 'rate_limit', status: 429, refused: true, resetsAt });
 
-// 지휘's answer to a task's assign step
-export function assigns(sessionId: string, a: Record<string, unknown>): Turn {
-  return reply('배정', sessionId, { summary: '배정', body: '', ...a });
-}
-
-// 지휘's judgment once every step holds
-export function judges(decision: string, more: Record<string, unknown> = {}, sessionId = 'claude-plan'): Turn {
-  return reply('감독', sessionId, { summary: '감독', body: '', decision, ...more });
+// A code change that starts at 코드 작성 and is reviewed and tested, as 리드 may choose its steps
+export function startChange(chat: Chat, sessionId: number, title: string, request: string) {
+  const task = chat.tasks.lead(sessionId, title, request, [
+    { id: 'develop', member: 'coder', label: '코드 작성', does: 'x' },
+    { id: 'review', member: 'reviewer', label: '코드 검토', does: 'x', checks: 'develop' },
+    { id: 'test', member: 'tester', label: '시험', does: 'x', checks: 'develop' },
+  ]);
+  if (typeof task === 'string') throw new Error(task);
+  return task;
 }
 
 export function handback(sessionId: string, hb: Record<string, unknown>): Turn {

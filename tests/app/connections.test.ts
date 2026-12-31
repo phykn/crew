@@ -53,7 +53,7 @@ test('the connection in use is known to work or not from its checks and its runs
   const topics: string[] = [];
   const noLogin = fails('Not logged in', { error: 'authentication_failed' });
   const { chat, s } = openChat(
-    { 통역: [reply('1'), reply('2'), noLogin, limited(), reply('3')] },
+    { 리드: [reply('1'), reply('2'), noLogin, limited(), reply('3')] },
     { emit: (channel, e) => channel === 'changed' && topics.push((e as { topic: string }).topic) },
   );
   const now = () => {

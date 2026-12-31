@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { never, openChat } from '../support';
 
 test('rule versions: broken or stale saves are refused, and each scope reaches only its tasks', () => {
-  const { store, chat, p, s } = openChat({ 지휘: [never, never, never] });
+  const { store, chat, p, s } = openChat({ 계획: [never, never, never] });
   const base = chat.workflows.current(p.id, 'code');
   const save = (rules: unknown, o: { base?: number; scope?: 'future' | 'current' | 'once'; taskId?: number } = {}) =>
     chat.workflows.save({

@@ -1,19 +1,22 @@
 import { expect, test, type Page } from '@playwright/test';
-import { launchApp, makeScratch, openProject } from './launch';
+import { CHANGE, launchApp, makeScratch, openProject } from './launch';
 
 // 코드 작성 waits on an approval, and once it is given is at work until the test ends
 const SCRIPT = {
-  통역: [
+  리드: [
     {
       call: {
         name: 'start_task',
-        input: { original: '원문', title: '자료 조사', request: 'x' },
+        input: { original: '원문', title: '자료 조사', request: 'x', steps: CHANGE },
       },
       text: '시작했습니다.',
     },
   ],
-  지휘: [{ structured: { summary: '배정', body: '', kind: 'code', size: 'small' } }],
   '코드 작성': [{ tool: { name: 'WebFetch', input: { url: 'https://example.com' } }, wait: 60_000, text: '' }],
+};
+const RESEARCH = {
+  call: { name: 'start_task', input: { original: '원문', title: '자료 조사', request: 'x', kind: 'research' } },
+  text: '시작했습니다.',
 };
 type Where = { name: string; state: string; ended?: string; x: number; y: number } | null;
 
@@ -49,7 +52,7 @@ test('a nickname change shows over the head at once, and a click on someone lead
       await then();
     }).toPass({ timeout: 20_000 });
 
-  // Waiting on the user, 코드 작성 and 통역 say so in the camp and on the board, and a click brings the card
+  // Waiting on the user, 코드 작성 and 리드 say so in the camp and on the board, and a click brings the card
   await expect.poll(async () => (await where('coder'))?.state).toBe('waiting');
   expect((await where('interpreter'))?.state).toBe('waiting');
   await expect(page.getByLabel('코드 작성 설정')).toContainText('답변 대기');
@@ -74,11 +77,10 @@ test('a nickname change shows over the head at once, and a click on someone lead
   await app.close();
 });
 
-test('통역 shows at work while answering, and how a task ended stays over them until the user says something', async () => {
+test('리드 shows at work while answering, and how a task ended stays over them until the user says something', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, {
-    통역: [{ ...SCRIPT.통역[0], wait: 1500 }, { text: '끝났습니다.' }, { text: '별말씀을요.', wait: 3000 }],
-    지휘: [{ structured: { summary: '배정', body: '', kind: 'research', member: '조사' } }],
+    리드: [{ ...RESEARCH, wait: 1500 }, { text: '끝났습니다.' }, { text: '별말씀을요.', wait: 3000 }],
     조사: [{ structured: { summary: '조사', body: '찾았습니다', verdict: 'pass', points: [], files: [], checks: [] } }],
   });
   const page = await openProject(app, scratch.project);
@@ -87,7 +89,7 @@ test('통역 shows at work while answering, and how a task ended stays over them
   await page.getByLabel('메시지').fill('자료 조사해줘');
   await page.getByLabel('메시지').press('Enter');
   await expect.poll(async () => (await front())?.state).toBe('working');
-  await expect(page.getByLabel('통역 설정')).toContainText('답변하는 중');
+  await expect(page.getByLabel('리드 설정')).toContainText('답변하는 중');
   await expect(page.locator('.messages')).toContainText('끝났습니다.');
   await expect.poll(async () => (await front())?.state).toBe('idle');
   expect((await front())?.ended).toBe('report');

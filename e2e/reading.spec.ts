@@ -7,7 +7,7 @@ const LONG = Array.from({ length: 60 }, (_, n) => `- 줄 ${n + 1}`).join('\n');
 test('a new session offers asks that fill the box, and an answer is laid out, its links opening in the browser', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, {
-    통역: [{ text: '# 결과\n- 하나\n- 둘\n\n```\nnpm test\n```\n[문서](https://example.com/docs)를 보세요' }],
+    리드: [{ text: '# 결과\n- 하나\n- 둘\n\n```\nnpm test\n```\n[문서](https://example.com/docs)를 보세요' }],
   });
   // The user's own browser is never opened by a test
   await app.evaluate(({ shell }) => {
@@ -42,7 +42,7 @@ test('a new session offers asks that fill the box, and an answer is laid out, it
 
 test('scrolled up to read, one button goes back to the latest words', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [{ text: LONG }] });
+  const app = await launchApp(scratch.db, { 리드: [{ text: LONG }] });
   const page = await openProject(app, scratch.project);
   await page.getByLabel('메시지').fill('길게');
   await page.getByLabel('메시지').press('Enter');
@@ -61,7 +61,7 @@ test('scrolled up to read, one button goes back to the latest words', async () =
 
 test('the explorer opens the session picked in it, and with no project every tab about one offers to open a folder', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [{ text: '안녕하세요' }] });
+  const app = await launchApp(scratch.db, { 리드: [{ text: '안녕하세요' }] });
   const first = await app.firstWindow();
   for (const name of ['로그', '메모리', '워크플로우']) {
     await first.getByRole('tab', { name }).click();
@@ -86,11 +86,11 @@ test('the explorer opens the session picked in it, and with no project every tab
 test('the keyboard opens a workflow step and a member, and the open tasks never push the message box away', async () => {
   const scratch = makeScratch();
   const start = (title: string) => ({
-    call: { name: 'start_task', input: { original: '원문', title, request: 'x' } },
+    call: { name: 'start_task', input: { original: '원문', title, request: 'x', kind: 'research' } },
     text: '시작했습니다.',
   });
   const app = await launchApp(scratch.db, {
-    통역: Array.from({ length: 6 }, (_, n) => start(`업무 ${n + 1}`)),
+    리드: Array.from({ length: 6 }, (_, n) => start(`업무 ${n + 1}`)),
   });
   const page = await openProject(app, scratch.project);
   for (let n = 1; n <= 6; n++) {

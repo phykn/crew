@@ -8,6 +8,23 @@ import { wikiTools } from './wiki';
 import { CANCEL } from '../../domain/answers';
 import { failure, failureText } from '../../domain/failure';
 
+// The steps the lead chooses for one request
+const Steps = z
+  .array(
+    z.object({
+      id: z
+        .string()
+        .regex(/^[a-z_]+$/)
+        .describe('A short name in lowercase letters and _, such as develop'),
+      member: z.string().describe('The key of the member who does it, such as coder'),
+      label: z.string().min(1).max(20).describe("A word or two in the user's language, shown on the task's card"),
+      does: z.string().min(1).describe('What to do in this step and how to tell it is done'),
+      after: z.array(z.string()).optional().describe('The ids it waits for; steps that wait for nothing run at once'),
+      checks: z.string().optional().describe('For a check only: the id of the step it judges and may send back'),
+    }),
+  )
+  .max(12);
+
 // The app's own tools for the interpreter in one session; a call is how it opens real work for the crew
 export function secretaryTools(sdk: Sdk, chat: Chat, sessionId: number) {
   const projectId = () => chat.store.projectOf(sessionId).id;
@@ -25,8 +42,10 @@ export function secretaryTools(sdk: Sdk, chat: Chat, sessionId: number) {
       ...wikiTools(sdk, chat, secretary, sessionId, null),
       sdk.tool(
         'start_task',
-        `Open a task for the crew when the request needs real work: changing files, research, writing, or an improvement review. ` +
-          `The conductor decides how it is done and who does it; you are told the result later and report it to the user then.`,
+        'Open a task for the crew when the request needs real work: changing files, research, writing, or an improvement review. ' +
+          'You decide how it is done: give steps chosen for this request, as few as it needs, or the kind of a saved workflow to run it whole. ' +
+          'The app adds a test or a review by itself to any change that has none, so leave those out unless you want something particular checked. ' +
+          'You are told the result later and report it to the user then.',
         {
           title: z
             .string()
@@ -38,18 +57,26 @@ export function secretaryTools(sdk: Sdk, chat: Chat, sessionId: number) {
             .string()
             .min(1)
             .describe(
-              "The user's own words for this request, exactly as they wrote them, so the conductor can check your reading",
+              "The user's own words for this request, exactly as they wrote them, so the crew can check your reading",
+            ),
+          steps: Steps.optional().describe('The steps for this request alone; leave out when you give a kind'),
+          kind: z
+            .enum(kinds)
+            .optional()
+            .describe(
+              `Instead of steps, a saved workflow: ${chat.workflows.shipped.map((w) => `${w.kind}: ${w.use}`).join(' ')}`,
             ),
         },
         async (a) => {
-          const task = chat.tasks.open(
-            sessionId,
-            a.title,
-            `${a.request}
+          if (!a.kind === !a.steps?.length) return text('Not started: give either steps or a kind, not both.');
+          const request = `${a.request}
 
 The user's own words:
-${a.original}`,
-          );
+${a.original}`;
+          const task = a.kind
+            ? chat.tasks.start(sessionId, a.kind, a.title, request)
+            : chat.tasks.lead(sessionId, a.title, request, a.steps!);
+          if (typeof task === 'string') return text(`Not started: ${task}.`);
           return text(`Started task #${task.id} "${task.title}".`);
         },
       ),
@@ -148,20 +175,21 @@ ${a.original}`,
       sdk.tool(
         'reopen_task',
         'When the user asks to change the result of a finished task, or adds to a task still at work ("and also ..."), reopen that same task with what they want changed instead of starting a new one; a task at work takes it in without stopping, and a stopped or failed one goes on from where it was. ' +
+          'The words go to the step you name, or without one to its plan or to whoever made the result; give steps to add new ones instead, such as research it turned out to need. ' +
           'Leave task_id out when the user did not say which task ("redo that"): the app then asks the user with a card. A separate request is a new task.',
         {
           task_id: z.number().int().optional(),
           change: z.string().min(1).describe('What the user wants changed, in their words'),
+          step: z.string().optional().describe('The id of the one step to redo, as the report names it'),
+          steps: Steps.optional().describe('New steps to add; they may come after any step the task has'),
         },
         async (a) => {
           const task = await pickTask(chat, sessionId, a.task_id, a.change);
           if (task === CANCEL)
             return text('The user did not pick a task on the card; if their own words follow, go by those.');
           if (!task) return text(a.task_id ? `This session has no task #${a.task_id}.` : 'There is no task to reopen.');
-          const ok = chat.tasks.reopen(task.id, a.change);
-          return text(
-            ok ? `Task #${task.id} is going again.` : `Task #${task.id} cannot be reopened now (${task.status}).`,
-          );
+          const problem = chat.tasks.leadReopens(task, a.change, a);
+          return text(problem ? `Not reopened: ${problem}.` : `Task #${task.id} is going again.`);
         },
       ),
     ],

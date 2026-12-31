@@ -6,9 +6,8 @@ import { apart, endOf, isFree, ringed, under } from './room.js';
 import { NEWS, nextTalk } from './talk.js';
 import { t } from '../lang';
 
-// 지휘 hands work out, so assignments walk from them; its own work comes from 통역, who passes on the request
-const LEAD = 'conductor';
-const FRONT = 'interpreter';
+// 리드 hands work out, so assignments walk from them
+const LEAD = 'interpreter';
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 // Walking, people pass each other this many tiles apart
@@ -341,15 +340,12 @@ export function createWalkers(clock = () => performance.now()) {
         // Hired back on the way out, they simply stay
         if (p.leaving) Object.assign(p, { leaving: null, path: [] });
         p.room = s;
-        // A copy, such as conductor-5-judge, takes its work from whoever its original would
-        const base = s.team.split('-')[0];
-        const from = base === LEAD ? FRONT : LEAD;
         const old = p.state;
         p.state = s.state;
         if (ringed(p) && !ringed({ state: old })) settle(p);
         // A step is handed out once and finished once, however often its worker stops to wait for the user
-        if (before && here(from) && base !== FRONT && s.step && !was)
-          handOff(from, s.team, t('camp.handOff', { name: s.name }), 'work', true);
+        if (before && here(LEAD) && s.team !== LEAD && s.step && !was)
+          handOff(LEAD, s.team, t('camp.handOff', { name: s.name }), 'work', true);
         if (before && was && !s.step && s.done) p.checkUntil = now + 3000;
       }
       before = Object.fromEntries(staff.map((s) => [s.team, !!s.step]));

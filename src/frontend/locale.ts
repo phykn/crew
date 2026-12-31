@@ -19,22 +19,19 @@ const ROLES = [
   'images',
   'librarian',
 ];
-// Each workflow's steps; a task given to one member alone is named by its role followed by solo's step
+// Each workflow's steps
 const FLOWS: Record<string, string[]> = {
   code: ['plan', 'plan_review', 'develop', 'review', 'test'],
   doc: ['write', 'review'],
   improve: ['structure'],
   research: ['research'],
-  solo: ['work'],
-  assign: ['assign'],
-  judge: ['judge'],
 };
 
 type Dict = Record<Key, string>;
 const pick = (dict: Dict, key: string) => dict[key as Key];
 const byRole = (dict: Dict, kind: string) => Object.fromEntries(ROLES.map((r) => [r, pick(dict, `${kind}.${r}`)]));
 
-// The names the window hands the main process, so 통역 and the record use the ones the screen shows
+// The names the window hands the main process, so 리드 and the record use the ones the screen shows
 function namesIn(dict: Dict) {
   return {
     roles: byRole(dict, 'role'),

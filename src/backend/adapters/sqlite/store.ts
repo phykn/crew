@@ -785,7 +785,7 @@ export class Store implements Records {
     this.prepare('UPDATE tasks SET workflow = ? WHERE id = ?').run(JSON.stringify(w), taskId);
   }
 
-  // The conductor's assignment: the kind, the request it runs on, and the steps that follow
+  // A task left before its way was decided: the kind, the request it runs on, and the steps that follow
   settleTask(taskId: number, kind: string, request: string, w: Workflow) {
     this.prepare('UPDATE tasks SET kind = ?, request = ?, workflow = ? WHERE id = ?').run(
       kind,

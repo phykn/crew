@@ -49,7 +49,7 @@ test('a tool outside the role becomes an answer card, and the approval holds onl
   expect(card.question?.options).toEqual(['refuse', 'allow']);
   // The member is named once, then what it wants to do, and the tool it lacks only after
   expect(say(card.question!.say!)).toBe(
-    '통역 유진이 명령을 실행하려 합니다.\nls\n이 역할이 평소 하지 않는 일(Bash)이라 허락이 필요합니다. 허용하면 이 업무에서는 다시 묻지 않습니다.',
+    '리드 유진이 명령을 실행하려 합니다.\nls\n이 역할이 평소 하지 않는 일(Bash)이라 허락이 필요합니다. 허용하면 이 업무에서는 다시 묻지 않습니다.',
   );
   chat.questions.answer(card.question!.id, 'allow');
   expect((await pending)!.behavior).toBe('allow');
@@ -121,7 +121,7 @@ test('a permission revoked while a call waits blocks that call and the next call
   expect((await again)!.behavior).toBe('deny');
 });
 
-test('통역 changes no project file, even a typo: that is a task', () => {
+test('리드 changes no project file, even a typo: that is a task', () => {
   const { store, chat, p } = openChat();
   const policy = chat.runs.policy(store.readMember(p.id, 'interpreter'), p, 'chat');
   expect(checkCall(policy, 'Edit', { file_path: path.join(p.path, 'README.md') }).kind).toBe('deny');

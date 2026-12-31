@@ -4,21 +4,20 @@ import path from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import { seed } from '../bench/seed';
 import { Store } from '../src/backend/adapters/sqlite/store';
-import { launchApp, makeScratch, openProject } from './launch';
+import { CHANGE, launchApp, makeScratch, openProject } from './launch';
 
 const hb = (summary: string, more: Record<string, unknown> = {}) => ({
   structured: { summary, body: '', points: [], files: [], checks: [], ...more },
 });
 const pass = hb('통과', { verdict: 'pass', checks: ['ok'] });
-const start = (title: string) => ({
-  call: { name: 'start_task', input: { original: '원문', title, request: 'r' } },
+const start = (title: string, how: object = { steps: CHANGE }) => ({
+  call: { name: 'start_task', input: { original: '원문', title, request: 'r', ...how } },
   text: '시작했습니다.',
 });
 const FIND = process.platform === 'darwin' ? 'Meta+f' : 'Control+f';
 // One small change to one file, passed by everyone
 const SMALL = {
-  통역: [start('검색 개선'), { text: '검색을 고쳤습니다.' }],
-  지휘: [{ structured: { summary: '배정', body: '', kind: 'code', size: 'small' } }],
+  리드: [start('검색 개선'), { text: '검색을 고쳤습니다.' }],
   '코드 작성': [
     {
       tool: { name: 'Write', input: { file_path: 'search.js' } },
@@ -57,12 +56,12 @@ async function acts(app: ElectronApplication, page: Page, who: string, taskId: n
 test('the task card shows the way through, who is at work and what they do, and opens another task’s story on a click', async () => {
   const scratch = makeScratch({ 'search.js': 'v0\n' });
   const app = await launchApp(scratch.db, {
-    통역: [start('검색 개선'), start('자료 조사'), { text: '조사가 실패했습니다.' }],
-    지휘: [
-      { structured: { summary: '배정', body: '', kind: 'code' } },
-      hb('계획'),
-      { structured: { summary: '배정', body: '', kind: 'research' } },
+    리드: [
+      start('검색 개선', { kind: 'code' }),
+      start('자료 조사', { kind: 'research' }),
+      { text: '조사가 실패했습니다.' },
     ],
+    계획: [hb('계획')],
     '코드 검토': [hb('계획 통과', { verdict: 'pass' })],
     '코드 작성': [{ tool: { name: 'WebFetch', input: { url: 'https://example.com' } }, wait: 60_000, ...hb('수정') }],
     조사: [{ structured: { nothing: 1 } }, { structured: { nothing: 1 } }, { structured: { nothing: 1 } }],
@@ -80,7 +79,6 @@ test('the task card shows the way through, who is at work and what they do, and 
     '코드 작성: 진행 중',
     '코드 검토: 남음',
     '시험: 남음',
-    /: 남음$/,
   ]);
   const worker = card.locator('.task-worker');
   await expect(worker).toContainText('지안');
@@ -107,25 +105,25 @@ test('the task card shows the way through, who is at work and what they do, and 
   await app.close();
 });
 
-test('while 통역 has said nothing yet, the waiting bubble says what it is doing', async () => {
+test('while 리드 has said nothing yet, the waiting bubble says what it is doing', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [{ text: '', wait: 60_000 }] });
+  const app = await launchApp(scratch.db, { 리드: [{ text: '', wait: 60_000 }] });
   const page = await openProject(app, scratch.project);
   await say(page, '무슨 프로젝트야?');
   const pending = page.locator('.message[data-pending]');
   await expect(pending).toHaveText('생각하는 중');
   await acts(app, page, 'interpreter', null, { kind: 'read', what: 'package.json' });
   await expect(pending).toHaveText('package.json 읽는 중');
-  // What the librarian does on its own is not 통역's
+  // What the librarian does on its own is not 리드's
   await acts(app, page, 'librarian', null, { kind: 'wiki', what: '배포' });
   await expect(pending).toHaveText('package.json 읽는 중');
   await app.close();
 });
 
-test('nothing blinks as if at work while 통역’s own card waits for the user', async () => {
+test('nothing blinks as if at work while 리드’s own card waits for the user', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, {
-    통역: [{ text: '', tool: { name: 'WebFetch', input: { url: 'https://example.com' } }, wait: 60_000 }],
+    리드: [{ text: '', tool: { name: 'WebFetch', input: { url: 'https://example.com' } }, wait: 60_000 }],
   });
   const page = await openProject(app, scratch.project);
   await say(page, '문서 찾아줘');
@@ -141,8 +139,8 @@ test('nothing blinks as if at work while 통역’s own card waits for the user'
 
 test('an answer that failed says so apart from an answer, and asking again answers it without saying it twice', async () => {
   const scratch = makeScratch();
-  // A script with no line left for 통역 fails its run
-  const app = await launchApp(scratch.db, { 통역: [] });
+  // A script with no line left for 리드 fails its run
+  const app = await launchApp(scratch.db, { 리드: [] });
   const page = await openProject(app, scratch.project);
   await say(page, '안녕');
   const failure = page.locator('.message.secretary').filter({ hasText: '답하는 중 오류가 났습니다' });
@@ -176,7 +174,7 @@ test('what a restart cut offers to be asked again only when an answer is missing
   const cut = (answer: boolean) => ({ code: 'chat.restarted', titles: ['배포 정리'], answer });
   store.addMessage(sessionId, 'secretary', '', null, [], null, cut(false));
   store.db.close();
-  const app = await launchApp(scratch.db, { 통역: [{ text: '업무 결과를 전합니다' }] });
+  const app = await launchApp(scratch.db, { 리드: [{ text: '업무 결과를 전합니다' }] });
   const page = await app.firstWindow();
   const line = page.locator('.message').filter({ hasText: '배포 정리 업무가 멈췄습니다' });
   const again = page.getByRole('button', { name: '다시 시도' });
@@ -299,7 +297,7 @@ test('a search marks words in the conversation, steps from the newest back, and 
   const scratch = makeScratch();
   const long = Array.from({ length: 40 }, (_, n) => `- 줄 ${n + 1}`).join('\n');
   const app = await launchApp(scratch.db, {
-    통역: [{ text: `**로그**인 검사는 서버에 둡니다.\n${long}` }, { text: 'LOGIN 로그인 끝' }],
+    리드: [{ text: `**로그**인 검사는 서버에 둡니다.\n${long}` }, { text: 'LOGIN 로그인 끝' }],
   });
   const page = await openProject(app, scratch.project);
   await say(page, '어디에 둬?');
@@ -335,7 +333,7 @@ test('a search marks words in the conversation, steps from the newest back, and 
 test('from the middle of a long answer one button goes back to the question it answers', async () => {
   const scratch = makeScratch();
   const long = Array.from({ length: 60 }, (_, n) => `- 줄 ${n + 1}`).join('\n');
-  const app = await launchApp(scratch.db, { 통역: [{ text: long }] });
+  const app = await launchApp(scratch.db, { 리드: [{ text: long }] });
   const page = await openProject(app, scratch.project);
   const back = page.getByRole('button', { name: '이전 질문으로' });
   await say(page, '길게 말해줘');

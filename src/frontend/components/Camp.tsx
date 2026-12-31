@@ -45,7 +45,7 @@ export function Camp({
         .filter((m) => m.status === 'hired')
         .map((m) => {
           const work = state?.working[m.key],
-            // 통역 tells the user how a task ended
+            // 리드 tells the user how a task ended
             ended = m.key === 'interpreter' && state?.ended;
           return {
             team: m.key,

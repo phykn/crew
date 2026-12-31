@@ -4,7 +4,7 @@ import path from 'node:path';
 import { answerFolderDialog, launchApp, makeScratch, openProject } from './launch';
 
 const startTask = (title: string) => ({
-  call: { name: 'start_task', input: { original: '원문', title, request: 'r' } },
+  call: { name: 'start_task', input: { original: '원문', title, request: 'r', kind: 'research' } },
   text: '시작했습니다.',
 });
 const ask = (question: string) => ({
@@ -13,8 +13,7 @@ const ask = (question: string) => ({
 });
 // A task whose one step outlasts the test
 const LONG = {
-  통역: [startTask('자료 조사'), { text: '보고' }],
-  지휘: [{ structured: { summary: '배정', body: '', kind: 'research' } }],
+  리드: [startTask('자료 조사'), { text: '보고' }],
   조사: [{ wait: 60_000, structured: { summary: '조사', body: '', points: [], files: [], checks: [] } }],
 };
 
@@ -33,7 +32,7 @@ test('closing the window while a task runs keeps it running, and a real quit ask
   const app = await launchApp(scratch.db, LONG, { CREW_ASK_QUIT: '1' });
   const page = await openProject(app, scratch.project);
   await say(page, '조사해줘');
-  await expect(page.getByLabel('업무 자료 조사', { exact: true })).toContainText('진행 중');
+  await expect(page.getByLabel('업무 자료 조사', { exact: true })).toContainText('조사 중');
 
   const close = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   const question = page.getByRole('alertdialog', { name: '종료 확인' });
@@ -51,7 +50,7 @@ test('closing the window while a task runs keeps it running, and a real quit ask
   await page.waitForTimeout(3500);
   await question.getByRole('button', { name: '계속 일하기' }).click();
   await expect(question).toHaveCount(0);
-  await expect(page.getByLabel('업무 자료 조사', { exact: true })).toContainText('진행 중');
+  await expect(page.getByLabel('업무 자료 조사', { exact: true })).toContainText('조사 중');
 
   await app.evaluate(({ app }) => app.quit());
   const gone = new Promise((resolve) => app.process().once('exit', resolve));
@@ -65,7 +64,7 @@ test('a window that does not answer never holds up a quit, and neither does the 
     const app = await launchApp(scratch.db, LONG, { CREW_ASK_QUIT: '1' });
     const page = await openProject(app, scratch.project);
     await say(page, '조사해줘');
-    await expect(page.getByLabel('업무 자료 조사', { exact: true })).toContainText('진행 중');
+    await expect(page.getByLabel('업무 자료 조사', { exact: true })).toContainText('조사 중');
     const gone = new Promise((resolve) => app.process().once('exit', resolve));
     if (how === 'stuck') {
       page
@@ -87,7 +86,7 @@ test('a window that does not answer never holds up a quit, and neither does the 
 
 test('the menu speaks the window’s language, holds its commands and their keys, and offers no reload in a package', async () => {
   const scratch = makeScratch();
-  const app = await launchApp(scratch.db, { 통역: [{ text: '네' }] }, { CREW_AS_PACKAGED: '1' });
+  const app = await launchApp(scratch.db, { 리드: [{ text: '네' }] }, { CREW_AS_PACKAGED: '1' });
   const page = await openProject(app, scratch.project);
   const items = () =>
     app.evaluate(({ Menu }) => {
@@ -135,7 +134,7 @@ test('the message box has the focus from the start, and words typed right after 
   const scratch = makeScratch();
   const other = path.join(path.dirname(scratch.project), 'other');
   fs.mkdirSync(other);
-  let app = await launchApp(scratch.db, { 통역: [{ text: '네' }] });
+  let app = await launchApp(scratch.db, { 리드: [{ text: '네' }] });
   const page = await openProject(app, scratch.project);
   const box = page.getByLabel('메시지');
   await expect(box).toBeFocused();
@@ -190,7 +189,7 @@ test('a card in another session is marked and told of, on the Dock icon too, and
   const scratch = makeScratch();
   const other = path.join(path.dirname(scratch.project), 'other');
   fs.mkdirSync(other);
-  const app = await launchApp(scratch.db, { 통역: [ask('어느 색으로 할까요?'), { text: '다른 답' }] });
+  const app = await launchApp(scratch.db, { 리드: [ask('어느 색으로 할까요?'), { text: '다른 답' }] });
   await app.evaluate(({ app, BrowserWindow, Notification }) => {
     Object.assign(globalThis, { notes: [], badge: 0 });
     const g = globalThis as unknown as { notes: Electron.Notification[]; badge: number };

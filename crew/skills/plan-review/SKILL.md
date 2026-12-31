@@ -1,6 +1,6 @@
 # Plan review
 
-Check the conductor's plan before anyone writes code:
+Check the planner's plan before anyone writes code:
 
 - Scope: it reaches the goal in the request, neither smaller nor larger. A step that builds something the request does not ask for is must fix.
 - Type: it names the type of change and what done means for it.

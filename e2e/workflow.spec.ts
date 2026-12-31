@@ -6,17 +6,16 @@ import { NAMES } from '../src/frontend/locale';
 
 // One task whose 조사 has no scripted answer, so its card stays (failed) while the editor is open and closed
 const SCRIPT = {
-  통역: [
+  리드: [
     {
       call: {
         name: 'start_task',
-        input: { original: '원문', title: '자료 조사', request: 'x' },
+        input: { original: '원문', title: '자료 조사', request: 'x', kind: 'research' },
       },
       text: '시작했습니다.',
     },
     { text: '실패 보고' },
   ],
-  지휘: [{ structured: { summary: '배정', body: '', kind: 'research', member: '조사' } }],
 };
 
 test('the editor saves review and test in parallel after 코드 작성 as a new version, keeps the layout, and leaves the session as it was', async () => {
@@ -171,15 +170,15 @@ test('the step being edited stays in sight in a small window, and a view dragged
   await app.close();
 });
 
-test('a version 통역 saves by talk shows in the editor that was already open', async () => {
+test('a version 리드 saves by talk shows in the editor that was already open', async () => {
   const scratch = makeScratch();
-  // The rules as 통역 reads them: the crew's steps with their names on screen
+  // The rules as 리드 reads them: the crew's steps with their names on screen
   const shipped = JSON.parse(fs.readFileSync(path.join('crew', 'workflows', 'code.json'), 'utf-8'));
   const names = NAMES.workflows.code;
   const steps = shipped.steps.map((st: { id: string }) => ({ ...st, label: names.steps[st.id] }));
   const rules = { ...shipped, label: names.label, steps };
   const app = await launchApp(scratch.db, {
-    통역: [
+    리드: [
       {
         call: { name: 'change_workflow', input: { kind: 'code', base_version: 0, rules, scope: 'future' } },
         text: '{{result}}',

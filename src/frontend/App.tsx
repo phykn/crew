@@ -126,7 +126,7 @@ export function App({ first, view }: { first: First | null; view: View }) {
     setCard({ questionId });
   }
 
-  // 통역 moves the window the way the user would by clicking, and a notification opens what it was about
+  // 리드 moves the window the way the user would by clicking, and a notification opens what it was about
   useEffect(() =>
     onNavigate((ev) => {
       if (ev.view === 'chat') return openPlace(ev, ev.questionId);

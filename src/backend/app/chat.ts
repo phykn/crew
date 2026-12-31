@@ -60,6 +60,7 @@ export class Chat {
 
   async send(sessionId: number, text: string, images: Image[] = []) {
     this.store.addMessage(sessionId, 'user', text, null, images);
+    this.tasks.heard(sessionId);
     const name = text.replace(/\s+/g, ' ').trim();
     // Long enough to tell sessions apart; each screen cuts it to the room it has
     if (name) this.store.nameSession(sessionId, name.length > 80 ? `${name.slice(0, 80)}…` : name);

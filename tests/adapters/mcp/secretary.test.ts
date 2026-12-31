@@ -20,7 +20,7 @@ test('"그거 다시 해줘" with two finished tasks waits on a card, then reope
   expect([store.readTask(one.id).status, store.readTask(two.id).status]).toEqual(['done', 'running']);
 });
 
-test('a request that reads two ways is asked on a card, and the pick comes back to 통역', async () => {
+test('a request that reads two ways is asked on a card, and the pick comes back to 리드', async () => {
   const { store, fake, chat, s } = openChat({});
   secretaryTools(fake.sdk, chat, s.id);
   const asked = toolText(fake, 'ask_user', { question: '어느 화면인가요?', options: ['로그인', '가입'] });
@@ -29,12 +29,19 @@ test('a request that reads two ways is asked on a card, and the pick comes back 
   expect(await asked).toBe('The user chose: 가입');
 });
 
-test("start_task answers with the new task's number and title", async () => {
-  const { fake, chat, s } = openChat({ 지휘: [never] });
+test("start_task answers with the new task's number and title, or with why its steps cannot run", async () => {
+  const { store, fake, chat, s } = openChat({ '코드 작성': [never] });
   secretaryTools(fake.sdk, chat, s.id);
-  expect(await toolText(fake, 'start_task', { title: '검색 고치기', request: 'r', original: 'r' })).toBe(
-    'Started task #1 "검색 고치기".',
+  const start = (how: object) =>
+    toolText(fake, 'start_task', { title: '검색 고치기', request: 'r', original: 'r', ...how });
+  const steps = [{ id: 'fix', member: 'coder', label: '고치기', does: 'x' }];
+  expect(await start({})).toContain('either steps or a kind');
+  expect(await start({ steps, kind: 'code' })).toContain('either steps or a kind');
+  expect(await start({ steps: [{ ...steps[0], after: ['gone'] }] })).toBe(
+    'Not started: 고치기: no step gone to come after.',
   );
+  expect(store.listTasks(s.id)).toEqual([]);
+  expect(await start({ steps })).toBe('Started task #1 "검색 고치기".');
 });
 
 test('a question to a member at work is answered by a copy of its session, which cannot write, while the work goes on', async () => {

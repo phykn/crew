@@ -39,7 +39,7 @@ const FAILURES: Record<string, { tone: 'info' | 'wait' | 'bad'; connect?: boolea
   'chat.untold': { tone: 'info', again: true },
 };
 
-// A message held back until 통역 is done answering
+// A message held back until 리드 is done answering
 export type Queued = { id: number; sessionId: number; text: string; images: Image[] };
 
 type Ways = {
@@ -104,7 +104,7 @@ export function Messages({
   // The answer coming in; null when there is none to show
   tail: string | null;
   busy: boolean;
-  // 통역's own card waits for the user, so nothing is being thought about
+  // 리드's own card waits for the user, so nothing is being thought about
   asking: boolean;
   speaker: number | undefined;
   queued: Queued[];
@@ -269,7 +269,7 @@ const Row = memo(function Row({
       {clock(m.createdAt)}
     </time>
   );
-  // Only two people talk here, so the side a bubble sits on says who said it: me right, 통역 left
+  // Only two people talk here, so the side a bubble sits on says who said it: me right, 리드 left
   return (
     <div
       className={`message ${m.author}`}
@@ -324,7 +324,7 @@ const Row = memo(function Row({
   );
 });
 
-// The answer coming in: its words so far and, while no new ones come, what 통역 is doing
+// The answer coming in: its words so far and, while no new ones come, what 리드 is doing
 function Pending({ text, quiet, speaker }: { text: string; quiet: boolean; speaker: number | undefined }) {
   const words = useRef(text);
   words.current = text;

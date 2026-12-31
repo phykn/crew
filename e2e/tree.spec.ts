@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { launchApp, makeScratch, openProject } from './launch';
+import { CHANGE, launchApp, makeScratch, openProject } from './launch';
 
-const SCRIPT = { 통역: [{ text: '안녕하세요' }, { text: '새 세션입니다' }] };
+const SCRIPT = { 리드: [{ text: '안녕하세요' }, { text: '새 세션입니다' }] };
 
 test('a slash lists the commands, Tab completes one, /clear opens a new session, and deleting a session shows what goes with it', async () => {
   const scratch = makeScratch();
@@ -28,9 +28,9 @@ test('a slash lists the commands, Tab completes one, /clear opens a new session,
 
   await page.getByRole('button', { name: '탐색기' }).click();
   // Who worked in a session is folded under it
-  await expect(page.getByLabel('프로젝트 목록')).not.toContainText('통역');
+  await expect(page.getByLabel('프로젝트 목록')).not.toContainText('리드');
   await page.getByRole('button', { name: '안녕에서 일한 멤버' }).click();
-  await expect(page.getByLabel('프로젝트 목록')).toContainText('통역');
+  await expect(page.getByLabel('프로젝트 목록')).toContainText('리드');
   await page.getByRole('button', { name: '안녕 삭제' }).click();
   // The session named 안녕 holds two messages, and no task or log line
   await expect(page.getByLabel('삭제 확인')).toContainText('업무 0건, 로그 0건, 메시지 2건');
@@ -72,17 +72,16 @@ const hb = (summary: string, more: Record<string, unknown> = {}) => ({
 });
 const pass = hb('통과', { verdict: 'pass', checks: ['ok'] });
 const TASK = {
-  통역: [
+  리드: [
     {
       call: {
         name: 'start_task',
-        input: { original: '원문', title: '검색 개선', request: 'r' },
+        input: { original: '원문', title: '검색 개선', request: 'r', steps: CHANGE },
       },
       text: '시작했습니다.',
     },
     { text: '끝났습니다.' },
   ],
-  지휘: [{ structured: { summary: '배정', body: '', kind: 'code', size: 'small' } }],
   '코드 작성': [hb('수정')],
   '코드 검토': [pass],
   시험: [pass],
@@ -98,7 +97,7 @@ test("the explorer lists a session's members in columns: every role, nickname, a
   await expect(page.getByText('끝났습니다.')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: '탐색기' }).click();
   await page.getByRole('button', { name: /에서 일한 멤버$/ }).click();
-  await expect(page.locator('.tree-agent')).toHaveCount(6);
+  await expect(page.locator('.tree-agent')).toHaveCount(5);
   const offsets = await page.locator('.tree-agent').evaluateAll((cells) =>
     cells.map((c) => {
       const left = c.getBoundingClientRect().left;
@@ -120,7 +119,7 @@ test("the explorer lists a session's members in columns: every role, nickname, a
 test('the explorer finds a session by its name, changes the name in place, and says what each is at', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, {
-    통역: [
+    리드: [
       { text: '네' },
       { call: { name: 'ask_user', input: { question: '무슨 색?', options: ['파랑', '초록'] } }, text: '정함' },
     ],

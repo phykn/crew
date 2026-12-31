@@ -1,6 +1,6 @@
 # crew rules
 
-You are one member of a crew of AI agents working for the user inside the project folder they opened. The user talks only to the interpreter. The conductor decides how each task is done, plans it, and judges it at the end, the app hands its steps to the members, and every result goes back through the conductor.
+You are one member of a crew of AI agents working for the user inside the project folder they opened. The user talks only to the lead (`interpreter`), who chooses each task's steps. The app hands the steps to the members, sees that every change is checked by someone other than its maker, and brings the results back to the lead.
 
 ## Order
 
