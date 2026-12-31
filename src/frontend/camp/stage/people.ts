@@ -6,7 +6,7 @@ import type { Offset } from './labels';
 import { anchorOf, framesOf, personPicture } from '../art/figures.js';
 import { blotTexture } from './light';
 import { textureOf } from './bake';
-import type { Ward } from './effects';
+import type { Ward } from './wards';
 
 export type Person = {
   // Who they are, with the words for what they are at and since when, and how the last task ended for whoever tells it
@@ -78,11 +78,10 @@ export class PersonView {
   ) {
     this.spot.anchor.set(0.5);
     this.spot.tint = 0x000000;
-    this.spot.alpha = 0.5;
     this.spot.width = 25.5;
     this.spot.height = 9;
     this.figure.addChild(this.body, this.lit);
-    this.root.addChild(ward.root, this.spot, this.figure);
+    this.root.addChild(ward.root, this.spot, this.figure, ward.front);
     layer.addChild(this.root);
   }
 
@@ -94,7 +93,7 @@ export class PersonView {
     if (!casting && this.castFrom !== null) [this.castFrom, this.castTo] = [null, now];
     if (p.sitting) return ['sit', blink];
     // Legs move with the ground covered, not the clock, so a walker speeding up or slowing down never skates; tiles per frame
-    if (p.moving) return ['walk', Math.floor(this.stride / 0.32) % framesOf(role, 'walk')];
+    if (p.moving) return ['walk', Math.floor(this.stride / 0.2) % framesOf(role, 'walk')];
     if (casting) {
       const k = Math.floor((now - this.castFrom!) / CAST),
         start = framesOf(role, 'castStart');
@@ -105,11 +104,13 @@ export class PersonView {
   }
 
   // `beat` is the flames' time, which a ring keeps too
-  draw(p: Person, now: number, beat: number) {
+  draw(p: Person, now: number, beat: number, still: boolean) {
     const f = iso(p.x, p.y),
       casting = isCasting(p);
     this.root.zIndex = p.x + p.y;
     this.spot.visible = !p.sitting;
+    // A ward gives its own light, so little shade is left under its caster
+    this.spot.alpha = casting ? 0.25 : 0.5;
     this.spot.position.set(f.x, f.y);
     if (this.at) this.stride += Math.hypot(p.x - this.at.x, p.y - this.at.y);
     this.at = { x: p.x, y: p.y };
@@ -128,7 +129,7 @@ export class PersonView {
     this.lit.alpha = Math.max(0, 1 - Math.hypot(p.x - FIRE.x, p.y - FIRE.y) / 10);
     // Someone with nothing to do fades a little, so the eye finds who is at work
     this.figure.alpha = p.state === 'idle' ? 0.85 : 1;
-    this.ward.show(casting ? 'work' : p.state === 'waiting' && !p.moving ? 'wait' : null, f, beat);
+    this.ward.show(casting ? 'work' : p.state === 'waiting' && !p.moving ? 'wait' : null, f, now, beat, still);
   }
 
   destroy() {

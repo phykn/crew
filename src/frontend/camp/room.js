@@ -3,7 +3,7 @@ import { iso } from './projection.js';
 
 // Two people read apart when their pictures do, not when their feet do: this far across or this far down the screen, in
 // scene units, and farther down from someone whose ring lies on the ground round them
-const WIDE = 27,
+const WIDE = 32,
   TALL = 46,
   RING = 58;
 export const apart = (a, b, tall = TALL) => {
@@ -26,7 +26,7 @@ export function hides(s) {
   const fire = from(FIRE);
   if (fire.across < 24 && fire.down > 0 && fire.down < 58) return true;
   if (RUGS.map(from).some((r) => r.across < 26 && r.down > -24 && r.down < 52)) return true;
-  return TORCHES.map(from).some((t) => t.across < 14 && t.down < 0 && t.down > -60);
+  return TORCHES.map(from).some((t) => t.across < 18 && t.down < 0 && t.down > -60);
 }
 
 // Under something that floats over the camp, such as the legend, nobody could be seen

@@ -1,18 +1,25 @@
-import { TORCH_TOP } from '../layout.js';
+import { RUGS, TORCH_TOP } from '../layout.js';
 import { cast, longCast } from './casters.js';
 import {
   BARK,
   CANVAS,
+  CAP,
   BLAZE,
   GLOW,
   HAY,
   IRON,
   LEAF,
+  MUSTARD,
   NEEDLE,
+  PLUM,
+  RED,
   ROCK,
   RUG,
   SAGE,
   SAND,
+  SEA,
+  STALK,
+  TEAL,
   U,
   WATER,
   WOOD,
@@ -309,7 +316,8 @@ function tent(ctx, d) {
     L = 1.9 * U * s,
     W = 1.6 * U * s,
     H = 26 * s,
-    c = [d.x * U, d.y * U];
+    c = [d.x * U, d.y * U],
+    dyed = d.dye === 'teal' ? TEAL : RED;
   cast(ctx, d.x + 0.3 * s, d.y + 0.3 * s, 30 * s, H);
   const slopeLen = Math.hypot(H, W / 2);
   const parts = [
@@ -331,7 +339,10 @@ function tent(ctx, d) {
         }
         const u = (p[1] - c[1]) / L + 0.5;
         if (p[2] < 2.5) return [CANVAS, l - 1];
-        return [CANVAS, [1 / 3, 2 / 3].some((k) => Math.abs(u - k) < 0.015) ? l - 1 : l];
+        // Seven stripes across the ridge, the dyed ones at both ends
+        const at = u * 7,
+          seam = Math.abs(at - Math.round(at)) < 0.06 && at > 0.5 && at < 6.5;
+        return [Math.floor(at) % 2 ? CANVAS : dyed, seam ? l - 1 : l];
       },
     },
   ];
@@ -340,6 +351,15 @@ function tent(ctx, d) {
       sdf: rod([c[0], c[1] + u, H - 1], [c[0], c[1] + u, H + 4 * s], 0.8),
       paint: (p, n, l) => [WOOD, l - 1],
     });
+  // A pennant flies from the near pole
+  parts.push({
+    sdf: (p) => {
+      const x = c[0] - p[0],
+        z = p[2] - H - 2.6 * s;
+      return Math.max(Math.abs(p[1] - c[1] - L / 2) - 0.5, -x, x - 11, Math.abs(z) - 3 * (1 - x / 11)) * 0.8;
+    },
+    paint: () => [dyed, 4],
+  });
   // One guy rope runs back from the far pole, so nothing crosses the doorway; pegs hold the hem at the near corners
   const back = [c[0], c[1] - L / 2 - 0.6 * U * s, 0];
   parts.push({
@@ -350,7 +370,7 @@ function tent(ctx, d) {
     parts.push({ sdf: rod(peg, [peg[0], peg[1], 3 * s], 0.6), paint: (p, n, l) => [WOOD, l - 1] });
   drawSolids(ctx, parts, [
     [c[0] - W / 2 - 2, c[1] - L / 2 - 0.7 * U * s, 0],
-    [c[0] + W / 2 + 2, c[1] + L / 2, H + 5 * s],
+    [c[0] + W / 2 + 2, c[1] + L / 2 + 1, H + 5 * s],
   ]);
 }
 
@@ -599,11 +619,13 @@ function hearth(ctx, d) {
   ]);
 }
 
-// A seat rug: one thin slab with soft edges, flat on the ground. On top, a calm brick field with one small diamond,
+// A seat rug: one thin slab with soft edges, flat on the ground. On top, a calm field with one small diamond,
 // a dark line inside a sand border, and sage blocks at two ends; its sides are the dark binding
 function rug(ctx, d) {
   const half = 0.7 * U,
-    c = [d.x * U, d.y * U, 0.5];
+    c = [d.x * U, d.y * U, 0.5],
+    // Each seat has its own weave
+    field = [SEA, RUG, PLUM, MUSTARD, SEA][RUGS.findIndex((r) => r.x === d.x && r.y === d.y)] ?? RUG;
   const part = {
     sdf: box(c, [half, half, 0.5], 0.4),
     paint: (p, n, light) => {
@@ -615,8 +637,8 @@ function rug(ctx, d) {
         mid = Math.max(Math.abs(u), Math.abs(v));
       if (edge < 1) return [RUG, 0];
       if (edge < 3) return Math.abs(u) > Math.abs(v) && Math.abs(v) < 2.5 ? [SAGE, light] : [SAND, light];
-      if (edge < 4) return [RUG, light - 2];
-      return mid > 1.8 && mid < 3 ? [SAND, light] : [RUG, light];
+      if (edge < 4) return [field, light - 2];
+      return mid > 1.8 && mid < 3 ? [SAND, light] : [field, light];
     },
   };
   drawSolids(
@@ -629,7 +651,38 @@ function rug(ctx, d) {
   );
 }
 
+// Glowcaps: five mushrooms in a loose ring, each a pale stalk under a round cap that gives its own light
+function glowcaps(ctx, d) {
+  const c = [d.x * U, d.y * U],
+    parts = [
+      [0, 0, 7, 3.4],
+      [5, -2, 4.6, 2.4],
+      [-3, 5, 5.2, 2.6],
+      [4, 5, 3, 1.7],
+      [-5, -3, 3.4, 1.9],
+    ].flatMap(([x, y, h, r]) => {
+      const at = [c[0] + x, c[1] + y];
+      return [
+        { sdf: rod([...at, 0], [...at, h], r * 0.3), paint: (p, n, l) => [STALK, l] },
+        {
+          sdf: (p) => Math.max(Math.hypot(p[0] - at[0], p[1] - at[1], (p[2] - h) * 1.2) - r, h - 0.4 - p[2]) * 0.8,
+          paint: (p, n, l) => [CAP, l],
+        },
+      ];
+    });
+  drawSolids(
+    ctx,
+    parts,
+    [
+      [c[0] - 8, c[1] - 8, 0],
+      [c[0] + 8, c[1] + 8, 11],
+    ],
+    'glowcaps',
+  );
+}
+
 const PAINT = {
+  glowcaps,
   fern,
   rock,
   log,

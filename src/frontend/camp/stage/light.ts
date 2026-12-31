@@ -1,11 +1,18 @@
 import { Container, Matrix, type Renderer, RenderTexture, Sprite, Texture } from 'pixi.js';
-import { FIRE, LANTERNS, TORCHES, TORCH_TOP } from '../layout.js';
+import { FIRE, GARLANDS, GLOWCAPS, LANTERNS, TORCHES, TORCH_TOP } from '../layout.js';
 import { iso, TH, TW } from '../projection.js';
 import { BIG, FIGURE, isCasting } from '../figure.js';
 import { textureOf } from './bake';
 
 export type Caster = { x: number; y: number; r: number; h: number };
-type Person = { x: number; y: number; state: string | null; path: unknown[]; sitting?: boolean };
+type Person = {
+  x: number;
+  y: number;
+  state: string | null;
+  path: unknown[];
+  sitting?: boolean;
+  room: { color: string };
+};
 export type Box = { w: number; h: number; scale: number; ox: number; oy: number; dpr: number };
 
 // A pool of light lies on the ground, so it is flattened like the ground; a round one reads as a spotlight
@@ -15,6 +22,15 @@ const LIGHTS: Light[] = [
   { ...FIRE, z: 14, reach: 430, rgb: 0xffc482, blocks: true },
   ...TORCHES.map((t: { x: number; y: number }) => ({ ...t, z: TORCH_TOP, reach: 170, rgb: 0xffaa64, blocks: true })),
   ...LANTERNS.map((l: { x: number; y: number }) => ({ ...l, z: 13, reach: 100, rgb: 0xffb069, blocks: false })),
+  ...GLOWCAPS.map((g: { x: number; y: number }) => ({ ...g, z: 6, reach: 76, rgb: 0x48c8c0, blocks: false })),
+  // A string of bulbs together lights the ground under it
+  ...GARLANDS.map((g: { mid: { x: number; y: number } }) => ({
+    ...g.mid,
+    z: 40,
+    reach: 130,
+    rgb: 0xc88c58,
+    blocks: false,
+  })),
 ];
 // A person blocks light like a post as tall as their sprite is drawn
 const PERSON = { r: 0.3, h: BIG * FIGURE.h };
@@ -118,7 +134,7 @@ class Cast {
 }
 
 // What the night leaves lit with no fire at all
-const NIGHT = 'rgb(54, 60, 92)';
+const NIGHT = 'rgb(72, 80, 128)';
 // Still shadows sway slowly, so they are placed again no more often than this, in ms
 const SWAY = 60;
 
@@ -165,9 +181,10 @@ export function createLight(renderer: Renderer, casters: Caster[]) {
   const arrive = (p: Person) => {
     const o = {
       casts: blocking.map(({ light }) => new Cast(light, casts)),
-      // A faint light of their own keeps everyone findable at the dark edge of the camp; a ward lights the ground teal
+      // A faint light of their own keeps everyone findable at the dark edge of the camp; a ward lights the ground in
+      // its caster's color
       self: pool(0x787896, 0, 0, 96, 0.35),
-      spell: pool(0x78d2be, 0, 0, 180),
+      spell: pool(0xffffff, 0, 0, 230),
     };
     own.set(p, o);
     return o;
@@ -222,9 +239,9 @@ export function createLight(renderer: Renderer, casters: Caster[]) {
         o.self.position.set(f.x, f.y - 18);
         const waiting = p.state === 'waiting';
         o.spell.visible = waiting || isCasting(p);
-        o.spell.tint = waiting ? 0xffc060 : 0x78d2be;
+        o.spell.tint = waiting ? 0xffc060 : p.room.color;
         o.spell.position.set(f.x, f.y);
-        o.spell.alpha = 0.55 + 0.05 * Math.sin(now / 1200);
+        o.spell.alpha = 0.62 + 0.05 * Math.sin(now / 1200);
       }
       // Someone who left takes their shadows and light with them
       for (const [p, o] of own)

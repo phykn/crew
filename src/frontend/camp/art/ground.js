@@ -1,4 +1,5 @@
 import { COLOR as C } from '../palette.js';
+import { FIRE } from '../layout.js';
 import { TW, TH, iso } from '../projection.js';
 
 // Ground is painted in blocks of this many world pixels, so every edge on it steps like the pixel art over it
@@ -32,13 +33,79 @@ const tileOf = (sx, sy) => {
   return [(a + b) / 2, (b - a) / 2];
 };
 
-// What the ground is at a point: one grass field in broad, quiet patches of two close tones; what the fire does to it
-// is left to the light map
+// What the fire does to the ground is left to the light map
 const word = (hex) => {
   const n = parseInt(hex.slice(1), 16);
   return ((255 << 24) | ((n & 255) << 16) | (n & 0xff00) | (n >> 16)) >>> 0;
 };
-const [GRASS, GRASS_LIGHT] = [C.grass, C.grassLight].map(word);
+const [GRASS, GRASS_LIGHT, GRASS_DARK, BLADE, DIRT, DIRT_LIGHT, DIRT_DARK, PEBBLE] = [
+  C.grass,
+  C.grassLight,
+  C.grassDark,
+  C.blade,
+  C.dirt,
+  C.dirtLight,
+  C.dirtDark,
+  C.pebble,
+].map(word);
+const PETALS = [C.petal, C.petalGold, C.petalRose, C.petalBlue].map(word);
+
+// How far inside trodden earth a point lies, in tiles: the round the crew sits on by the fire, and the ways worn from
+// it to the well, the tents, and out at the front
+const WAYS = [45, 172, 236, 262].map((deg) => (deg * Math.PI) / 180);
+const trodden = (x, y) => {
+  const dx = x - FIRE.x,
+    dy = y - FIRE.y,
+    far = Math.hypot(dx, dy),
+    ways = WAYS.map((a) => {
+      const along = dx * Math.cos(a) + dy * Math.sin(a);
+      return along < 0 ? -9 : 1 - Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) - Math.max(0, along - 8) * 0.2;
+    });
+  const inside = Math.max(4.9 - far, ...ways);
+  // Far out on the grass the uneven edge makes no difference, and the noise is most of the work
+  return inside < -2 ? inside : inside + (patch(x, y, 5, 1.6) - 0.5) * 1.5;
+};
+// One grass field in broad, quiet patches of close tones, worn to earth where the crew walks
+function ground(x, y, i, j) {
+  const worn = trodden(x, y),
+    speck = hash(i, j, 3);
+  if (worn > 0) {
+    if (worn < 0.22) return DIRT_DARK;
+    if (speck > 0.994) return PEBBLE;
+    return patch(x, y, 21, 2.2) > 0.56 ? DIRT_LIGHT : DIRT;
+  }
+  const tone = patch(x, y, 11, 5);
+  // Blades stand here and there, thicker where the grass is lighter
+  if (hash(i, j >> 1, 3) > (tone > 0.55 ? 0.985 : 0.993)) return BLADE;
+  return tone > 0.55 ? GRASS_LIGHT : tone < 0.36 ? GRASS_DARK : GRASS;
+}
+
+// Flowers grow in small beds, each of one color, off the trodden earth: a bloom on its stalk,
+// and now and then a second beside it
+function flowers(tones, cols, rows, i0, j0) {
+  const SIZE = 7;
+  for (let b = Math.floor(j0 / SIZE); b <= (j0 + rows) / SIZE; b++)
+    for (let a = Math.floor(i0 / SIZE); a <= (i0 + cols) / SIZE; a++) {
+      const i = a * SIZE + Math.floor(hash(a * 1.7, b, 31) * SIZE),
+        j = b * SIZE + Math.floor(hash(a, b * 1.3, 32) * SIZE),
+        [x, y] = tileOf(i * BLOCK, j * BLOCK);
+      if (patch(x, y, 41, 2.6) < 0.6 || hash(a, b, 33) < 0.3 || trodden(x, y) > -0.4) continue;
+      const petal = PETALS[Math.floor(noise(x / 4, y / 4, 51) * 3.99)];
+      for (const [di, dj, tone] of [
+        [0, 0, petal],
+        [0, 1, BLADE],
+        ...(hash(a, b, 34) > 0.6
+          ? [
+              [2, 1, petal],
+              [2, 2, BLADE],
+            ]
+          : []),
+      ]) {
+        const [u, v] = [i + di - i0, j + dj - j0];
+        if (u >= 0 && v >= 0 && u < cols && v < rows) tones[v * cols + u] = tone;
+      }
+    }
+}
 
 // The grass under an area of the world, one pixel a block, with the area the picture covers; it is stretched when it is
 // drawn, since blocks filled one by one at a fractional scale leave seams
@@ -54,8 +121,10 @@ export function paintGrass(view) {
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
       const [tx, ty] = tileOf(x + (i + 0.5) * BLOCK, y + (j + 0.5) * BLOCK);
-      tones[j * cols + i] = patch(tx, ty, 11, 5) > 0.55 ? GRASS_LIGHT : GRASS;
+      // Counted from the world's corner, so the same speck stays put on every resize
+      tones[j * cols + i] = ground(tx, ty, i + x / BLOCK, j + y / BLOCK);
     }
+  flowers(tones, cols, rows, x / BLOCK, y / BLOCK);
   ctx.putImageData(img, 0, 0);
   return { canvas, x, y, w: cols * BLOCK, h: rows * BLOCK };
 }

@@ -28,8 +28,8 @@ const BAR: Record<string, number> = {
 // asked for less motion, who is pointed at, and what floats over the camp, which tags stay out from under as they do
 // from each other; places are in camp units
 export type Moment = { now: number; fire: number; view: Rect; still: boolean; hovered: string | null; keepOut: Rect[] };
-// A face and shoulders, around the middle of the head; a tag over them hides who it is
-const FACE = { half: 8, down: 14 };
+// A head and its ears, around their middle; a tag over them hides who it is
+const FACE = { half: 12, down: 24 };
 
 // Past a minute, how long the work has taken so far
 function lasting(since: number | null) {
