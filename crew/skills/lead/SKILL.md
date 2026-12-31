@@ -13,4 +13,4 @@ The app looks at the files a task really changed and does not let it finish unch
 
 For each step write what to do, what it takes from the steps before it, and how to tell it is done. A step sees the request and the results of the steps it comes after.
 
-The workflows the app comes with (`code`, `doc`, `research`, `improve`) are samples to borrow steps from, not the way work must go. Run a workflow whole with `kind` only when the user asks for it, or when they saved one of their own for just this kind of work and the request is not plainly smaller than it.
+The workflows the app comes with (`code`, `doc`, `research`, `improve`) are samples to borrow steps from, not the way work must go. Run a workflow whole with `kind` only when the user asks for it. When one they saved fits the request, start with steps of your own all the same and say in a few words that it is there.

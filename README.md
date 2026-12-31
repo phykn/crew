@@ -28,7 +28,7 @@ And you can see it happen. Every task has its place in one list, and in **Crew**
 - **Asks before anything unusual.** Commands such as `git push` and `rm -r`, and writes outside a member's scope, are blocked. A tool outside a member's role comes to you as a card.
 - **Shows every line, and takes it back.** Open the diff of each file, drag across lines to leave notes, or undo the whole task. In a git project your branch, index, and HEAD stay untouched.
 - **Remembers your project.** What the crew learns goes into a wiki in the project's `.crew` folder, as plain Markdown.
-- **Works the way you say.** The lead makes a workflow for each task; save one that worked, change it, and have the lead run it again, and change each member's name, model, tools, skills, and MCP servers.
+- **Works the way you say.** The lead makes a workflow for each task; save one that worked, change it, and ask the lead to run it again, and change each member's name, model, tools, skills, and MCP servers.
 - **Handles more than one thing.** Steps that can run side by side do, and a member needed twice sends a copy.
 - **Gives each task its own window.** The list on the left says what waits on you, what is at work, and what is done. Open a task to see what each member handed in, ask it something, or change your mind, without going through the lead.
 - **Mixes models.** Each member can run on a model of its own, so a change can be checked by a different model than the one that wrote it.

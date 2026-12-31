@@ -63,7 +63,7 @@ On OpenCode everyone runs on the one model picked in the Connect tab, unless a m
   - A check made before a later change does not cover that change.
   - In one task, only one step at a time changes project files. Work on separate files goes in tasks of its own, side by side.
   - The lead sends one task back at most twice before the user speaks again.
-- The user can keep a task's steps as a workflow of their own, from the task's window or by asking the lead, and change, rename, copy, or delete it later. The lead runs a saved workflow whole when the user asks for it or when it was saved for just that kind of work.
+- The user can keep a task's steps as a workflow of their own, from the task's window or by asking the lead, and change, rename, copy, or delete it later. The lead runs a workflow whole only when the user asks for it, and may point out a saved one that fits.
 - The four workflows the app comes with are samples: the lead borrows steps from them, and the user copies or changes them. They cannot be deleted, since the app takes its added checks from the first two.
   - Code change: plan (planner) → plan review (reviewer) → develop (coder) → code review (reviewer) and test (tester) together
   - Document: write (writer) → doc review (proofreader)

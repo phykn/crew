@@ -52,7 +52,7 @@ export function secretaryTools(sdk: Sdk, chat: Chat, sessionId: number) {
         'start_task',
         'Open a task for the crew when the request needs real work: changing files, research, writing, or an improvement review. ' +
           'You make its workflow: give steps chosen for this request, as few as it needs. ' +
-          'Give kind instead only to run a workflow whole that the user asked for, or that they saved for just this kind of work. ' +
+          'Give kind instead only when the user asked for that workflow; it then runs whole. ' +
           'The app adds a test or a review by itself to any change that has none, so leave those out unless you want something particular checked. ' +
           'You are told the result later and report it to the user then.',
         {
@@ -161,7 +161,7 @@ ${a.original}`;
         `Keep a set of steps as a workflow of the user's own, when they ask to save one ("save how you did that"): the steps a task ran, by its task_id, or steps you write. To change one that is there, use change_workflow.`,
         {
           name: z.string().min(1).max(40).describe("A few words in the user's language, shown in the workflow list"),
-          use: z.string().min(1).describe('What kind of work to use it for, in one sentence; you read it to pick one'),
+          use: z.string().min(1).describe('What kind of work it is for, in one sentence; you read it to know when to suggest it'),
           task_id: z.number().int().optional().describe('The task whose steps to keep'),
           steps: Steps.optional().describe('Steps to keep instead; write each does for any request of its kind'),
         },

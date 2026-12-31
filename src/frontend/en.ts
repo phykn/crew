@@ -529,7 +529,7 @@ export const EN: Record<Key, string> = {
   'wf.delete': 'Delete workflow',
   'wf.label': 'Workflow name',
   'wf.use': 'What is it for?',
-  'wf.useHint': 'The lead reads this to decide when to use it. Left empty, it goes by the name.',
+  'wf.useHint': 'The lead reads this to suggest it for work it fits. Left empty, it goes by the name.',
   'wf.renamed': 'Renamed, saved as version {v}',
   'wf.created': 'Saved {label}',
   'wf.keep': 'Save as workflow',
