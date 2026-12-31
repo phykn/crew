@@ -67,6 +67,14 @@ export function problemText(p: Say): string {
       return 'there is no task to apply it to';
     case 'wf.notHere':
       return `this project has no ${a.kind} task #${a.task}`;
+    case 'wf.noName':
+      return 'it has no name';
+    case 'wf.longName':
+      return `its name is longer than ${a.max} characters`;
+    case 'wf.sameName':
+      return `there is already a workflow named ${a.label}`;
+    case 'wf.gone':
+      return 'this project has no such workflow';
     case 'wf.stale':
       return `another change was saved after version ${a.base}; read the latest rules and edit again`;
     default:

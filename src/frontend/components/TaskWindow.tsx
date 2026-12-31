@@ -22,13 +22,16 @@ import { TaskCard, useSeen } from './TaskCard';
 
 // A task's own window: what was asked, what each member handed in, and a place to talk to whoever works on it
 export function TaskWindow({
+  projectId,
   task,
   members,
   show,
   onLog,
   onChanges,
   onConnect,
+  onWorkflow,
 }: {
+  projectId: number;
   task: BoardTask;
   members: CrewMember[];
   // The card a notification or a click in the camp was about
@@ -36,6 +39,7 @@ export function TaskWindow({
   onLog: (taskId: number) => void;
   onChanges: (target: ChangesTarget) => void;
   onConnect: () => void;
+  onWorkflow: (kind: string) => void;
 }) {
   const [talk, setTalk] = useState<TaskTalk | null>(null);
   const [result, setResult] = useState<TaskResult>();
@@ -71,6 +75,7 @@ export function TaskWindow({
   return (
     <div className="chat task-window">
       <TaskCard
+        projectId={projectId}
         task={task}
         result={result}
         members={members}
@@ -78,6 +83,7 @@ export function TaskWindow({
         onLog={onLog}
         onChanges={onChanges}
         onConnect={onConnect}
+        onWorkflow={onWorkflow}
       />
       <div className="conversation">
         <div

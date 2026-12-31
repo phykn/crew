@@ -29,7 +29,15 @@ const Steps = z
 export function secretaryTools(sdk: Sdk, chat: Chat, sessionId: number) {
   const projectId = () => chat.store.projectOf(sessionId).id;
   const secretary = chat.store.readMember(projectId(), 'interpreter');
-  const kinds = chat.workflows.shipped.map((w) => w.kind) as [string, ...string[]];
+  const kinds = chat.workflows
+    .list(projectId())
+    .map((w) => `${w.kind}${w.sample ? ' (sample)' : ` "${w.label}" (the user's own)`}: ${w.use}`)
+    .join(' ');
+  const unknown = (kind: string) =>
+    `There is no workflow ${kind}; there are: ${chat.workflows
+      .list(projectId())
+      .map((w) => w.kind)
+      .join(', ')}.`;
   // Only a task of this conversation can be reached, whatever id is given
   const ownTask = (id: number) => chat.store.listTasks(sessionId).find((t) => t.id === id) ?? null;
   const memberOf = (name: string) => {
@@ -43,7 +51,8 @@ export function secretaryTools(sdk: Sdk, chat: Chat, sessionId: number) {
       sdk.tool(
         'start_task',
         'Open a task for the crew when the request needs real work: changing files, research, writing, or an improvement review. ' +
-          'You decide how it is done: give steps chosen for this request, as few as it needs, or the kind of a saved workflow to run it whole. ' +
+          'You make its workflow: give steps chosen for this request, as few as it needs. ' +
+          'Give kind instead only to run a workflow whole that the user asked for, or that they saved for just this kind of work. ' +
           'The app adds a test or a review by itself to any change that has none, so leave those out unless you want something particular checked. ' +
           'You are told the result later and report it to the user then.',
         {
@@ -60,15 +69,11 @@ export function secretaryTools(sdk: Sdk, chat: Chat, sessionId: number) {
               "The user's own words for this request, exactly as they wrote them, so the crew can check your reading",
             ),
           steps: Steps.optional().describe('The steps for this request alone; leave out when you give a kind'),
-          kind: z
-            .enum(kinds)
-            .optional()
-            .describe(
-              `Instead of steps, a saved workflow: ${chat.workflows.shipped.map((w) => `${w.kind}: ${w.use}`).join(' ')}`,
-            ),
+          kind: z.string().optional().describe(`Instead of steps, a workflow to run whole: ${kinds}`),
         },
         async (a) => {
           if (!a.kind === !a.steps?.length) return text('Not started: give either steps or a kind, not both.');
+          if (a.kind && !chat.workflows.has(projectId(), a.kind)) return text(`Not started: ${unknown(a.kind)}`);
           const request = `${a.request}
 
 The user's own words:
@@ -117,18 +122,19 @@ ${a.original}`;
       ),
       sdk.tool(
         'read_workflow',
-        "Read a task kind's current rules for this project, with the version to base a change on. shipped is there when they were changed from the rules the app came with; save those to go back.",
-        { kind: z.enum(kinds) },
+        "Read a workflow's current rules in this project, a sample to borrow steps from or one the user saved, with the version to base a change on. shipped is there when a sample was changed from the rules the app came with; save those to go back.",
+        { kind: z.string().describe(kinds) },
         async (a) => {
+          if (!chat.workflows.has(projectId(), a.kind)) return text(unknown(a.kind));
           const { version, rules, shipped } = chat.workflows.read(projectId(), a.kind);
           return text(JSON.stringify({ version, rules, ...(shipped && { shipped }) }));
         },
       ),
       sdk.tool(
         'change_workflow',
-        'Save changed rules for a task kind, based on the version you read. scope: future (from now on: new tasks), current (this task too: also the remaining steps of task_id), once (only this time: task_id only, not saved for later).',
+        'Save changed rules for a workflow, based on the version you read; a new label renames one the user saved. scope: future (from now on: new tasks), current (this task too: also the remaining steps of task_id), once (only this time: task_id only, not saved for later).',
         {
-          kind: z.enum(kinds),
+          kind: z.string().describe('Its key, as read_workflow takes it'),
           base_version: z.number().int(),
           rules: z.record(z.string(), z.unknown()),
           scope: z.enum(['future', 'current', 'once']),
@@ -148,6 +154,33 @@ ${a.original}`;
             reason: a.reason,
           });
           return text(r.ok ? `Saved as version ${r.version}.` : `Not saved: ${r.problems.map(problemText).join('; ')}`);
+        },
+      ),
+      sdk.tool(
+        'save_workflow',
+        `Keep a set of steps as a workflow of the user's own, when they ask to save one ("save how you did that"): the steps a task ran, by its task_id, or steps you write. To change one that is there, use change_workflow.`,
+        {
+          name: z.string().min(1).max(40).describe("A few words in the user's language, shown in the workflow list"),
+          use: z.string().min(1).describe('What kind of work to use it for, in one sentence; you read it to pick one'),
+          task_id: z.number().int().optional().describe('The task whose steps to keep'),
+          steps: Steps.optional().describe('Steps to keep instead; write each does for any request of its kind'),
+        },
+        async (a) => {
+          if (!a.task_id === !a.steps?.length) return text('Not saved: give either task_id or steps, not both.');
+          let from: { taskId: number } | { steps: unknown };
+          if (a.task_id) {
+            if (!ownTask(a.task_id)) return text(`Not saved: this conversation has no task #${a.task_id}.`);
+            from = { taskId: a.task_id };
+          } else {
+            const w = chat.tasks.workflowOf(projectId(), a.steps!);
+            if (typeof w === 'string') return text(`Not saved: ${w}.`);
+            from = { steps: w.steps };
+          }
+          const by = { name: 'interpreter' };
+          const r = chat.workflows.create({ projectId: projectId(), label: a.name, use: a.use, from, by });
+          return text(
+            r.ok ? `Saved as "${a.name}" (${r.kind}).` : `Not saved: ${r.problems.map(problemText).join('; ')}`,
+          );
         },
       ),
       sdk.tool(

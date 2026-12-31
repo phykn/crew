@@ -76,6 +76,7 @@ export const OFF_CATALOG: Record<string, string> = {
   'questions.answer': 'only the user answers cards',
   'camp.state': 'the camp is drawn from the record, not acted on',
   'workflows.save': 'the interpreter saves workflows with change_workflow, filing the reason',
+  'workflows.create': 'the interpreter keeps a new workflow with save_workflow',
   'connections.list': 'keys and logins are the user’s to manage in the Connect tab',
   'connections.saveKey': 'keys and logins are the user’s to manage in the Connect tab',
   'connections.removeKey': 'keys and logins are the user’s to manage in the Connect tab',
@@ -131,7 +132,11 @@ export function appActions(chat: Chat, sessionId: number): Action[] {
     return { id: t.id, title: t.title, status: t.status, stage: t.stage, updatedAt: t.updatedAt, stopReasons: stop };
   };
   const go = (view: Record<string, unknown>) => chat.emit('navigate', { sessionId, ...view });
-  const kinds = chat.workflows.shipped.map((w) => w.kind) as [string, ...string[]];
+  const workflow = (kind: string) => {
+    const w = chat.workflows.list(projectId).find((x) => x.kind === kind || x.label === kind);
+    if (!w) throw new Error(`This project has no workflow ${kind}.`);
+    return w;
+  };
   const actions: Action[] = [
     action({
       id: 'help',
@@ -290,12 +295,9 @@ export function appActions(chat: Chat, sessionId: number): Action[] {
       id: 'workflows.read',
       label: 'Read a workflow',
       kind: 'read',
-      args: z.object({ kind: z.enum(kinds).optional() }),
+      args: z.object({ kind: z.string().optional() }),
       ui: ['workflows.kinds', 'workflows.read'],
-      run: (a) =>
-        a.kind
-          ? chat.workflows.current(projectId, a.kind)
-          : chat.workflows.shipped.map((w) => ({ kind: w.kind, label: w.label })),
+      run: (a) => (a.kind ? chat.workflows.current(projectId, workflow(a.kind).kind) : chat.workflows.list(projectId)),
     }),
     action({
       id: 'open.log',
@@ -324,11 +326,12 @@ export function appActions(chat: Chat, sessionId: number): Action[] {
       id: 'open.workflow',
       label: 'Open the workflow editor',
       kind: 'act',
-      args: z.object({ kind: z.enum(kinds).default('code') }),
+      args: z.object({ kind: z.string().default('code') }),
       ui: [],
       run: (a) => {
-        go({ view: 'workflow', kind: a.kind });
-        return `Opened the ${a.kind} workflow editor.`;
+        const { kind } = workflow(a.kind);
+        go({ view: 'workflow', kind });
+        return `Opened the ${kind} workflow editor.`;
       },
     }),
     action({
@@ -384,6 +387,23 @@ export function appActions(chat: Chat, sessionId: number): Action[] {
         deletable(a.session_id);
         chat.deleteSession(a.session_id);
         return `Deleted session #${a.session_id}.`;
+      },
+    }),
+    action({
+      id: 'workflows.remove',
+      label: 'Delete a saved workflow',
+      kind: 'act',
+      args: z.object({ kind: z.string() }),
+      ui: ['workflows.remove'],
+      confirm: (a) => {
+        const w = workflow(a.kind);
+        if (w.sample) throw new Error('A sample cannot be deleted; the checks the app adds are taken from them.');
+        return { code: 'confirm.deleteWorkflow', label: w.label };
+      },
+      run: (a) => {
+        const w = workflow(a.kind);
+        if (!chat.workflows.remove(projectId, w.kind)) throw new Error('A sample cannot be deleted.');
+        return `Deleted the workflow "${w.label}".`;
       },
     }),
     action({

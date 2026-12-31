@@ -21,6 +21,16 @@ export function SelectMenu({
   );
 }
 
+// Items that belong together, under a heading of their own
+export function SelectGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Select.Group>
+      <Select.Label className="ui-menu-label">{label}</Select.Label>
+      {children}
+    </Select.Group>
+  );
+}
+
 // action: a command rather than one of the list's values, at its end, or first, where it stays in sight; aside sits after the label
 export function SelectItem({
   value,

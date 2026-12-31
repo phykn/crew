@@ -29,8 +29,8 @@ import { call, onChanged } from '../api';
 import { Button } from '../ui/Button';
 import { Choice } from '../ui/Choice';
 import { Confirm } from '../ui/Confirm';
-import { Segmented } from '../ui/Segmented';
 import { Toolbar, ToolbarEnd } from '../ui/Toolbar';
+import { NameWorkflow } from './NameWorkflow';
 import { StepSettings } from './StepSettings';
 import { FitIcon } from './Icons';
 import { HIDE_MARK } from './WikiGraph';
@@ -38,12 +38,13 @@ import { say } from '../locale';
 import { canFollow, freeBelow, nextId, reworkOf, shift } from '../steps';
 import { t } from '../lang';
 
+type Kind = Awaited<ReturnType<typeof call<'workflows.kinds'>>>[number];
 type Read = Awaited<ReturnType<typeof call<'workflows.read'>>>;
 type StepNode = Node<{ step: Step; member?: CrewMember; back?: string; early?: boolean }, 'step'>;
 type LinkEdge = Edge<{ remove: () => void }, 'link'>;
 type Layout = Record<string, { x: number; y: number }>;
 
-// The workflow tab: this project's rules for one task kind, drawn as nodes and saved as a new version
+// The workflow tab: one of the project's saved workflows or the samples, drawn as nodes and saved as a new version
 export function WorkflowView({
   project,
   members,
@@ -59,19 +60,22 @@ export function WorkflowView({
   active: boolean;
   onDirty: (dirty: boolean) => void;
 }) {
-  const [kinds, setKinds] = useState<{ kind: string; label: string }[]>([]);
+  const [kinds, setKinds] = useState<Kind[]>([]);
   const [w, setW] = useState<Read | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
   const [nodes, setNodes] = useState<StepNode[]>([]);
   // What the last save said; saved: the version it made and the one it took the place of, so it can be taken back
-  const [note, setNote] = useState<{ text: string; saved?: { version: number; before: Read } } | null>(null);
+  const [note, setNote] = useState<{ text: string; made?: boolean; saved?: { version: number; before: Read } } | null>(
+    null,
+  );
   // Unsaved edits are marked, so leaving them behind is a known choice
   const [dirty, setDirty] = useState(false);
   useEffect(() => onDirty(dirty), [dirty]);
   // The kind picked while edits were unsaved, waiting for the user to let them go
   const [leaveFor, setLeaveFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [asking, setAsking] = useState<'discard' | 'shipped' | null>(null);
+  const [asking, setAsking] = useState<'discard' | 'shipped' | 'delete' | null>(null);
+  const [naming, setNaming] = useState<'copy' | 'rename' | null>(null);
   const [focus, setFocus] = useState<'name' | 'does' | null>(null);
   // The canvas's own selection, so a click, the keyboard, and the mark on the box agree
   const picked = nodes.find((n) => n.selected)?.id;
@@ -101,16 +105,29 @@ export function WorkflowView({
 
   // The names follow a language change, which the main process announces as a workflows change
   useEffect(() => {
-    call('workflows.kinds').then(setKinds);
-    return onChanged((topic) => topic === 'workflows' && call('workflows.kinds').then(setKinds));
-  }, []);
+    let here = true;
+    const list = async () => {
+      const all = await call('workflows.kinds', { projectId: project.id });
+      if (here) setKinds(all);
+    };
+    void list();
+    const off = onChanged((topic) => topic === 'workflows' && void list());
+    return () => {
+      here = false;
+      off();
+    };
+  }, [project.id]);
   // The project and kind last asked for; a reply for an earlier pick is dropped
   const asked = useRef('');
+  const opening = useRef<string | null>(null);
+  const labelOf = useRef('');
   async function load() {
     const key = `${project.id}/${kind}`;
     asked.current = key;
-    const read = await call('workflows.read', { projectId: project.id, kind });
+    const read = await call('workflows.read', { projectId: project.id, kind }).catch(() => null);
     if (asked.current !== key) return;
+    // Deleted, or another project's
+    if (!read) return onKind('code');
     setW(read);
     setSteps(read.rules.steps);
     setNodes(
@@ -121,12 +138,14 @@ export function WorkflowView({
     );
     setDirty(false);
     // Someone else's version is in force since, so there is nothing of the user's own to take back
-    setNote((said) => (said?.saved?.version === read.version ? said : null));
+    setNote((said) => (said?.made || said?.saved?.version === read.version ? said : null));
     fitted.current = true;
   }
   useEffect(() => {
-    load();
-    setNote(null);
+    void load();
+    // What was said of a copy just saved is about the workflow that opens
+    setNote(opening.current === kind ? { text: t('wf.created', { label: labelOf.current }), made: true } : null);
+    opening.current = null;
   }, [project.id, kind]);
   // A version 리드 saves shows at once; unsaved edits stay, and saving them is refused as stale
   useEffect(() => onChanged((topic) => topic === 'workflows' && !dirty && load()), [project.id, kind, dirty]);
@@ -260,20 +279,52 @@ export function WorkflowView({
     if (first?.code === 'wf.noDoes') setFocus('does');
     return false;
   }
-  async function save() {
-    const layout = Object.fromEntries(
-      nodes.map((n) => [n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }]),
-    );
+  // What is on the canvas now, as it would be saved
+  const drawn = () => ({
     // A check sends rework to the nearest making step it follows, so the links alone decide it
-    const rules = {
-      ...w!.rules,
-      steps: steps.map((s) => ({ ...s, rework: s.verdict ? reworkOf(s.id, steps) : undefined })),
-    };
-    if (!(await put(rules, layout, (v) => t('wf.saved', { v })))) return;
+    steps: steps.map((s) => ({ ...s, rework: s.verdict ? reworkOf(s.id, steps) : undefined })),
+    layout: Object.fromEntries(
+      nodes.map((n) => [n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }]),
+    ) as Layout,
+  });
+  async function save() {
+    const { steps, layout } = drawn();
+    if (!(await put({ ...w!.rules, steps }, layout, (v) => t('wf.saved', { v })))) return;
     setDirty(false);
     const at = asked.current;
     const read = await call('workflows.read', { projectId: project.id, kind });
     if (asked.current === at) setW(read);
+  }
+  // The edits go into the copy, and the workflow they were made on stays as it was last saved
+  async function copy(label: string, use: string) {
+    const { steps, layout } = drawn();
+    const r = await call('workflows.create', { projectId: project.id, label, use, from: { steps }, layout });
+    if (!r.ok) return r.problems as Say[];
+    opening.current = r.kind;
+    labelOf.current = label;
+    setDirty(false);
+    onKind(r.kind);
+    return null;
+  }
+  async function rename(label: string, use: string) {
+    const before = w!;
+    const at = asked.current;
+    const r = await call('workflows.save', {
+      projectId: project.id,
+      kind,
+      base: before.version,
+      rules: { ...before.rules, label, use: use || label },
+      layout: (before.layout ?? undefined) as Layout | undefined,
+    });
+    if (!r.ok) return r.problems as Say[];
+    if (asked.current !== at) return null;
+    setNote({ text: t('wf.renamed', { v: r.version }), saved: { version: r.version, before } });
+    await load();
+    return null;
+  }
+  async function remove() {
+    setDirty(false);
+    await call('workflows.remove', { projectId: project.id, kind });
   }
   async function toShipped() {
     if (await put(w!.shipped!, undefined, (v) => t('wf.restored', { v }), t('wf.reasonShipped'))) await load();
@@ -284,23 +335,28 @@ export function WorkflowView({
     if (await put(before.rules, layout, (v) => t('wf.undone', { v }), reason)) await load();
   }
 
-  const kindOptions = kinds.map((k) => ({ value: k.kind, label: k.label }));
+  const kindOptions = kinds.map((k) => ({
+    value: k.kind,
+    label: k.label,
+    hint: k.sample || k.use === k.label ? undefined : k.use,
+    group: t(k.sample ? 'wf.samples' : 'wf.mine'),
+  }));
+  const now = kinds.find((k) => k.kind === kind);
+  const own = now && !now.sample;
   const pickKind = (k: string) => (dirty && k !== kind ? setLeaveFor(k) : onKind(k));
   const version = w?.version ?? 0;
   const state = dirty
     ? t('wf.dirty')
-    : w?.shipped
-      ? t('wf.changed', { v: version })
-      : version
-        ? t('wf.same', { v: version })
-        : t('wf.shipped');
+    : own
+      ? t('wf.own', { v: version })
+      : w?.shipped
+        ? t('wf.changed', { v: version })
+        : version
+          ? t('wf.same', { v: version })
+          : t('wf.shipped');
   return (
     <section className="workflow-view" aria-label={t('wf.editor')}>
       <Toolbar title={t('tab.workflow')}>
-        <div className="workflow-kinds">
-          <Segmented label={t('wf.kind')} value={kind} options={kindOptions} onChange={pickKind} />
-        </div>
-        {/* Where the names have no room side by side */}
         <div className="workflow-pick">
           <Choice wide label={t('wf.kind')} value={kind} options={kindOptions} onChange={pickKind} />
         </div>
@@ -313,7 +369,7 @@ export function WorkflowView({
             dirty={dirty}
             disabled={!dirty}
             title={dirty ? t('wf.dirty') : t('wf.version', { v: version })}
-            onClick={save}
+            onClick={() => void save()}
           >
             {t('action.save')}
           </Button>
@@ -355,15 +411,20 @@ export function WorkflowView({
       )}
       {asking && (
         <Confirm
-          label={t(asking === 'discard' ? 'wf.discard' : 'wf.toShipped')}
-          text={t(asking === 'discard' ? 'wf.discardAsk' : 'wf.toShippedAsk')}
+          label={t(ASK[asking])}
+          text={
+            asking === 'delete'
+              ? say({ code: 'confirm.deleteWorkflow', label: now?.label })
+              : t(asking === 'discard' ? 'wf.discardAsk' : 'wf.toShippedAsk')
+          }
           actions={[
             {
-              label: t(asking === 'discard' ? 'wf.discard' : 'wf.toShipped'),
-              danger: asking === 'discard',
+              label: asking === 'delete' ? t('action.delete') : t(ASK[asking]),
+              danger: asking !== 'shipped',
               run: () => {
                 setAsking(null);
                 if (asking === 'shipped') return void toShipped();
+                if (asking === 'delete') return void remove();
                 setNote(null);
                 void load();
               },
@@ -372,8 +433,17 @@ export function WorkflowView({
           onCancel={() => setAsking(null)}
         />
       )}
+      {naming && w && (
+        <NameWorkflow
+          title={t(naming === 'copy' ? 'wf.saveAs' : 'wf.rename')}
+          label={naming === 'copy' ? t('wf.saveAsName', { label: now?.label ?? '' }) : w.rules.label}
+          use={naming === 'copy' ? '' : w.rules.use}
+          onSave={naming === 'copy' ? copy : rename}
+          onClose={() => setNaming(null)}
+        />
+      )}
       {/* One line whatever it says, so the canvas under it does not move */}
-      <p className={`workflow-note${note ? (note.saved ? ' ok' : ' bad') : ''}`}>
+      <p className={`workflow-note${note ? (note.saved || note.made ? ' ok' : ' bad') : ''}`}>
         <span role="status">{note?.text ?? state}</span>
         {dirty && (
           <Button variant="link" size="sm" onClick={() => setAsking('discard')}>
@@ -390,6 +460,22 @@ export function WorkflowView({
             {t('wf.toShipped')}
           </Button>
         )}
+        <span className="workflow-more">
+          <Button variant="link" size="sm" onClick={() => setNaming('copy')}>
+            {t('wf.saveAs')}
+          </Button>
+          {/* A name is saved at once, so edits still on the canvas are settled first */}
+          {own && !dirty && (
+            <Button variant="link" size="sm" onClick={() => setNaming('rename')}>
+              {t('wf.rename')}
+            </Button>
+          )}
+          {own && (
+            <Button variant="link" size="sm" tone="danger" onClick={() => setAsking('delete')}>
+              {t('action.delete')}
+            </Button>
+          )}
+        </span>
       </p>
       <div className="workflow-body">
         <div className="workflow-canvas" ref={canvas}>
@@ -456,6 +542,8 @@ export function WorkflowView({
     </section>
   );
 }
+
+const ASK = { discard: 'wf.discard', shipped: 'wf.toShipped', delete: 'wf.delete' } as const;
 
 function StepBox({ data }: NodeProps<StepNode>) {
   const { step, member, back, early } = data;

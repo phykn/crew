@@ -61,7 +61,7 @@ test('리드 finds the stopped test task the user picks, opens its log, resumes 
   appServer(fake.sdk, chat, other.id);
   expect(await tool('app_act', { action: 'open.log', args: { task_id: stopped[0].id } })).toContain('has no task');
   expect(navigated).toHaveLength(1);
-  expect(await tool('app_act', { action: 'open.workflow', args: { kind: 'nope' } })).toContain('Wrong arguments');
+  expect(await tool('app_act', { action: 'open.workflow', args: { kind: 'nope' } })).toContain('no workflow nope');
   // A read goes through app_read only, so a read-only grant cannot be used to act
   expect(await tool('app_act', { action: 'help', args: {} })).toContain('app_read');
 
@@ -146,4 +146,18 @@ test('deleting a session or document that cannot go is refused before any card',
   expect(await act('sessions.delete', { session_id: other.id })).toContain('has no session');
   expect(await act('sessions.delete', { session_id: s.id })).toContain('cannot be deleted');
   expect(store.listMessages(s.id).filter((m) => m.question)).toEqual([]);
+});
+
+test('a saved workflow is deleted only once the user allows it, and a sample never', async () => {
+  const { store, fake, chat, p, s } = openChat();
+  appServer(fake.sdk, chat, s.id);
+  const { steps } = chat.workflows.current(p.id, 'research').rules;
+  chat.workflows.create({ projectId: p.id, label: '내 조사', from: { steps }, by: { name: 'test' } });
+  const remove = (kind: string) => toolText(fake, 'app_act', { action: 'workflows.remove', args: { kind } });
+  expect(await remove('code')).toContain('cannot be deleted');
+  const allowed = remove('내 조사');
+  await vi.waitFor(() => expect(say(store.listMessages(s.id).at(-1)!.question!.say!)).toContain('내 조사'));
+  chat.questions.answer(store.listMessages(s.id).at(-1)!.question!.id, 'allow');
+  expect(await allowed).toContain('Deleted');
+  expect(chat.workflows.list(p.id).every((w) => w.sample)).toBe(true);
 });

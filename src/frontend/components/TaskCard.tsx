@@ -4,7 +4,7 @@ import type { BoardTask } from '../../backend/app/talk';
 import type { CrewMember } from '../../backend/domain/crew';
 import type { Act } from '../../backend/domain/activity';
 import type { TaskProgress, TaskResult } from '../../backend/app/tasks';
-import { ACTIVE, type Say } from '../../shared';
+import { ACTIVE, LED, type Say } from '../../shared';
 import { call, onActivity } from '../api';
 import { acting, say } from '../locale';
 import { duration, until } from '../time';
@@ -13,6 +13,7 @@ import { Button } from '../ui/Button';
 import { Steps } from '../ui/Steps';
 import type { ChangesTarget } from './Changes';
 import { MemberDot } from './Icons';
+import { NameWorkflow } from './NameWorkflow';
 import { Undo } from './Undo';
 import { t } from '../lang';
 
@@ -149,6 +150,7 @@ export function Workers({
 
 // How a task stands, at the top of its own window: its steps, who is at it, and what the user can do about it
 export function TaskCard({
+  projectId,
   task,
   result,
   members,
@@ -156,7 +158,9 @@ export function TaskCard({
   onLog,
   onChanges,
   onConnect,
+  onWorkflow,
 }: {
+  projectId: number;
   task: BoardTask;
   result: TaskResult | undefined;
   members: CrewMember[];
@@ -164,7 +168,17 @@ export function TaskCard({
   onLog: (taskId: number) => void;
   onChanges: (target: ChangesTarget) => void;
   onConnect: () => void;
+  onWorkflow: (kind: string) => void;
 }) {
+  const [naming, setNaming] = useState(false);
+  // The workflow its steps were just saved as
+  const [saved, setSaved] = useState<string | null>(null);
+  async function keep(label: string, use: string) {
+    const r = await call('workflows.create', { projectId, label, use, from: { taskId: task.id } });
+    if (!r.ok) return r.problems as Say[];
+    setSaved(r.kind);
+    return null;
+  }
   // Stop asks once inline, since a click cuts off the work in progress
   const [stopping, setStopping] = useState(false);
   // The keyboard goes back to the stop button it came from
@@ -250,8 +264,17 @@ export function TaskCard({
         {ended && !task.dismissed && (
           <TaskLink onClick={() => void call('tasks.dismiss', { id: task.id })}>{t('task.dismiss')}</TaskLink>
         )}
+        {/* Steps the lead chose for this request can be kept for the next one like it */}
+        {task.kind === LED && (
+          <TaskLink onClick={() => (saved ? onWorkflow(saved) : setNaming(true))}>
+            {t(saved ? 'wf.open' : 'wf.keep')}
+          </TaskLink>
+        )}
         <TaskLink onClick={() => onLog(task.id)}>{t('tab.log')}</TaskLink>
       </span>
+      {naming && (
+        <NameWorkflow title={t('wf.keep')} label={task.title} onSave={keep} onClose={() => setNaming(false)} />
+      )}
       {result && ENDED.includes(task.status) && <TaskFiles result={result} title={task.title} onChanges={onChanges} />}
     </div>
   );
