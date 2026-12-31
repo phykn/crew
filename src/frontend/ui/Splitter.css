@@ -3,7 +3,7 @@
   position: relative;
   flex: none;
   width: var(--bw);
-  background: var(--border-subtle);
+  background: var(--border-control);
   cursor: col-resize;
   touch-action: none;
 }

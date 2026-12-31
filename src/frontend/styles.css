@@ -63,7 +63,9 @@ code {
 .answer-card,
 .composer,
 .usage,
+.log-sheet,
 .log-detail,
+.note,
 .changes-list,
 .wiki-toc,
 .wiki-doc,
@@ -108,10 +110,6 @@ code {
   padding: 0 var(--sp-1);
   border-radius: var(--r-sm);
   font: var(--type-label);
-}
-/* Rows split by a dashed line */
-.note {
-  border-top: var(--bw) dashed var(--border-subtle);
 }
 
 /* Scroll cues: an edge with more past it fades out, and one with nothing past it does not */
@@ -188,14 +186,14 @@ code {
   height: 100%;
 }
 
-/* Title strip: plain parchment, so the campfire's dark logs show; no bottom line, since the system's window buttons cover its right end */
+/* Title strip: parchment light enough for the campfire's dark logs; its line is the body's, since the system's window buttons would cover one here */
 .titlebar {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   height: var(--h-title);
   padding: 0 var(--sp-4);
-  background: var(--surface-frame);
+  background: var(--surface-title);
   color: var(--text-heading);
   -webkit-app-region: drag;
 }
@@ -253,6 +251,7 @@ code {
   flex: 1;
   display: flex;
   min-height: 0;
+  border-top: var(--bw) solid var(--border-control);
 }
 /* Every task of the project; it gives way first, so the panel keeps its minimum in a window too narrow for both shares */
 .board {
@@ -268,9 +267,17 @@ code {
   flex-wrap: wrap;
   margin-bottom: var(--sp-1);
 }
-.board-lead {
+/* What the list holds is a card each, so where one ends shows without pointing at it */
+.board-lead,
+.board-item {
   flex: none;
-  height: var(--h-lg);
+  background: var(--surface-sheet);
+  border: var(--bw) solid var(--border-subtle);
+  border-radius: var(--r);
+}
+.board-lead[data-open],
+.board-item[data-open] {
+  border-color: var(--emphasis);
 }
 .board-list {
   flex: 1;
@@ -297,16 +304,15 @@ code {
 .board-group ul {
   display: flex;
   flex-direction: column;
-  gap: var(--bw-ring);
+  gap: var(--sp-1);
 }
 .board-row {
   flex-direction: column;
   align-items: stretch;
 }
-.board-group[data-tone='wait'] li {
+.board-group[data-tone='wait'] .board-item:not([data-open]) {
   background: var(--status-wait-bg);
-  border: var(--bw) solid var(--status-wait-edge);
-  border-radius: var(--r);
+  border-color: var(--status-wait-edge);
 }
 .board-head,
 .board-work {
@@ -489,11 +495,13 @@ code {
 .connection[data-active] {
   border-color: var(--emphasis);
 }
+/* A badge is taller than the name in some fonts, so the line is as tall with one as without */
 .connection-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
+  min-height: var(--h-sm);
 }
 .connection-head h3 {
   margin: 0;
@@ -520,7 +528,6 @@ code {
 .connection-status.bad {
   color: var(--status-bad);
 }
-/* The one thing to do next, on a line that keeps its height whatever it holds */
 .crew-models {
   display: grid;
   grid-template-columns: max-content max-content minmax(0, var(--w-menu-max));
@@ -536,6 +543,7 @@ code {
 .crew-model-who {
   margin-right: var(--sp-2);
 }
+/* The one thing to do next, on a line that keeps its height whatever it holds */
 .connection-act {
   display: flex;
   align-items: flex-end;
@@ -878,6 +886,10 @@ code {
   border-color: var(--border-control);
   border-radius: var(--r-lg);
 }
+/* The color of what waits on the user in the list, so the two are seen as one */
+.answer-card:not([data-answered]) {
+  border-color: var(--status-wait-edge);
+}
 .answer-prompt {
   padding: var(--sp-3);
   border-bottom: var(--bw) dashed var(--border-subtle);
@@ -1067,6 +1079,7 @@ code {
   flex: none;
   padding: var(--bw-ring) var(--sp-2);
   background: var(--status-ok-bg);
+  box-shadow: 0 0 0 var(--bw) var(--status-ok-edge);
   color: var(--status-ok-text);
   font-weight: var(--fw-bold);
 }
@@ -1077,10 +1090,12 @@ code {
 }
 .task-pill[data-tone='stop'] {
   background: var(--status-bad-bg);
+  box-shadow: 0 0 0 var(--bw) var(--status-bad);
   color: var(--status-bad-text);
 }
 .task-pill[data-tone='done'] {
   background: var(--surface-control);
+  box-shadow: 0 0 0 var(--bw) var(--border-subtle);
   color: var(--text-muted);
 }
 .task-pill[data-tone='work']::before,
@@ -1640,6 +1655,12 @@ code {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+.log-sheet {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: var(--sp-1);
+}
 .log-list {
   line-height: var(--lh-text);
   flex: 1;
@@ -1720,8 +1741,9 @@ code {
   color: var(--text-muted);
 }
 .log-detail {
-  margin: var(--sp-1) 0 var(--sp-2) var(--sp-2);
+  margin: var(--sp-1) var(--sp-2) var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-page);
   font-size: var(--fs-sm);
 }
 .log-detail section > h4 {
@@ -1750,6 +1772,11 @@ code {
 }
 .log-body {
   margin: var(--sp-2) 0 0;
+}
+.log-detail > :first-child,
+.log-detail > :first-child > h4,
+.report-files:first-child {
+  margin-top: 0;
 }
 
 /* Memory: toolbar, then the document filling the tab, then its changes */
@@ -1964,15 +1991,15 @@ code {
 }
 /* Each member's notes under one heading */
 .notes {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: var(--sp-3);
   overflow-y: auto;
 }
 .note {
-  padding: var(--sp-3) 0;
-}
-.note:first-child {
-  padding-top: 0;
-  border-top: none;
+  flex: none;
+  padding: var(--sp-3);
 }
 .note-head {
   display: flex;
@@ -2039,6 +2066,7 @@ code {
 }
 .wiki-graph {
   flex: 1;
+  overflow: hidden;
   border: var(--bw) solid var(--border-subtle);
   border-radius: var(--r);
 }

@@ -136,14 +136,16 @@ export function Log({
         <Empty>{t(entries.length && (taskId || only) ? 'log.noneSuch' : 'log.empty')}</Empty>
       )}
       {entries && (
-        <LogList
-          // Another view of the log starts at its bottom, on its newest rows
-          key={`${taskId} ${only}`}
-          entries={shown}
-          tasks={tasks}
-          members={members}
-          onChanges={onChanges}
-        />
+        <div className="log-sheet">
+          <LogList
+            // Another view of the log starts at its bottom, on its newest rows
+            key={`${taskId} ${only}`}
+            entries={shown}
+            tasks={tasks}
+            members={members}
+            onChanges={onChanges}
+          />
+        </div>
       )}
     </div>
   );

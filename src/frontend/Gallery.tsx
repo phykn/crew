@@ -106,12 +106,14 @@ export function Gallery() {
 
       <Section title="묶기">
         <Row label="tabs">
-          <Tabs value={tab} onValueChange={setTab}>
-            <TabList>
-              <Tab value="a" name="대화" icon={<TabIcon tab="chat" />} />
-              <Tab value="b" name="로그" icon={<TabIcon tab="log" />} waiting />
-            </TabList>
-          </Tabs>
+          <div className="gallery-row">
+            <Tabs value={tab} onValueChange={setTab}>
+              <TabList>
+                <Tab value="a" name="대화" icon={<TabIcon tab="chat" />} />
+                <Tab value="b" name="로그" icon={<TabIcon tab="log" />} waiting />
+              </TabList>
+            </Tabs>
+          </div>
         </Row>
         <Row label="fold">
           <Fold size="lg" label="크게" open={fold} onOpenChange={setFold}>

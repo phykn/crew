@@ -73,21 +73,17 @@ export function Board({
       {children}
       {project && (
         <>
-          <Button
-            variant="row"
-            size="md"
-            className="board-lead"
-            aria-current={leading || undefined}
-            onClick={() => onLead()}
-          >
-            <TabIcon tab="chat" />
-            {t('board.lead')}
-          </Button>
+          <div className="board-lead" data-open={leading || undefined}>
+            <Button variant="row" size="md" aria-current={leading || undefined} onClick={() => onLead()}>
+              <TabIcon tab="chat" />
+              {t('board.lead')}
+            </Button>
+          </div>
           <div className="board-list">
             {board && !tasks.length && !board.cards.length && <p className="board-empty">{t('board.empty')}</p>}
             <Group name={t('board.waiting')} n={waiting.length + (board?.cards.length ?? 0)} tone="wait">
               {board?.cards.map((card) => (
-                <li key={`card-${card.id}`}>
+                <li key={`card-${card.id}`} className="board-item">
                   <Button
                     variant="row"
                     size="md"
@@ -166,7 +162,7 @@ function TaskRow({
   const plain = over && task.status === 'done';
   const note = card ? say(card.say) : waits(task) ? reason(why) : null;
   return (
-    <li>
+    <li className="board-item" data-open={open || undefined}>
       <Button
         variant="row"
         size="md"

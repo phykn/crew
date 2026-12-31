@@ -9,19 +9,20 @@
   color-scheme: light;
 
   /* ---- Palette: raw colors by hue and step (lighter is lower). Only the role colors below use these ---- */
-  --parchment-50: #fffdf8;
-  --parchment-100: #fbf6ec;
+  --parchment-50: #fffefb;
+  --parchment-100: #f8f2e6;
   --parchment-150: #f7efe0;
-  --parchment-200: #f4ead8;
-  --parchment-300: #f1e7d5;
+  --parchment-200: #f1e6d1;
+  --parchment-300: #eaddc6;
   --parchment-400: #e9dcc4;
-  --parchment-500: #e2d4bb;
+  --parchment-500: #dbc9a9;
   --sand-200: #e9e1d2;
   --sand-300: #d3c6ae;
-  --sand-500: #d6cab4;
+  --sand-500: #bfae91;
   --wood-400: #c98a4b;
-  --wood-500: #cbb594;
-  --wood-600: #735f49;
+  --wood-450: #cbb58f;
+  --wood-500: #a1875f;
+  --wood-600: #64513c;
   --wood-700: #8a4f22;
   --wood-800: #4a2f1a;
   --wood-900: #33241a;
@@ -37,7 +38,7 @@
   --red-700: #8f3424;
   --red-800: #7a2416;
   --blue-100: #e3edf1;
-  --blue-400: #c3d6de;
+  --blue-400: #8fb0c0;
   --blue-600: #336a98;
   /* The campfire logo; the app icon in assets/icon.ico uses the same colors */
   --flame-200: #fde68a;
@@ -49,7 +50,8 @@
 
   /* ---- Roles: what each color is for. Styles use only these ---- */
   /* Surfaces, from the window back to what floats over it */
-  /* The list and the title bar, then the page beside them, then what is written on or typed into */
+  /* The title bar, the list under it, the page beside that, then what is written on or typed into: each a clear step lighter */
+  --surface-title: var(--parchment-500);
   --surface-frame: var(--parchment-300);
   --surface-page: var(--parchment-100);
   --surface-field: var(--parchment-50);
@@ -61,8 +63,8 @@
   --frame: var(--wood-400);
   --frame-rim: var(--wood-800);
   --emphasis: var(--wood-700);
-  /* Lines */
-  --border-subtle: var(--parchment-500);
+  /* Lines: round a sheet or between its parts, then round what is pressed or typed into and between the panes */
+  --border-subtle: var(--wood-450);
   --border-control: var(--wood-500);
   --focus-ring: var(--blue-600);
   /* Text */

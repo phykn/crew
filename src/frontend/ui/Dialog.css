@@ -13,7 +13,7 @@
   overflow: auto;
   padding: var(--sp-4);
   background: var(--surface-page);
-  border: var(--bw) solid var(--border-subtle);
+  border: var(--bw) solid var(--border-control);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-float);
   color: var(--text);

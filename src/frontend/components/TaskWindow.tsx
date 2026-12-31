@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
 import type { BoardTask, TalkLine, TaskTalk } from '../../backend/app/talk';
 import type { TaskResult } from '../../backend/app/tasks';
 import type { CrewMember } from '../../backend/domain/crew';
@@ -118,12 +118,23 @@ export function TaskWindow({
   );
 }
 
-function Speaker({ base, nickname, step }: { base: string; nickname: string; step?: string }) {
+function Speaker({
+  base,
+  nickname,
+  step,
+  children,
+}: {
+  base: string;
+  nickname: string;
+  step?: string;
+  children?: ReactNode;
+}) {
   return (
     <p className="talk-who">
       <MemberDot base={base} />
       <b>{nickname}</b>
       <span className="muted">{step ?? roleName(base)}</span>
+      {children}
     </p>
   );
 }
@@ -167,13 +178,14 @@ function Line({
   const hb = line.result as Logged;
   return (
     <div className="message secretary" role="group" aria-label={name}>
-      <Speaker base={line.who.base} nickname={name} step={line.step} />
-      <div className="bubble">
+      <Speaker base={line.who.base} nickname={name} step={line.step}>
         {hb.verdict && (
           <Badge tone={hb.verdict === 'pass' ? 'ok' : 'wait'}>
             {t(hb.verdict === 'pass' ? 'talk.pass' : 'mark.rework')}
           </Badge>
         )}
+      </Speaker>
+      <div className="bubble">
         <Markdown text={hb.summary} />
         {hasDetail(hb) && (
           <Fold label={t('talk.detail')}>

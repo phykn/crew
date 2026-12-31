@@ -12,7 +12,7 @@
 .ui-tab-list {
   display: flex;
   gap: var(--sp-1);
-  border-bottom: var(--bw) solid var(--border-subtle);
+  border-bottom: var(--bw) solid var(--border-control);
 }
 .ui-tab {
   position: relative;
