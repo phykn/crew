@@ -133,7 +133,7 @@ test('the explorer finds a session by its name, changes the name in place, and s
   await expect(page.getByLabel('세션')).toHaveText(/^빈 세션/);
   await page.getByLabel('메시지').fill('색 정하기');
   await page.getByLabel('메시지').press('Enter');
-  await expect(page.getByText('무슨 색?')).toBeVisible();
+  await expect(page.locator('.answer-prompt')).toHaveText('무슨 색?');
 
   await page.getByRole('button', { name: '탐색기' }).click();
   const list = page.getByLabel('프로젝트 목록');

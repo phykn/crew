@@ -1,4 +1,4 @@
-import { _electron as electron, type ElectronApplication } from '@playwright/test';
+import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -106,6 +106,18 @@ export async function openProject(
   await page.getByLabel(words.project).click();
   await page.getByRole('option', { name: words.openMore }).click();
   return page;
+}
+
+export const openTab = (page: Page, name: string) => page.getByRole('tab', { name }).click();
+
+// A task's line in the list on the left, which says how the task stands
+export const taskRow = (page: Page, title: string) =>
+  page.getByRole('button', { name: new RegExp(`^${title} 열기, `) });
+
+// Opens a task's own window and gives the card at its top
+export async function openTask(page: Page, title: string) {
+  await taskRow(page, title).click();
+  return page.getByRole('group', { name: `업무 ${title}`, exact: true });
 }
 
 // Run once before the tests: the first launch after a new package can take most of a minute on macOS while the system

@@ -202,18 +202,22 @@ export class Tasks {
 
   // More for a task: to the step named, the first of the steps added for it, its plan, or else every step that made the
   // result. A finished task opens again, and one at work redoes the step once its turn ends
-  reopen(taskId: number, text: string, o: { step?: string; workflow?: Workflow } = {}) {
+  reopen(taskId: number, text: string, o: { step?: string; workflow?: Workflow; by?: 'user' | 'talk' } = {}) {
+    // Who said it, where it was not the lead, for the task's own window
+    const by = o.by && { by: o.by };
     const { store } = this.chat;
     const task = store.readTask(taskId);
     if (this.reverting.has(taskId)) return false;
     const working = ACTIVE.includes(task.status);
-    if (working) store.writeTaskStatus(taskId, task.status, task.stage, { code: 'task.more', title: task.title, text });
+    if (working)
+      store.writeTaskStatus(taskId, task.status, task.stage, { code: 'task.more', title: task.title, text, ...by });
     // A stopped or failed task goes on from where it was, with the words
     else if (
       !this.move(taskId, task.status === 'done' ? 'REOPEN' : 'RESUME', '', {
         code: 'task.reopen',
         title: task.title,
         text,
+        ...by,
       })
     )
       return false;
@@ -635,18 +639,23 @@ export class Tasks {
 
   // Where each task still open stands, step by step, with what whoever is at work was last seen doing
   progress(sessionId: number): TaskProgress[] {
-    const { store, runs } = this.chat;
-    return store
+    return this.chat.store
       .listTasks(sessionId)
       .filter((task) => task.status !== 'done' && !task.dismissed)
-      .map((task) => ({
-        taskId: task.id,
-        steps: track(task.workflow, store.listStepRuns(task.id)),
-        acts: [...runs.active].flatMap((a) =>
-          a.taskId === task.id && a.act ? [{ memberId: a.memberId, act: a.act }] : [],
-        ),
-        why: ['failed', 'stopped'].includes(task.status) ? store.lastSay(task.id) : null,
-      }));
+      .map((task) => this.stand(task));
+  }
+
+  // How far one task is
+  stand(task: Task): TaskProgress {
+    const { store, runs } = this.chat;
+    return {
+      taskId: task.id,
+      steps: track(task.workflow, store.listStepRuns(task.id)),
+      acts: [...runs.active].flatMap((a) =>
+        a.taskId === task.id && a.act ? [{ memberId: a.memberId, act: a.act }] : [],
+      ),
+      why: ['failed', 'stopped'].includes(task.status) ? store.lastSay(task.id) : null,
+    };
   }
 
   // What one version changed in one of the task's own files since the task began, with the version's number
@@ -684,7 +693,7 @@ export class Tasks {
         throw new Error(`Task #${taskId} has no lines ${note.from}-${note.to} in ${note.file}`);
       read.push({ ...note, label, lines });
     }
-    return this.reopen(taskId, notesText(read));
+    return this.reopen(taskId, notesText(read), { by: 'user' });
   }
 
   // A task being undone is not reopened or resumed until its files are back
@@ -828,6 +837,7 @@ export class Tasks {
         key,
         nickname: `${this.chat.crew.nicknameOf(m)}${n}`,
         model: m.model,
+        openModel: m.openModel,
         temp: true,
       });
     if (copy.status !== 'hired') this.chat.members.rehire(copy.id);

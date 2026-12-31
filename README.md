@@ -19,7 +19,7 @@ Ask for a change in one line. A lead hands it to the agents it needs, and they b
 
 One agent that writes code also grades its own homework. In crew, the one who writes the change never signs it off: someone else checks it, and sends it back with notes until it holds. The app sees to that, whatever the agents decide. You talk to one lead, and read one report at the end.
 
-And you can see it happen. Whoever is working is casting a spell by the fire; click them to read what they are doing.
+And you can see it happen. Every task has its place in one list, and in the **Crew** tab whoever is working is casting a spell by the fire.
 
 ## What it does
 
@@ -30,6 +30,8 @@ And you can see it happen. Whoever is working is casting a spell by the fire; cl
 - **Remembers your project.** What the crew learns goes into a wiki in the project's `.crew` folder, as plain Markdown.
 - **Works the way you say.** Save a workflow of your own for the lead to run whole, and change each member's name, model, tools, skills, and MCP servers.
 - **Handles more than one thing.** Steps that can run side by side do, and a member needed twice sends a copy.
+- **Gives each task its own window.** The list on the left says what waits on you, what is at work, and what is done. Open a task to see what each member handed in, ask it something, or change your mind, without going through the lead.
+- **Mixes models.** Each member can run on a model of its own, so a change can be checked by a different model than the one that wrote it.
 
 ## Get started
 
@@ -44,7 +46,7 @@ npm start
 
 Then pick a model in the **Connect** tab, open a project folder, and ask for something. The window speaks English and Korean; the switch is at its top right.
 
-Handy keys, with Ctrl in place of Cmd on Windows: **Cmd+1** to **Cmd+5** for the tabs, **Cmd+N** for a new session, **Cmd+K** to pick a session, **Cmd+L** for the message box, and **Cmd+F** to search the conversation. On a Mac, closing the window while the crew works only hides it.
+Handy keys, with Ctrl in place of Cmd on Windows: **Cmd+1** to **Cmd+6** for the tabs, **Cmd+N** for a new session, **Cmd+K** to pick a session, **Cmd+L** for the message box, and **Cmd+F** to search the conversation. On a Mac, closing the window while the crew works only hides it.
 
 To make an app you can keep, run `npm run package`. It lands in `build/`: `crew.exe` on Windows, `crew.app` in its own folder on macOS.
 

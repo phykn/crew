@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CHANGE, launchApp, makeScratch, openProject } from './launch';
+import { CHANGE, launchApp, makeScratch, openProject, openTab } from './launch';
 
 const hb = (summary: string) => ({ structured: { summary, body: '', points: [], files: [], checks: [] } });
 // The second task is code, so its change also goes through every check
@@ -156,6 +156,7 @@ test('a document and a member’s notes open in the user’s editor, and what wa
   const notes = page.getByLabel('멤버들의 기억');
   for (const again of [false, true]) {
     if (again) await page.getByRole('button', { name: '위키' }).click();
+    await openTab(page, '크루');
     await page
       .locator('.legend')
       .getByRole('button', { name: /코드 작성/ })

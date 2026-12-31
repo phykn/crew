@@ -164,11 +164,13 @@
   --switch-thumb: var(--icon-sm);
 
   /* Widths and fixed areas */
-  --camp-share: 64%;
-  --camp-share-stacked: 37%;
-  /* Five tabs side by side, plus the panel's padding and its left frame */
-  --w-panel-min: calc(5 * var(--w-tab) + 4 * var(--sp-1) + 2 * var(--sp-4) + var(--bw-frame));
-  /* Under the camp the panel keeps its pickers, its tabs, and a few lines of the chat over the message box */
+  --board-share: 28%;
+  --board-share-stacked: 37%;
+  /* Six tabs side by side, plus the panel's padding and its left frame */
+  --w-panel-min: calc(6 * var(--w-tab) + 5 * var(--sp-1) + 2 * var(--sp-4) + var(--bw-frame));
+  /* The talk's column in a wide window */
+  --w-talk: 860px;
+  /* Under the board the panel keeps its pickers, its tabs, and a few lines of the chat over the message box */
   --h-panel-min: 340px;
   --w-tab: 76px;
   --w-legend-role: 3.6em;
@@ -189,8 +191,6 @@
   --w-tree-runs: 5em;
   --w-field-sm: 76px;
   --w-menu-max: 420px;
-  /* Tasks still open take at most this much of the chat, and scroll past it */
-  --h-tasks-max: 35%;
   /* Narrow label and data columns, and the switch */
   --w-col: 40px;
   --w-answer: 280px;

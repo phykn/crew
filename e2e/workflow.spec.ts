@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answerFolderDialog, launchApp, makeScratch, openProject } from './launch';
+import { answerFolderDialog, launchApp, makeScratch, openProject, taskRow } from './launch';
 import { NAMES } from '../src/frontend/locale';
 
-// One task whose 조사 has no scripted answer, so its card stays (failed) while the editor is open and closed
+// One task whose 조사 has no scripted answer, so it stays on the list (failed) while the editor is open and closed
 const SCRIPT = {
   리드: [
     {
@@ -24,7 +24,7 @@ test('the editor saves review and test in parallel after 코드 작성 as a new 
   const page = await openProject(app, scratch.project);
   await page.getByLabel('메시지').fill('자료 조사해줘');
   await page.getByLabel('메시지').press('Enter');
-  await expect(page.getByLabel('업무 자료 조사')).toBeVisible();
+  await expect(taskRow(page, '자료 조사')).toBeVisible();
 
   const open = async () => {
     await page.getByRole('tab', { name: '워크플로우' }).click();
@@ -61,7 +61,7 @@ test('the editor saves review and test in parallel after 코드 작성 as a new 
     editor.locator('.react-flow__node[data-id="test"]').evaluate((n) => (n as HTMLElement).style.transform);
   const moved = await where();
   await page.getByRole('tab', { name: '대화' }).click();
-  await expect(page.getByLabel('업무 자료 조사')).toBeVisible();
+  await expect(taskRow(page, '자료 조사')).toBeVisible();
 
   await open();
   await expect(editor.getByRole('button', { name: '저장' })).toHaveAttribute('title', '버전 2');

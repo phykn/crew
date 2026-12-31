@@ -9,6 +9,7 @@ import { Requests } from './requests';
 import { Members } from './members';
 import { Runs } from './runs';
 import { Tasks } from './tasks';
+import { Talk } from './talk';
 import { Wiki } from './wiki';
 import { Librarian } from './librarian';
 import { Workflows } from './workflows';
@@ -22,6 +23,7 @@ export class Chat {
   readonly runs: Runs;
   readonly workflows: Workflows;
   readonly tasks: Tasks;
+  readonly talk: Talk;
 
   readonly store: Records;
   readonly agent: Agent;
@@ -54,6 +56,7 @@ export class Chat {
     this.runs = new Runs(this);
     this.workflows = new Workflows(this);
     this.tasks = new Tasks(this);
+    this.talk = new Talk(this);
     this.connections = new Connections(this);
     this.tools = ports.tools(this);
   }
@@ -155,7 +158,13 @@ export class Chat {
         ? `[App] The user undid ${name}: its files are back as they were before it.`
         : `[App] The user took the undo of ${name} back: its files hold its work again.`;
     });
-    return [...news, text].join('\n\n');
+    // Words said to a task's own window never pass the interpreter, who would otherwise report as if they were not there
+    const said = store.listSaid(sessionId, since).flatMap(({ taskId, say }) => {
+      const at = `in the window of task #${taskId}`;
+      if (say.code === 'task.said') return `[App] The user said ${at}: ${say.text}`;
+      return say.code === 'task.answered' ? `[App] They were answered ${at}: ${say.text}` : [];
+    });
+    return [...news, ...said, text].join('\n\n');
   }
 
   // The interpreter's words in the chat: the message, the end of its stream, and a refresh

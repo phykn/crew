@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CHANGE, launchApp, makeScratch, openProject } from './launch';
+import { CHANGE, launchApp, makeScratch, openProject, openTab, taskRow } from './launch';
 
 // 코드 작성 waits on an approval, and once it is given is at work until the test ends
 const SCRIPT = {
@@ -24,8 +24,9 @@ test('a nickname change shows over the head at once, and a click on someone lead
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, SCRIPT);
   const page = await openProject(app, scratch.project);
+  await openTab(page, '크루');
   const where = (key: string) =>
-    page.evaluate((k) => (window as unknown as { camp: (k: string) => Where }).camp(k), key);
+    page.evaluate((k) => (window as unknown as { camp?: (k: string) => Where }).camp?.(k), key);
   await expect.poll(async () => (await where('researcher'))?.name).toBe('이안');
   // The camp draws with WebGL, so a canvas left on 2D would mean the old painter came back
   const gl = await page.evaluate(() => {
@@ -39,9 +40,11 @@ test('a nickname change shows over the head at once, and a click on someone lead
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
   await expect.poll(async () => (await where('researcher'))?.name).toBe('나래');
 
+  await openTab(page, '대화');
   await page.getByLabel('메시지').fill('자료 조사해줘');
   await page.getByLabel('메시지').press('Enter');
-  await expect(page.getByLabel('업무 자료 조사')).toBeVisible();
+  await expect(taskRow(page, '자료 조사')).toBeVisible();
+  await openTab(page, '크루');
   // Whoever is clicked may be walking, or behind another, so it is tried until it lands
   const pick = async (key: string, then: () => Promise<void>) =>
     expect(async () => {
@@ -52,27 +55,29 @@ test('a nickname change shows over the head at once, and a click on someone lead
       await then();
     }).toPass({ timeout: 20_000 });
 
-  // Waiting on the user, 코드 작성 and 리드 say so in the camp and on the board, and a click brings the card
+  // Waiting on the user, 코드 작성 and 리드 say so in the camp and on the legend, and a click brings the card
   await expect.poll(async () => (await where('coder'))?.state).toBe('waiting');
   expect((await where('interpreter'))?.state).toBe('waiting');
   await expect(page.getByLabel('코드 작성 설정')).toContainText('답변 대기');
   await expect(page.locator('.legend .ui-fold-head')).toHaveText('크루 답변 1건 대기');
-  await page.getByRole('tab', { name: '메모리' }).click();
-  // The board out of the way
+  // The legend out of the way
   await page.getByRole('button', { name: '크루' }).click();
-  const card = page.locator('[data-question]').filter({ hasText: 'example.com' });
+  const card = page.locator('[data-question]').filter({ hasText: 'example.com', visible: true });
   await pick('coder', () => expect(card).toBeInViewport({ timeout: 500 }));
 
   // At work, the task's log
   await card.getByRole('button').first().click();
+  await openTab(page, '크루');
   await expect.poll(async () => (await where('coder'))?.state).toBe('working');
   await pick('coder', () => expect(page.getByLabel('업무 선택')).toContainText('#1', { timeout: 500 }));
   await expect(page.getByLabel('업무 로그')).toContainText('코드 작성');
+  await openTab(page, '크루');
 
   // With nothing to do, who they are; the pointer says when nobody is there
   await pick('writer', () => expect(page.getByRole('dialog')).toContainText('문서 작성', { timeout: 500 }));
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
-  await page.mouse.move(8, 890);
+  const ground = (await page.locator('.camp-canvas').boundingBox())!;
+  await page.mouse.move(ground.x + 8, ground.y + ground.height - 10);
   await expect.poll(() => page.locator('.camp-canvas').evaluate((e) => getComputedStyle(e).cursor)).toBe('auto');
   await app.close();
 });
@@ -80,21 +85,26 @@ test('a nickname change shows over the head at once, and a click on someone lead
 test('리드 shows at work while answering, and how a task ended stays over them until the user says something', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db, {
-    리드: [{ ...RESEARCH, wait: 1500 }, { text: '끝났습니다.' }, { text: '별말씀을요.', wait: 3000 }],
+    리드: [{ ...RESEARCH, wait: 3000 }, { text: '끝났습니다.' }, { text: '별말씀을요.', wait: 3000 }],
     조사: [{ structured: { summary: '조사', body: '찾았습니다', verdict: 'pass', points: [], files: [], checks: [] } }],
   });
   const page = await openProject(app, scratch.project);
-  const front = () => page.evaluate(() => (window as unknown as { camp: (k: string) => Where }).camp('interpreter'));
+  await openTab(page, '크루');
+  const front = () => page.evaluate(() => (window as unknown as { camp?: (k: string) => Where }).camp?.('interpreter'));
   await expect.poll(front).toBeTruthy();
+  await openTab(page, '대화');
   await page.getByLabel('메시지').fill('자료 조사해줘');
   await page.getByLabel('메시지').press('Enter');
+  await openTab(page, '크루');
   await expect.poll(async () => (await front())?.state).toBe('working');
   await expect(page.getByLabel('리드 설정')).toContainText('답변하는 중');
   await expect(page.locator('.messages')).toContainText('끝났습니다.');
   await expect.poll(async () => (await front())?.state).toBe('idle');
   expect((await front())?.ended).toBe('report');
+  await openTab(page, '대화');
   await page.getByLabel('메시지').fill('고마워요');
   await page.getByLabel('메시지').press('Enter');
+  await openTab(page, '크루');
   await expect.poll(async () => (await front())?.ended).toBeUndefined();
   await app.close();
 });
@@ -108,6 +118,7 @@ test('the fire throws a log shadow away from it, and leaves the ground on its ow
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
+  await openTab(page, '크루');
   await page.getByRole('button', { name: '크루' }).click();
   await expect
     .poll(() => page.evaluate(() => typeof (window as unknown as { camp?: Camp }).camp?.screen))
@@ -179,6 +190,7 @@ test('the camp comes back after the graphics process is lost', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
+  await openTab(page, '크루');
   await expect.poll(() => brightness(page)).toBeGreaterThan(60);
   // Every picture in place before it is taken away
   await page.waitForTimeout(3000);
@@ -198,6 +210,7 @@ test('dragging the edge of the window keeps the camp standing, without starting 
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
+  await openTab(page, '크루');
   await expect.poll(() => brightness(page)).toBeGreaterThan(60);
   // The painters are done and gone, so any seen from here on are the drag's
   await expect.poll(() => page.workers().length).toBe(0);
@@ -223,6 +236,7 @@ test('a window moved to a screen of another scale draws the camp again for it', 
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
+  await openTab(page, '크루');
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -250,10 +264,11 @@ test('asked for less motion, nobody strolls, the flames hold still, and the camp
   const page = await app.firstWindow();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openProject(app, scratch.project);
+  await openTab(page, '크루');
   const everyone = () =>
     page.evaluate(() =>
       ['interpreter', 'conductor', 'researcher', 'coder', 'writer', 'reviewer', 'tester', 'librarian'].map((k) =>
-        (window as unknown as { camp: (k: string) => Where }).camp(k),
+        (window as unknown as { camp?: (k: string) => Where }).camp?.(k),
       ),
     );
   await expect.poll(async () => (await everyone()).every(Boolean)).toBe(true);

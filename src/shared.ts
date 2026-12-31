@@ -42,7 +42,7 @@ export const Names = z.object({
 });
 export type Names = z.infer<typeof Names>;
 // What the menu asks of the window: a tab to show, or something to do there
-export const TABS = ['chat', 'log', 'memory', 'workflow', 'connect'] as const;
+export const TABS = ['chat', 'log', 'memory', 'connect', 'crew', 'workflow'] as const;
 export type Tab = (typeof TABS)[number];
 export const COMMANDS = [...TABS, 'newSession', 'openFolder', 'sessions', 'message'] as const;
 export type Command = (typeof COMMANDS)[number];
@@ -80,10 +80,10 @@ export const MenuWords = z.record(
   z.string(),
 );
 export type MenuWords = z.infer<typeof MenuWords>;
-// How the user left the window's own parts: the camp's share of it, beside the panel and over it, and whether the crew's board is open
+// How the user left the window's own parts: the task board's share of it, beside the panel and over it, and whether the crew's list is open
 export const View = z.object({
-  split: z.number().min(0).max(100).optional(),
-  stacked: z.number().min(0).max(100).optional(),
+  board: z.number().min(0).max(100).optional(),
+  boardStacked: z.number().min(0).max(100).optional(),
   legend: z.boolean().optional(),
 });
 export type View = z.infer<typeof View>;

@@ -63,10 +63,11 @@ export const menuWords = () =>
 
 export const roleName = (key: unknown) => tOr(`role.${baseKey(String(key))}`);
 // A model as the window names it everywhere: Sonnet, not sonnet
-export const modelLabel = (m: string) =>
-  m.startsWith('ollama/')
-    ? m.slice('ollama/'.length)
-    : (/(?:^|\/)models--[^/]+--([^/]+)\/snapshots\//.exec(m)?.[1] ?? m.charAt(0).toUpperCase() + m.slice(1));
+export const modelLabel = (m: string) => {
+  const local = /(?:^|\/)models--[^/]+--([^/]+)\/snapshots\//.exec(m)?.[1];
+  // OpenCode's ids start with the provider, which would leave a member's line no room for the model
+  return local ?? (/^[^/]+\//.test(m) ? m.slice(m.indexOf('/') + 1) : m.charAt(0).toUpperCase() + m.slice(1));
+};
 export const modeLabels = () => Object.fromEntries(MODES.map((m) => [m, t(`mode.${m}`)])) as Record<Mode, string>;
 // An answer card's buttons; a pick-one card's options are task names and show as they are
 export const answerLabel = (o: string) => (`answer.${o}` in KO ? t(`answer.${o}` as Key) : o);
@@ -124,6 +125,7 @@ export function say(s: Say): string {
   // A line in place of a task's report says which task it was about
   if (a.about) return line('say.chat.about', { why: say({ ...s, about: null }) });
   switch (s.code) {
+    case 'task.unsaid':
     case 'task.replan':
     case 'task.blocked':
     case 'task.fail':

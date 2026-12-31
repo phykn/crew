@@ -124,7 +124,6 @@ th {
   font: var(--type-label);
 }
 /* Rows split by a dashed line */
-.task-card + .task-card,
 .note {
   border-top: var(--bw) dashed var(--border-subtle);
 }
@@ -150,6 +149,7 @@ th {
     --fade-end: var(--sp-4);
   }
 }
+.board-list,
 .messages,
 .chat-start,
 .answer-what,
@@ -177,6 +177,7 @@ th {
 }
 
 /* Lists without bullets */
+.board-group ul,
 .legend-list,
 .log-list,
 .wiki-toc,
@@ -270,13 +271,119 @@ th {
   min-height: 0;
   background: var(--emphasis);
 }
-/* The camp gives way first, so the panel keeps its minimum in a window too narrow for both shares */
-.camp {
-  position: relative;
-  flex: 0 1 var(--camp-share);
+/* Every task of the project; it gives way first, so the panel keeps its minimum in a window too narrow for both shares */
+.board {
+  display: flex;
+  flex: 0 1 var(--board-share);
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-3);
+  background: var(--surface-frame);
+}
+.board .project-bar {
+  flex-wrap: wrap;
+  margin-bottom: var(--sp-1);
+}
+.board-lead {
+  flex: none;
+  height: var(--h-lg);
+}
+.board-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-1) 0;
+}
+.board-group h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0 var(--sp-2) var(--sp-1);
+  color: var(--text-muted);
+  font: var(--type-label);
+}
+.board-group[data-tone='wait'] h2 {
+  color: var(--status-wait-text);
+}
+.board-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.board-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+.board-group[data-tone='wait'] li {
+  background: var(--status-wait-bg);
+  border-radius: var(--r-sm);
+}
+.board-head,
+.board-work {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.board-name {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-row[data-over] .board-name,
+.board-time,
+.board-from,
+.board-note {
+  color: var(--text-muted);
+}
+.board-time,
+.board-from,
+.board-work {
+  font: var(--type-label);
+}
+/* The question or the reason in two lines at most; its window shows it whole */
+.board-note {
+  display: -webkit-box;
+  overflow: hidden;
+  --bold: none;
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-normal);
+  line-height: var(--lh-text);
+  text-shadow: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.board-from {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-empty {
+  margin: 0;
+  padding: var(--sp-2);
+  color: var(--text-muted);
+  font-family: var(--font-text);
+  line-height: var(--lh-text);
+}
+.board-more {
+  margin-left: var(--sp-2);
+}
+/* The camp and the crew's list, in a tab of their own */
+.camp {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  overflow: hidden;
   background: var(--surface-camp);
+  border-radius: var(--r-sm);
 }
 .camp-canvas {
   position: absolute;
@@ -304,13 +411,14 @@ th {
   gap: var(--sp-2);
 }
 
-/* The folder lines up with the first two tabs below it; the session, named after what was asked and so the longer of the two, takes the rest, and the folder gives way once the session would be shorter than its minimum */
+/* The folder and the explorer share a line, and the session, named after what was asked, has the next to itself */
 .project-picker {
-  flex: 0 1 calc(2 * var(--w-tab) + var(--sp-1));
+  flex: 1 1 0;
   min-width: 0;
 }
 .session-picker {
-  flex: 1 0 var(--w-session-min);
+  order: 1;
+  flex: 1 0 100%;
   min-width: 0;
 }
 /* Two lines of a long name tell it from the others */
@@ -426,6 +534,21 @@ th {
   color: var(--status-bad);
 }
 /* The one thing to do next, on a line that keeps its height whatever it holds */
+.crew-models {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, var(--w-menu-max));
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crew-models > li {
+  display: contents;
+}
+.crew-model-who {
+  margin-right: var(--sp-2);
+}
 .connection-act {
   display: flex;
   align-items: flex-end;
@@ -456,6 +579,15 @@ th {
   gap: 0;
   /* What it holds folds up when it is short, whatever made it so */
   container: chat / size;
+}
+/* Lines too long to follow tire the eye, so in a wide window the talk keeps to a column in the middle */
+.chat > * {
+  width: 100%;
+  max-width: var(--w-talk);
+  margin-inline: auto;
+}
+.chat[hidden] {
+  display: none;
 }
 .conversation {
   position: relative;
@@ -558,6 +690,41 @@ th {
   /* The copy icon tucks in under the answer, so the words stack above it */
   flex-direction: column;
   align-items: flex-start;
+}
+/* A task's window: the way back, how the task stands, and what each member said and handed in */
+.task-back {
+  flex: none;
+  align-self: center;
+  justify-content: flex-start;
+  margin-bottom: var(--sp-1);
+}
+.talk-who {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-1);
+  font: var(--type-label);
+}
+/* What happened to the task, between what people say */
+.talk-news {
+  align-self: center;
+  max-width: var(--w-bubble-max);
+  margin: 0;
+  color: var(--text-muted);
+  font: var(--type-label);
+  line-height: var(--lh-text);
+  text-align: center;
+}
+.task-window .log-detail {
+  margin: var(--sp-1) 0 0;
+}
+.talk-box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+}
+.talk-box .composer-text {
+  flex: 1;
 }
 /* Under an answer: the copy icon, then when it came */
 .message-foot {
@@ -864,38 +1031,17 @@ th {
   opacity: 0.7;
 }
 
-/* Pinned tasks: a notice strip, rows split by lines instead of boxed */
-.task-cards {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  max-height: var(--h-tasks-max);
-  overflow-y: auto;
-  margin: 0 0 var(--sp-2);
-  padding: var(--sp-1) var(--sp-3);
-  background: var(--highlight);
-  border: var(--bw) solid var(--border-control);
-  border-radius: var(--r);
-}
-.task-count {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  margin: 0;
-  background: var(--highlight);
-  color: var(--text-muted);
-  font: var(--type-label);
-}
 .task-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-2) 0;
-}
-/* A card that is not the open one keeps to one line, cutting its title */
-.task-card:not([data-full]) {
-  flex-wrap: nowrap;
+  flex: none;
+  margin-bottom: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-frame);
+  border: var(--bw) solid var(--border-subtle);
+  border-radius: var(--r);
 }
 .task-icon {
   flex: none;
@@ -918,6 +1064,8 @@ th {
 }
 .task-title {
   flex: 1;
+  margin: 0;
+  font: var(--type-ui);
   min-width: 0;
   overflow: hidden;
   font-weight: var(--fw-bold);
@@ -944,6 +1092,11 @@ th {
   border-color: var(--status-bad);
   color: var(--status-bad-text);
 }
+.task-pill[data-tone='done'] {
+  background: none;
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
 .task-pill[data-tone='work']::before,
 .doing::before {
   content: '';
@@ -966,8 +1119,8 @@ th {
     opacity: 0;
   }
 }
-/* The open card gives its title a line of its own */
-.task-card[data-full] > .task-head {
+/* The title has a line of its own */
+.task-card:has(> .task-story) > .task-head {
   flex-basis: 100%;
 }
 /* Under the title, beside the buttons: how far it is, who is at work, and what they are doing */
@@ -1025,7 +1178,7 @@ th {
   .task-story {
     display: none;
   }
-  .task-card[data-full] > .task-head {
+  .task-card:has(> .task-story) > .task-head {
     flex-basis: auto;
   }
   .chat-start-body {
@@ -2259,14 +2412,19 @@ th {
   height: var(--h-lg);
 }
 
-/* Narrow windows stack like a phone: the camp on top, the panel under it (media queries cannot read tokens); down to a small laptop the two still sit side by side, since a stacked camp is too short to read */
+/* Narrow windows stack like a phone: the task board on top, the panel under it (media queries cannot read tokens); down to a small laptop the two still sit side by side, since a stacked board is too short to read */
 @media (max-width: 800px) {
   .body {
     flex-direction: column;
   }
-  .camp {
-    flex: 0 1 var(--camp-share-stacked);
+  .board {
+    flex: 0 1 var(--board-share-stacked);
     min-height: 0;
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .session-picker {
+    order: 0;
+    flex: 1 0 var(--w-session-min);
   }
   .panel {
     min-width: 0;

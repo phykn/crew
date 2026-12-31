@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { Store } from '../src/backend/adapters/sqlite/store';
-import { launchApp, makeScratch, openProject } from './launch';
+import { launchApp, makeScratch, openProject, taskRow } from './launch';
 
 const LONG = Array.from({ length: 60 }, (_, n) => `- 줄 ${n + 1}`).join('\n');
 
@@ -83,7 +83,7 @@ test('the explorer opens the session picked in it, and with no project every tab
   await app.close();
 });
 
-test('the keyboard opens a workflow step and a member, and the open tasks never push the message box away', async () => {
+test('the keyboard opens a workflow step, and the tasks at work never push the message box away', async () => {
   const scratch = makeScratch();
   const start = (title: string) => ({
     call: { name: 'start_task', input: { original: '원문', title, request: 'x', kind: 'research' } },
@@ -96,15 +96,14 @@ test('the keyboard opens a workflow step and a member, and the open tasks never 
   for (let n = 1; n <= 6; n++) {
     await page.getByLabel('메시지').fill(`부탁 ${n}`);
     await page.getByLabel('메시지').press('Enter');
-    await expect(page.getByLabel(`업무 업무 ${n}`, { exact: true })).toBeAttached();
+    await expect(taskRow(page, `업무 ${n}`)).toBeAttached();
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 640));
   await expect(page.getByLabel('메시지')).toBeInViewport({ ratio: 1 });
-  const share = await page.evaluate(() => {
-    const height = (q: string) => document.querySelector(q)!.getBoundingClientRect().height;
-    return height('.task-cards') / height('.chat');
-  });
-  expect(share).toBeLessThan(0.36);
+  // A list longer than its place scrolls in it
+  await taskRow(page, '업무 1').scrollIntoViewIfNeeded();
+  await expect(taskRow(page, '업무 1')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel('메시지')).toBeInViewport({ ratio: 1 });
 
   await page.getByRole('tab', { name: '워크플로우' }).click();
   const node = page.locator('.react-flow__node').first();
@@ -133,7 +132,7 @@ test('the keyboard opens a workflow step and a member, and the open tasks never 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(420, 640));
   await page.locator('.connections').hover();
   await page.mouse.wheel(0, 2000);
-  await expect(page.locator('.connection').last().getByRole('button').last()).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.connection').last().getByRole('combobox').last()).toBeInViewport({ ratio: 1 });
   await app.close();
 });
 

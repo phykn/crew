@@ -85,7 +85,10 @@ export function createWindow(store: Store) {
   win.on('focus', () => win?.flashFrame(false));
   win.on('closed', () => (win = null));
   // A file dropped anywhere but the chat input would otherwise replace the app with that file
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // Loading itself again is let through: Vite asks for it while the page is first read, and a refusal there leaves it dead
+  win.webContents.on('will-navigate', (e) => {
+    if (e.url !== win?.webContents.getURL()) e.preventDefault();
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   // The parts gallery opens only when started for it; the window has no way to get there itself
   const hash = process.env.CREW_GALLERY === '1' ? 'gallery' : '';

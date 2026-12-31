@@ -18,7 +18,7 @@ test('a window under test is never seen, takes no focus, and stays out of the Do
   await app.close();
 });
 
-test('the tabs stand on one frame line, the open one hides it, and the folder spans the first two tabs', async () => {
+test('the tabs stand on one frame line, and the open one hides it', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
@@ -33,16 +33,12 @@ test('the tabs stand on one frame line, the open one hides it, and the folder sp
       tabBottoms: tabs.map((t) => t.getBoundingClientRect().bottom),
       strip: parseFloat(getComputedStyle(open, '::before').height),
       bodyTop: box('.tab-body[data-state="active"]').top,
-      folder: [box('.project-picker').left, box('.project-picker').right],
-      tabsSpan: [tabs[0].getBoundingClientRect().left, tabs[1].getBoundingClientRect().right],
     };
   });
   // Every tab ends where the line begins, so the line is drawn once and never steps
   for (const bottom of edges.tabBottoms) expect(bottom).toBeCloseTo(edges.listBottom - edges.line, 1);
   expect(edges.strip).toBeGreaterThanOrEqual(edges.line);
   expect(edges.bodyTop).toBeCloseTo(edges.listBottom, 1);
-  expect(edges.folder[0]).toBeCloseTo(edges.tabsSpan[0], 1);
-  expect(edges.folder[1]).toBeCloseTo(edges.tabsSpan[1], 1);
   await app.close();
 });
 

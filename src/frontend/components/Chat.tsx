@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Message, Session, Task } from '../../backend/domain/records';
 import type { CrewMember } from '../../backend/domain/crew';
-import type { TaskProgress, TaskResult } from '../../backend/app/tasks';
+import type { TaskResult } from '../../backend/app/tasks';
 import type { Image, Mode } from '../../shared';
 import { call, follow, onStream } from '../api';
 import { giveBack } from '../drafts';
@@ -11,7 +11,6 @@ import type { ChangesTarget } from './Changes';
 import { type Command, Composer } from './Composer';
 import { showCard } from './AnswerCard';
 import { ChatStart, Messages, type Queued } from './Messages';
-import { TaskCards } from './TaskCards';
 
 // A list read again keeps the rows that did not change, and itself when none did, so only what changed is drawn again
 function keep<T>(have: T[], next: T[], same: (a: T, b: T) => boolean) {
@@ -28,7 +27,6 @@ const sameTask = (a: Task, b: Task) =>
   a.dismissed === b.dismissed;
 const sameResult = (a: TaskResult, b: TaskResult) =>
   a.versionId === b.versionId && a.kept === b.kept && a.undone === b.undone;
-const sameProgress = (a: TaskProgress, b: TaskProgress) => JSON.stringify(a) === JSON.stringify(b);
 
 // The newest of a function under one name, so handing it down does not redraw what takes it
 function useLatest<A extends unknown[], R>(fn: (...args: A) => R) {
@@ -40,12 +38,13 @@ function useLatest<A extends unknown[], R>(fn: (...args: A) => R) {
 // The conversation of one session: it reads and follows the record, and hands what is said to the parts that draw it
 export function Chat({
   first,
+  hidden,
   members,
   session,
   mode,
   onMode,
   onWaiting,
-  onLog,
+  onTask,
   onChanges,
   onConnect,
   show,
@@ -53,12 +52,15 @@ export function Chat({
 }: {
   // What the window read before it drew, so the session it opens on starts with its messages in place
   first: First | null;
+  // A task's window stands in its place; what is streaming goes on being kept
+  hidden: boolean;
   members: CrewMember[];
   session: Session;
   mode: Mode;
   onMode: (m: Mode) => void;
   onWaiting: (waiting: boolean) => void;
-  onLog: (taskId: number) => void;
+  // Opens a task's own window, from its report
+  onTask: (taskId: number) => void;
   onChanges: (target: ChangesTarget) => void;
   // Opens the Connect tab, where a login or a key is put right
   onConnect: () => void;
@@ -71,7 +73,6 @@ export function Chat({
   const [tasks, setTasks] = useState<Task[]>(opening?.tasks ?? []);
   // The files each of the session's tasks left, for its report and its undo
   const [results, setResults] = useState<TaskResult[]>([]);
-  const [progress, setProgress] = useState<TaskProgress[]>([]);
   // The session whose messages the window has read, so an empty one is told from one not read yet
   const [read, setRead] = useState<number | null>(opening ? session.id : null);
   // What 리드 has said so far, by session, wherever it is answering now
@@ -131,12 +132,6 @@ export function Chat({
       (topic) => topic === 'tasks',
       id,
     );
-    const offProgress = follow(
-      () => call('tasks.progress', { sessionId: id }),
-      (next) => setProgress((have) => keep(have, next, sameProgress)),
-      (topic) => topic === 'tasks' || topic === 'runs',
-      id,
-    );
     setFinding(0);
     // An answer under way since before this window listened is known only to the main process
     void call('messages.busy', { sessionId: id }).then((live) => live && stream(id, said.current.get(id) ?? ''));
@@ -144,7 +139,6 @@ export function Chat({
       offMessages();
       offTasks();
       offResults();
-      offProgress();
     };
   }, [session.id]);
 
@@ -215,25 +209,14 @@ export function Chat({
     if (shown) showCard(show!.questionId);
   }, [shown, show]);
 
-  const openLog = useLatest(onLog);
+  const openTask = useLatest(onTask);
   const connect = useLatest(onConnect);
   const pickMode = useLatest(onMode);
   const closeFind = useCallback(() => setFinding(0), []);
   const queuedHere = useMemo(() => queued.filter((q) => q.sessionId === session.id), [queued, session.id]);
   const words = lang();
   return (
-    <div className="chat" ref={root}>
-      <TaskCards
-        tasks={tasks}
-        progress={progress}
-        results={results}
-        cards={cards}
-        members={members}
-        lang={words}
-        onLog={openLog}
-        onAnswer={showCard}
-        onConnect={connect}
-      />
+    <div className="chat" ref={root} hidden={hidden}>
       <div className="conversation">
         {read === session.id && !messages.length && !busy ? (
           <ChatStart sessionId={session.id} />
@@ -253,6 +236,7 @@ export function Chat({
             finding={finding}
             onFound={closeFind}
             onSendNow={sendQueued}
+            onTask={openTask}
             onChanges={onChanges}
             onConnect={connect}
             onAgain={again}

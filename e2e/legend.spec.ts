@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { launchApp, makeScratch, openProject } from './launch';
+import { launchApp, makeScratch, openProject, openTab } from './launch';
 
 test('the legend lists the crew with their models, and its settings change nickname, model, hiring, and permissions', async () => {
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
+  await openTab(page, '크루');
   const roles = ['리드', '계획', '조사', '코드 작성', '문서 작성', '코드 검토', '문서 검토', '시험', '이미지', '기록'];
   await expect(page.locator('.legend-row .role')).toHaveText(roles);
   await expect(page.getByLabel('코드 작성 설정')).toContainText('Sonnet');
@@ -72,6 +73,7 @@ test('in a narrow window the legend starts folded, so the camp stays in sight', 
   const app = await launchApp(scratch.db);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 900));
   const page = await openProject(app, scratch.project);
+  await openTab(page, '크루');
   await expect(page.locator('.legend .ui-fold-head')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.legend-row')).toHaveCount(0);
   await page.locator('.legend .ui-fold-head').click();
@@ -79,16 +81,18 @@ test('in a narrow window the legend starts folded, so the camp stays in sight', 
   await app.close();
 });
 
-test('the board stays folded as the user left it, the next time the app starts too', async () => {
+test('the legend stays folded as the user left it, the next time the app starts too', async () => {
   const scratch = makeScratch();
   const head = '.legend .ui-fold-head';
   let app = await launchApp(scratch.db);
   let page = await openProject(app, scratch.project);
+  await openTab(page, '크루');
   await page.locator(head).click();
   await expect(page.locator(head)).toHaveAttribute('aria-expanded', 'false');
   await app.close();
   app = await launchApp(scratch.db);
   page = await app.firstWindow();
+  await openTab(page, '크루');
   await expect(page.locator(head)).toHaveAttribute('aria-expanded', 'false');
   // Narrowed and widened again it is still folded, and what is done in a narrow window is for the moment
   const width = (w: number) =>
@@ -107,6 +111,7 @@ test('a window narrowed after the start folds the legend, and widened again open
   const scratch = makeScratch();
   const app = await launchApp(scratch.db);
   const page = await openProject(app, scratch.project);
+  await openTab(page, '크루');
   await expect(page.locator('.legend .ui-fold-head')).toHaveAttribute('aria-expanded', 'true');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(460, 900));
   await expect(page.locator('.legend .ui-fold-head')).toHaveAttribute('aria-expanded', 'false');

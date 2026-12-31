@@ -2,6 +2,8 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 import type { Account } from '../../backend/domain/providers';
 import type { Say } from '../../shared';
 import { call, follow } from '../api';
+import { type Catalog, forgetModels, keptModels, readingModels, readModels } from '../catalog';
+import type { CrewMember } from '../../backend/domain/crew';
 import { modelLabel, providerName, say } from '../locale';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -10,14 +12,15 @@ import { Choice } from '../ui/Choice';
 import { Input, Label } from '../ui/Field';
 import { Fold } from '../ui/Fold';
 import { t } from '../lang';
+import { MemberDot } from './Icons';
+import { ModelPicker, useSharedModel } from './ModelPicker';
 
 type Provider = Awaited<ReturnType<typeof call<'connections.list'>>>[number];
-type Catalog = Awaited<ReturnType<typeof call<'connections.openCodeModels'>>>;
 
 const KEYS_PAGE = 'https://platform.claude.com/settings/keys';
 
 // The connections tab: each service the app can run the crew on, for every project, and the one it runs on now
-export function Connections() {
+export function Connections({ members }: { members: CrewMember[] }) {
   const [providers, setProviders] = useState<Provider[]>([]);
   useEffect(
     () =>
@@ -40,7 +43,32 @@ export function Connections() {
           <LoginConnection key={p.id} provider={p} />
         ),
       )}
+      {members.length > 0 && <CrewModels members={members} />}
     </div>
+  );
+}
+
+// Who runs on which model, side by side, since what matters is that a check does not run on its maker's
+function CrewModels({ members }: { members: CrewMember[] }) {
+  const shared = useSharedModel();
+  return (
+    <section className="connection" aria-label={t('model.title')}>
+      <header className="connection-head">
+        <h3>{t('model.title')}</h3>
+      </header>
+      <p className="connection-how">{t(shared ? 'model.howShared' : 'model.how')}</p>
+      <ul className="crew-models">
+        {members
+          .filter((m) => m.status === 'hired' && !m.temp)
+          .map((m) => (
+            <li key={m.id}>
+              <MemberDot base={m.base} />
+              <span className="crew-model-who">{m.role}</span>
+              <ModelPicker member={m} shared={shared} />
+            </li>
+          ))}
+      </ul>
+    </section>
   );
 }
 
@@ -242,29 +270,15 @@ function KeyConnection({ provider: p }: { provider: Provider }) {
   );
 }
 
-// Reading the models starts OpenCode, for minutes the first time, so one reading is kept while the window is open, also
-// one still under way when the user looks at another tab
-let reading: Promise<Catalog> | null = null;
-let kept: Catalog | null = null;
-function readModels() {
-  const now = (reading ??= call('connections.openCodeModels').catch(
-    (): Catalog => ({ ok: false, error: { code: 'connect.opencodeFailed' } }),
-  ));
-  // A failure is read again the next time
-  void now.then((got) => {
-    if (reading !== now) return;
-    if (got.ok) kept = got;
-    else reading = null;
-  });
-  return now;
-}
 // What stands in the way when the program itself is at fault, which naming another one puts right
 const WRONG_PROGRAM = ['connect.opencodeMissing', 'connect.opencodeExe', 'connect.opencodeVersion'];
 
 function OpenCodeConnection({ provider: p }: { provider: Provider }) {
   const { active, model, path } = p;
   const [file, setFile] = useState(path ?? '');
-  const [catalog, setCatalog] = useState<Catalog | 'reading' | null>(kept ?? (reading && 'reading'));
+  const [catalog, setCatalog] = useState<Catalog | 'reading' | null>(
+    () => keptModels() ?? (readingModels() ? 'reading' : null),
+  );
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Account | null>(null);
@@ -273,7 +287,7 @@ function OpenCodeConnection({ provider: p }: { provider: Provider }) {
 
   // Only for whoever runs on it: opening the tab must not start a program the user may never use
   useEffect(() => {
-    if (!kept && (active || reading)) return show();
+    if (!keptModels() && (active || readingModels())) return show();
   }, [active]);
 
   // Naming another program while one is still being read leaves the first one's answer behind
@@ -292,7 +306,7 @@ function OpenCodeConnection({ provider: p }: { provider: Provider }) {
     };
   }
   const reload = () => {
-    reading = kept = null;
+    forgetModels();
     setResult(null);
     show();
   };

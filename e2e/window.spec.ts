@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answerFolderDialog, launchApp, makeScratch, openProject } from './launch';
+import { answerFolderDialog, launchApp, makeScratch, openProject, taskRow } from './launch';
 
 const startTask = (title: string) => ({
   call: { name: 'start_task', input: { original: '원문', title, request: 'r', kind: 'research' } },
@@ -32,7 +32,7 @@ test('closing the window while a task runs keeps it running, and a real quit ask
   const app = await launchApp(scratch.db, LONG, { CREW_ASK_QUIT: '1' });
   const page = await openProject(app, scratch.project);
   await say(page, '조사해줘');
-  await expect(page.getByLabel('업무 자료 조사', { exact: true })).toContainText('조사 중');
+  await expect(taskRow(page, '자료 조사')).toContainText('조사 중');
 
   const close = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   const question = page.getByRole('alertdialog', { name: '종료 확인' });
@@ -50,7 +50,7 @@ test('closing the window while a task runs keeps it running, and a real quit ask
   await page.waitForTimeout(3500);
   await question.getByRole('button', { name: '계속 일하기' }).click();
   await expect(question).toHaveCount(0);
-  await expect(page.getByLabel('업무 자료 조사', { exact: true })).toContainText('조사 중');
+  await expect(taskRow(page, '자료 조사')).toContainText('조사 중');
 
   await app.evaluate(({ app }) => app.quit());
   const gone = new Promise((resolve) => app.process().once('exit', resolve));
@@ -64,7 +64,7 @@ test('a window that does not answer never holds up a quit, and neither does the 
     const app = await launchApp(scratch.db, LONG, { CREW_ASK_QUIT: '1' });
     const page = await openProject(app, scratch.project);
     await say(page, '조사해줘');
-    await expect(page.getByLabel('업무 자료 조사', { exact: true })).toContainText('조사 중');
+    await expect(taskRow(page, '자료 조사')).toContainText('조사 중');
     const gone = new Promise((resolve) => app.process().once('exit', resolve));
     if (how === 'stuck') {
       page
@@ -102,8 +102,9 @@ test('the menu speaks the window’s language, holds its commands and their keys
     '대화 CmdOrCtrl+1',
     '로그 CmdOrCtrl+2',
     '메모리 CmdOrCtrl+3',
-    '워크플로우 CmdOrCtrl+4',
-    '연결 CmdOrCtrl+5',
+    '연결 CmdOrCtrl+4',
+    '크루 CmdOrCtrl+5',
+    '워크플로우 CmdOrCtrl+6',
     '세션 목록 CmdOrCtrl+K',
     '메시지 입력 CmdOrCtrl+L',
   ]);
@@ -202,7 +203,7 @@ test('a card in another session is marked and told of, on the Dock icon too, and
   const badge = () => app.evaluate(() => (globalThis as unknown as { badge: number }).badge);
   let page = await openProject(app, scratch.project);
   await say(page, '색 정하기');
-  await expect(page.getByText('어느 색으로 할까요?')).toBeVisible();
+  await expect(page.locator('.answer-prompt')).toHaveText('어느 색으로 할까요?');
   await expect.poll(badge).toBe(1);
   // The session the window shows says it on its own card
   await expect(page.getByRole('status').filter({ hasText: '대답을 기다립니다' })).toHaveCount(0);
@@ -253,44 +254,44 @@ test('a slow login shell holds up neither the window nor its first words, only t
   await app.close();
 });
 
-test('the bar between the camp and the panel is dragged, moved by keys, put back, and stays where it was left', async () => {
+test('the bar between the board and the panel is dragged, moved by keys, put back, and stays where it was left', async () => {
   const scratch = makeScratch();
   let app = await launchApp(scratch.db);
   let page = await openProject(app, scratch.project);
-  const camp = () => page.locator('.camp').evaluate((el) => el.getBoundingClientRect().width / innerWidth);
-  const bar = page.getByRole('separator', { name: '캠프와 대화의 너비 조절' });
-  expect(await camp()).toBeCloseTo(0.64, 2);
+  const board = () => page.locator('.board').evaluate((el) => el.getBoundingClientRect().width / innerWidth);
+  const bar = page.getByRole('separator', { name: '업무 목록과 대화의 너비 조절' });
+  expect(await board()).toBeCloseTo(0.28, 2);
   const at = (await bar.boundingBox())!;
   await page.mouse.move(at.x + 3, at.y + 300);
   await page.mouse.down();
-  await page.mouse.move(803, 300, { steps: 8 });
+  await page.mouse.move(643, 300, { steps: 8 });
   await page.mouse.up();
-  await expect.poll(camp).toBeCloseTo(0.5, 2);
+  await expect.poll(board).toBeCloseTo(0.4, 2);
   // Neither side can be pushed out of the window
-  await page.mouse.move(803, 300);
+  await page.mouse.move(643, 300);
   await page.mouse.down();
   await page.mouse.move(0, 300, { steps: 4 });
-  await expect.poll(camp).toBeCloseTo(0.3, 2);
+  await expect.poll(board).toBeCloseTo(0.18, 2);
   await page.mouse.move(1599, 300, { steps: 4 });
   const panel = () => page.locator('.panel').evaluate((el) => el.getBoundingClientRect().width);
   await expect.poll(panel).toBeGreaterThan(400);
-  await page.mouse.move(803, 300, { steps: 4 });
+  await page.mouse.move(643, 300, { steps: 4 });
   await page.mouse.up();
   await bar.press('ArrowLeft');
-  await expect.poll(camp).toBeCloseTo(0.48, 2);
+  await expect.poll(board).toBeCloseTo(0.38, 2);
   await app.close();
 
   app = await launchApp(scratch.db);
   page = await app.firstWindow();
   await expect(page.getByLabel('메시지')).toBeVisible();
-  expect(await camp()).toBeCloseTo(0.48, 2);
+  expect(await board()).toBeCloseTo(0.38, 2);
   await page.getByRole('separator').dblclick();
-  await expect.poll(camp).toBeCloseTo(0.64, 2);
+  await expect.poll(board).toBeCloseTo(0.28, 2);
 
   // Under each other in a narrow window, the same bar shares out the height
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 900));
   await expect(page.getByRole('separator')).toHaveAttribute('aria-orientation', 'horizontal');
-  const tall = () => page.locator('.camp').evaluate((el) => el.getBoundingClientRect().height);
+  const tall = () => page.locator('.board').evaluate((el) => el.getBoundingClientRect().height);
   const before = await tall();
   await page.getByRole('separator').press('ArrowDown');
   await expect.poll(tall).toBeGreaterThan(before);
@@ -299,6 +300,6 @@ test('the bar between the camp and the panel is dragged, moved by keys, put back
   page = await app.firstWindow();
   await expect(page.getByLabel('메시지')).toBeVisible();
   // Put back is put back, and the narrow layout's share is its own
-  expect(await camp()).toBeCloseTo(0.64, 2);
+  expect(await board()).toBeCloseTo(0.28, 2);
   await app.close();
 });

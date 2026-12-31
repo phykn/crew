@@ -46,6 +46,14 @@ Workers are the planner, researcher, coder, writer, reviewer, proofreader, and t
 | Images      | image                                          | Output folder | Sonnet         |
 | Librarian   | wiki                                           | Wiki only     | Sonnet         |
 
+On OpenCode everyone runs on the one model picked in the Connect tab, unless a member is given its own there. A check on a different model than the maker's is less likely to miss the same mistake.
+
+**Talking to a task**
+
+- In a task's window the user talks to whoever works on it: the member at work, or else the maker of its latest change. A copy of its session answers and can only read, so the step under way is not interrupted.
+- When the user's words ask for something different, the answer says so and the app adds them to the task, back at the step that makes the change. The checks that covered the old change are made again.
+- The lead is told what was said there with the user's next message to it.
+
 **Steps**
 
 - There is no fixed pipeline. The lead chooses each task's steps for the request at hand, from one to several, and may add more while the task is at work.

@@ -69,7 +69,7 @@ export class Runs {
   resumes(member: Member, sessionId: number) {
     const engine = this.chat.connections.engine();
     const a = this.chat.store.openAgentSession(sessionId, member.id, engine);
-    return !!a.sessionRef && a.model === this.chat.connections.model(engine, member.model);
+    return !!a.sessionRef && a.model === this.chat.connections.model(engine, member);
   }
 
   // Runs one member in its own Claude session for this app session, after whatever it is already doing
@@ -98,7 +98,7 @@ export class Runs {
     const project = store.projectOf(sessionId);
     const settings = members.settings(member);
     const engine = this.chat.connections.engine();
-    const model = this.chat.connections.model(engine, member.model);
+    const model = this.chat.connections.model(engine, member);
     const agent = engine === 'opencode' ? this.chat.localAgent : this.chat.agent;
     const agentSession = store.openAgentSession(sessionId, member.id, engine);
     // An agent session started on another model is not continued; the new one is handed what came before
@@ -188,7 +188,12 @@ export class Runs {
   }
 
   // A question answered by a copy of the member's Claude session, beside its lane: the copy cannot write, and the work never hears of it
-  async ask(member: Member, sessionId: number, question: string): Promise<RunOutput | null> {
+  async ask(
+    member: Member,
+    sessionId: number,
+    question: string,
+    schema?: Record<string, unknown>,
+  ): Promise<RunOutput | null> {
     const { store } = this.chat;
     const project = store.projectOf(sessionId);
     const working = [...this.active].find((a) => a.memberId === member.id && a.sessionId === sessionId);
@@ -197,7 +202,7 @@ export class Runs {
     // A session with no model was left by an engine that cannot be resumed, so there is nothing to copy
     const sessionRef = working?.run.sessionRef ?? (agentSession.model ? agentSession.sessionRef : null);
     if (!sessionRef) return null;
-    const model = working?.run.model ?? agentSession.model ?? this.chat.connections.model(engine, member.model);
+    const model = working?.run.model ?? agentSession.model ?? this.chat.connections.model(engine, member);
     const agent = engine === 'opencode' ? this.chat.localAgent : this.chat.agent;
     const run = agent.start({
       cwd: project.path,
@@ -205,6 +210,7 @@ export class Runs {
       system: this.system(member, project),
       resume: sessionRef,
       fork: true,
+      schema,
       // Read-only tools need no permission, so they still work; anything else would change what the member is working on
       canUseTool: async (tool, input) =>
         engine === 'opencode' && ['Read', 'LS'].includes(tool)
@@ -217,7 +223,7 @@ export class Runs {
     const runId = store.startRun(agentSession.id, model, null, true, engine);
     const known = this.chat.connections.watch();
     const out = await run.run(
-      `[Side question from the user, through the interpreter] You are answering in a copy of your session: nothing you do here reaches your work, and you cannot change files. Answer in a few sentences in the user's language.\n\n${question}`,
+      `[Side question from the user${schema ? '' : ', through the interpreter'}] You are answering in a copy of your session: nothing you do here reaches your work, and you cannot change files. Answer in a few sentences in the user's language.\n\n${question}`,
     );
     out.engine = engine;
     known(out);

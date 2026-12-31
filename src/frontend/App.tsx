@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import type { Project, Session } from '../backend/domain/records';
 import { type Leaving, call, onCommand, onNavigate, onQuit } from './api';
-import { type First, useSessions, useWorkspace } from './workspace';
+import { type First, useBoard, useSessions, useWorkspace } from './workspace';
 import { TitleBar } from './components/TitleBar';
 import { ProjectBar } from './components/ProjectBar';
 import { Chat } from './components/Chat';
@@ -9,6 +9,8 @@ import { Log } from './components/Log';
 import { ProjectTree } from './components/ProjectTree';
 import { Memory, type MemoryView } from './components/Memory';
 import { WorkflowView } from './components/WorkflowView';
+import { Board } from './components/Board';
+import { TaskWindow } from './components/TaskWindow';
 import { CampSide } from './components/CampSide';
 import { Elsewhere } from './components/Elsewhere';
 import { Split } from './components/Split';
@@ -22,7 +24,7 @@ import { withKey } from './keys';
 import { t, useLang } from './lang';
 import { type Command, TABS, type Tab as TabName, type View } from '../shared';
 
-const messageBox = () => document.getElementById('composer-text');
+const messageBox = () => document.getElementById('task-text') ?? document.getElementById('composer-text');
 const asking = () => document.querySelector('[role="dialog"], [role="alertdialog"]');
 const isTab = (c: Command): c is TabName => (TABS as readonly string[]).includes(c);
 
@@ -31,7 +33,11 @@ export function App({ first, view }: { first: First | null; view: View }) {
   const ws = useWorkspace(first);
   const { project, session, members } = ws;
   const { sessions, waiting: cards } = useSessions(first, project);
+  const board = useBoard(project);
   const [tab, setTab] = useState<TabName>('chat');
+  // The task whose own window stands in the chat tab; null shows the conversation with 리드
+  const [taskId, setTaskId] = useState<number | null>(null);
+  const task = board?.tasks.find((x) => x.id === taskId);
   const [tree, setTree] = useState(false);
   const [memoryView, setMemoryView] = useState<MemoryView>('wiki');
   // The member whose memory the memory tab shows; null shows everyone's
@@ -71,6 +77,7 @@ export function App({ first, view }: { first: First | null; view: View }) {
   }
   function newSession() {
     setTab('chat');
+    setTaskId(null);
     void talk(ws.newSession());
   }
   const openFolder = () => guard(() => void talk(ws.openFolder()));
@@ -84,8 +91,25 @@ export function App({ first, view }: { first: First | null; view: View }) {
     setTree(false);
     setChanges(null);
     setTab('chat');
+    setTaskId(null);
     setCard(questionId === undefined ? null : { questionId });
     if (place.session.id !== session?.id) openSession(place.project, place.session.id);
+  }
+  // A task's window opens in the session it came from, so going back from it leads to the conversation about it
+  function openTask(id: number) {
+    const sessionId = board?.tasks.find((x) => x.id === id)?.sessionId;
+    setChanges(null);
+    setTab('chat');
+    setTaskId(id);
+    if (project && sessionId && sessionId !== session?.id) openSession(project, sessionId);
+    else setFocus({ on: 'free' });
+  }
+  function openLead(sessionId?: number, questionId?: number) {
+    setTab('chat');
+    setTaskId(null);
+    setCard(questionId === undefined ? null : { questionId });
+    if (project && sessionId && sessionId !== session?.id) openSession(project, sessionId);
+    else setFocus({ on: 'free' });
   }
   function run(command: Command) {
     if (asking()) return;
@@ -123,6 +147,7 @@ export function App({ first, view }: { first: First | null; view: View }) {
   // The conversation comes to the front first, since a card in a hidden tab cannot be scrolled to
   function openCard(questionId: number) {
     setTab('chat');
+    setTaskId(null);
     setCard({ questionId });
   }
 
@@ -180,6 +205,7 @@ export function App({ first, view }: { first: First | null; view: View }) {
         current={session?.id ?? null}
         onOpen={(p, sessionId) => {
           setTree(false);
+          setTaskId(null);
           openSession(p, sessionId);
         }}
         onClose={() => setTree(false)}
@@ -187,38 +213,46 @@ export function App({ first, view }: { first: First | null; view: View }) {
       />
       <Split
         view={view}
-        camp={
-          <CampSide
-            members={members}
+        board={
+          <Board
+            board={board}
             project={project}
             session={session}
-            view={view}
-            onLog={openLog}
-            onCard={openCard}
-            onMemory={(id) => {
-              setMemoryOf(id);
-              setMemoryView('agents');
-              setTab('memory');
-            }}
-          />
+            sessions={sessions}
+            members={members}
+            taskId={tab === 'chat' ? taskId : null}
+            leading={tab === 'chat' && taskId === null}
+            onTask={openTask}
+            onLead={openLead}
+          >
+            <ProjectBar
+              projects={ws.projects}
+              project={project}
+              sessions={sessions}
+              session={session}
+              waiting={cards}
+              listing={listing}
+              onListing={setListing}
+              onProject={(p) =>
+                guard(() => {
+                  setTaskId(null);
+                  void talk(ws.selectProject(p));
+                })
+              }
+              onOpenFolder={openFolder}
+              onOpenList={ws.refreshProjects}
+              onSession={(s) => {
+                setTaskId(null);
+                setTab('chat');
+                void talk(ws.selectSession(s));
+              }}
+              onNewSession={newSession}
+              onExplorer={() => setTree(true)}
+            />
+          </Board>
         }
       >
         <aside className="panel">
-          <ProjectBar
-            projects={ws.projects}
-            project={project}
-            sessions={sessions}
-            session={session}
-            waiting={cards}
-            listing={listing}
-            onListing={setListing}
-            onProject={(p) => guard(() => void talk(ws.selectProject(p)))}
-            onOpenFolder={openFolder}
-            onOpenList={ws.refreshProjects}
-            onSession={(s) => void talk(ws.selectSession(s))}
-            onNewSession={newSession}
-            onExplorer={() => setTree(true)}
-          />
           <Elsewhere project={project} session={session} waiting={cards} onOpen={openPlace} />
           <Tabs className="tabs" value={tab} onValueChange={(v) => setTab(v as TabName)}>
             <TabList>
@@ -240,9 +274,21 @@ export function App({ first, view }: { first: First | null; view: View }) {
             </TabList>
             {/* Kept mounted so a reply streaming in keeps its first words while another tab is open */}
             <TabPanel value="chat" className="tab-body" forceMount>
+              {task && (
+                <TaskWindow
+                  key={task.id}
+                  task={task}
+                  members={members}
+                  onBack={() => openLead()}
+                  onLog={openLog}
+                  onChanges={setChanges}
+                  onConnect={() => setTab('connect')}
+                />
+              )}
               {session ? (
                 <Chat
                   first={first}
+                  hidden={!!task}
                   members={members}
                   session={session}
                   mode={project!.mode}
@@ -255,7 +301,7 @@ export function App({ first, view }: { first: First | null; view: View }) {
                     { name: 'workflow', label: t('tab.workflow'), run: () => setTab('workflow') },
                     { name: 'connect', label: t('tab.connect'), run: () => setTab('connect') },
                   ]}
-                  onLog={openLog}
+                  onTask={openTask}
                   onChanges={setChanges}
                   onConnect={() => setTab('connect')}
                   show={card}
@@ -312,8 +358,28 @@ export function App({ first, view }: { first: First | null; view: View }) {
                 />
               )}
             </KeptPanel>
+            {/* Drawn only while it is open: the camp costs power to keep moving */}
+            <TabPanel value="crew" className="tab-body">
+              {!project ? (
+                start()
+              ) : (
+                <CampSide
+                  members={members}
+                  project={project}
+                  session={session}
+                  view={view}
+                  onLog={openLog}
+                  onCard={openCard}
+                  onMemory={(id) => {
+                    setMemoryOf(id);
+                    setMemoryView('agents');
+                    setTab('memory');
+                  }}
+                />
+              )}
+            </TabPanel>
             <TabPanel value="connect" className="tab-body">
-              <Connections />
+              <Connections members={project ? members : []} />
             </TabPanel>
           </Tabs>
         </aside>

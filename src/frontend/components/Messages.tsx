@@ -43,6 +43,7 @@ const FAILURES: Record<string, { tone: 'info' | 'wait' | 'bad'; connect?: boolea
 export type Queued = { id: number; sessionId: number; text: string; images: Image[] };
 
 type Ways = {
+  onTask: (taskId: number) => void;
   onChanges: (target: ChangesTarget) => void;
   onConnect: () => void;
   onAgain: () => void;
@@ -249,6 +250,7 @@ const Row = memo(function Row({
   result,
   offer,
   lang,
+  onTask,
   onChanges,
   onConnect,
   onAgain,
@@ -315,6 +317,11 @@ const Row = memo(function Row({
       {m.author === 'secretary' && !m.question && !failure && text ? (
         <div className="message-foot">
           <CopyAnswer text={text} />
+          {m.taskId !== null && title && (
+            <Button variant="link" size="sm" onClick={() => onTask(m.taskId!)}>
+              {t('task.show')}
+            </Button>
+          )}
           {time}
         </div>
       ) : (
@@ -422,7 +429,7 @@ function CopyAnswer({ text }: { text: string }) {
 }
 
 // Under a finished task's report: the files it changed, each opening its diff, and the undo or, once undone, the way back
-function ReportFiles({
+export function ReportFiles({
   result,
   title,
   onChanges,

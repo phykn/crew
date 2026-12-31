@@ -37,7 +37,7 @@ test('Ctrl+Enter holds a message until 리드 is done, and 지금 보내기 send
   await expect(held).toHaveCount(1);
   await expect(page.getByLabel('나').filter({ hasText: '둘째' })).toBeVisible();
 
-  await page.getByRole('button', { name: '허용' }).click();
+  await page.getByRole('button', { name: '허용', exact: true }).click();
   await expect(page.getByLabel('리드').filter({ hasText: '첫째에 답합니다.' })).toBeVisible();
   await expect(held).toHaveCount(0);
   await app.close();
@@ -69,7 +69,7 @@ test('a held message waits for the answer still under way after a visit to anoth
 
   await expect(page.locator('.message[data-pending]')).toBeVisible();
   await expect(page.getByLabel('대기 중')).toHaveCount(1);
-  await page.getByRole('button', { name: '허용' }).click();
+  await page.getByRole('button', { name: '허용', exact: true }).click();
   await expect(page.getByLabel('리드').filter({ hasText: '나중 것에 답합니다.' })).toBeVisible();
   await expect(page.getByLabel('대기 중')).toHaveCount(0);
   await app.close();

@@ -55,7 +55,10 @@ export class Members {
   }
 
   // The one way the window and the interpreter change a member's nickname, model, or hiring
-  update(memberId: number, change: { nickname?: string; model?: string; status?: Member['status'] }) {
+  update(
+    memberId: number,
+    change: { nickname?: string; model?: string; openModel?: string | null; status?: Member['status'] },
+  ) {
     const { store } = this.chat;
     const m = store.readMemberById(memberId);
     // The crew stops working without the interpreter or the conductor
@@ -64,8 +67,8 @@ export class Members {
     }
     if (change.status === 'unhired') this.fire(memberId);
     if (change.status === 'hired') this.rehire(memberId);
-    if (change.nickname === undefined && change.model === undefined) return;
-    store.updateMember(memberId, { nickname: change.nickname, model: change.model });
+    if (change.nickname === undefined && change.model === undefined && change.openModel === undefined) return;
+    store.updateMember(memberId, { nickname: change.nickname, model: change.model, openModel: change.openModel });
     this.chat.emit('changed', { topic: 'members' });
   }
 
@@ -76,7 +79,11 @@ export class Members {
     store.transact(() => {
       if (Object.keys(m.config).length)
         store.writeConfig(memberId, {}, describeChange(this.settings(m), this.settings({ ...m, config: {} })));
-      store.updateMember(memberId, { nickname: m.temp ? m.nickname : '', model: MEMBERS[baseKey(m.key)].model });
+      store.updateMember(memberId, {
+        nickname: m.temp ? m.nickname : '',
+        model: MEMBERS[baseKey(m.key)].model,
+        openModel: null,
+      });
     });
     if (m.status !== 'hired' || m.leaving) this.rehire(memberId);
     this.chat.emit('changed', { topic: 'members' });

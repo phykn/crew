@@ -76,7 +76,13 @@ test('리드 finds the stopped test task the user picks, opens its log, resumes 
 test('a temp whose work is done leaves without a card, and a regular leaves or comes back only once allowed', async () => {
   const { store, fake, chat, p, s } = openChat();
   appServer(fake.sdk, chat, s.id);
-  const temp = store.addMember(p.id, { key: 'researcher-1-research', nickname: '이안2', model: 'haiku', temp: true });
+  const temp = store.addMember(p.id, {
+    key: 'researcher-1-research',
+    nickname: '이안2',
+    model: 'haiku',
+    openModel: null,
+    temp: true,
+  });
   const hire = (role: string, hired: boolean) =>
     toolText(fake, 'app_act', { action: 'crew.hire', args: { role, hired } });
   const card = () => store.listMessages(s.id).at(-1)?.question;

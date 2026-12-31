@@ -4,7 +4,7 @@ import path from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import { seed } from '../bench/seed';
 import { Store } from '../src/backend/adapters/sqlite/store';
-import { CHANGE, launchApp, makeScratch, openProject } from './launch';
+import { CHANGE, launchApp, makeScratch, openProject, openTask, taskRow } from './launch';
 
 const hb = (summary: string, more: Record<string, unknown> = {}) => ({
   structured: { summary, body: '', points: [], files: [], checks: [], ...more },
@@ -53,7 +53,7 @@ async function acts(app: ElectronApplication, page: Page, who: string, taskId: n
   });
 }
 
-test('the task card shows the way through, who is at work and what they do, and opens another task’s story on a click', async () => {
+test('a task’s window shows the way through, who is at work and what they do, or why it ended', async () => {
   const scratch = makeScratch({ 'search.js': 'v0\n' });
   const app = await launchApp(scratch.db, {
     리드: [
@@ -68,9 +68,10 @@ test('the task card shows the way through, who is at work and what they do, and 
   });
   const page = await openProject(app, scratch.project);
   await say(page, '검색 고쳐줘');
-  const card = page.getByLabel('업무 검색 개선', { exact: true });
+  const card = await openTask(page, '검색 개선');
   await expect(card).toContainText('내 답변 대기');
-  await page.getByRole('button', { name: '허용' }).click();
+  // The card waits here too, so it can be answered without going back
+  await page.getByRole('button', { name: '허용', exact: true }).click();
 
   const steps = card.getByLabel('진행 단계').getByRole('listitem');
   await expect(steps).toHaveText([
@@ -92,16 +93,17 @@ test('the task card shows the way through, who is at work and what they do, and 
   await expect(worker).toContainText('명령 실행하는 중');
   await expect(card).not.toContainText('TOKEN');
 
+  await page.locator('.task-back').click();
   await say(page, '조사도 해줘');
-  const failed = page.getByLabel('업무 자료 조사', { exact: true });
-  await expect(failed).toContainText('실패', { timeout: 20_000 });
-  // The one at work keeps its story; the failed one takes a line until it is opened
-  await expect(worker).toBeVisible();
-  await expect(failed.getByRole('button', { name: '재개' })).toHaveCount(0);
-  await failed.getByRole('button', { name: '자료 조사 자세히 보기' }).click();
+  // The list says who is at each, and what failed waits on the user
+  await expect(page.getByRole('region', { name: '작업 중' })).toContainText('지안');
+  await expect(page.getByRole('region', { name: '나를 기다림' })).toContainText('자료 조사', { timeout: 20_000 });
+  const failed = await openTask(page, '자료 조사');
   await expect(failed.locator('.task-why')).not.toBeEmpty();
   await expect(failed.getByRole('button', { name: '재개' })).toBeVisible();
-  await expect(worker).toHaveCount(0);
+  // Put away, it is with what is over
+  await failed.getByRole('button', { name: '끝남으로 옮기기' }).click();
+  await expect(page.getByRole('region', { name: '끝남' })).toContainText('자료 조사');
   await app.close();
 });
 
@@ -127,7 +129,7 @@ test('nothing blinks as if at work while 리드’s own card waits for the user'
   });
   const page = await openProject(app, scratch.project);
   await say(page, '문서 찾아줘');
-  const allow = page.getByRole('button', { name: '허용' });
+  const allow = page.getByRole('button', { name: '허용', exact: true });
   await expect(allow).toBeVisible();
   await expect(page.locator('.message[data-pending]')).toHaveCount(0);
   // The address is code in a box of its own, whole
@@ -210,14 +212,14 @@ test('a missing login opens Connect from its message, a usage limit waits rather
   store.db.close();
   const app = await launchApp(scratch.db);
   const page = await app.firstWindow();
-  const pill = page.getByLabel('업무 배포 정리', { exact: true }).locator('.task-pill');
+  const pill = taskRow(page, '배포 정리').locator('.task-pill');
   await expect(pill).toHaveText('23:59까지 한도 대기');
   await expect(pill).toHaveAttribute('data-tone', 'wait');
   await page.getByRole('button', { name: '연결 열기' }).click();
   await expect(page.getByRole('tab', { name: '연결' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: '대화' }).click();
   // A task the login stopped waits too, and its card opens Connect as well
-  const blocked = page.getByLabel('업무 배포 정리', { exact: true });
+  const blocked = await openTask(page, '배포 정리');
   await tell(app, scratch.db, sessionId, (live) =>
     live.writeTaskStatus(task.id, 'stopped', '', {
       code: 'task.blocked',
@@ -230,7 +232,7 @@ test('a missing login opens Connect from its message, a usage limit waits rather
   await page.screenshot({ path: 'test-results/ways-out.png' });
   await blocked.getByRole('button', { name: '연결 열기' }).click();
   await expect(page.getByRole('tab', { name: '연결' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: '대화' }).click();
+  await page.getByRole('button', { name: '리드와 대화' }).click();
 
   // Cards are closed as the app starts, so this one comes while it runs
   await tell(app, scratch.db, sessionId, (live) => {

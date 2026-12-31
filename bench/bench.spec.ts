@@ -35,6 +35,7 @@ async function start(db: string) {
   const app = await launchApp(db);
   const page = await app.firstWindow();
   const born = await app.evaluate(() => process.getCreationTime()!);
+  await page.getByRole('tab', { name: '크루' }).click();
   const camp = await page.evaluate(
     () =>
       new Promise<number>((done) => {

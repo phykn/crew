@@ -1,6 +1,6 @@
 import { type AgentEngine, DEFAULT_PROVIDER, keyOf, PROVIDERS, type ProviderId } from '../domain/providers';
 import type { Say } from '../../shared';
-import type { RunOutput } from '../domain/records';
+import type { Member, RunOutput } from '../domain/records';
 import type { Chat } from './chat';
 
 const IN_USE = 'connection';
@@ -88,10 +88,10 @@ export class Connections {
     return this.active() === 'opencode-local' ? 'opencode' : 'claude';
   }
 
-  // OpenCode is put in use only with a model, so it always has one
-  model(engine: AgentEngine, claude: string) {
-    if (engine === 'claude') return claude;
-    const model = this.localModel();
+  // OpenCode is put in use only with a model, which every member runs on but those given one of their own
+  model(engine: AgentEngine, member: Pick<Member, 'model' | 'openModel'>) {
+    if (engine === 'claude') return member.model;
+    const model = member.openModel ?? this.localModel();
     if (!model) throw new Error('OpenCode is in use without a model');
     return model;
   }
