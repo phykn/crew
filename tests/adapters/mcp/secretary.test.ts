@@ -101,3 +101,21 @@ test("change_workflow for one task takes only a task of this conversation and ki
   expect(await change(999)).toContain('Not saved');
   expect(store.readTask(foreign.id).workflow.label).toBe(code.label);
 });
+
+test('리드 keeps a task’s steps as a workflow, renames it, and runs it whole, and an unknown one is told back', async () => {
+  const { store, fake, chat, p, s } = openChat({ '코드 작성': [never, never] });
+  secretaryTools(fake.sdk, chat, s.id);
+  const call = (name: string, a: Record<string, unknown>) => toolText(fake, name, a);
+  const words = { title: '버그', request: 'r', original: 'r' };
+  await call('start_task', { ...words, steps: [{ id: 'fix', member: 'coder', label: '고치기', does: '고친다' }] });
+  const [task] = store.listTasks(s.id);
+  const kept = { name: '버그 고치기', use: '버그를 고칠 때' };
+  expect(await call('save_workflow', kept)).toContain('Not saved');
+  expect(await call('save_workflow', { ...kept, task_id: task.id })).toBe('Saved as "버그 고치기" (own-1).');
+  const { version, rules } = JSON.parse(await call('read_workflow', { kind: 'own-1' }));
+  const change = { kind: 'own-1', base_version: version, rules: { ...rules, label: '급한 버그' }, scope: 'future' };
+  expect(await call('change_workflow', change)).toBe('Saved as version 2.');
+  expect(chat.workflows.list(p.id)[0]).toMatchObject({ kind: 'own-1', label: '급한 버그' });
+  expect(await call('start_task', { ...words, kind: 'own-1' })).toContain('Started');
+  expect(await call('start_task', { ...words, kind: 'nope' })).toContain('there are: own-1, code');
+});

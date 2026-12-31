@@ -101,3 +101,46 @@ test('the shipped rules come along while the saved ones differ, so they can be p
   expect(save(read().shipped, '되돌림')).toEqual({ ok: true, version: 2 });
   expect(read()).toMatchObject({ version: 2, shipped: null, rules });
 });
+
+test('the steps the lead chose for a task are kept as a workflow of the project’s own, run again, changed, and deleted', () => {
+  const { store, chat, p, s } = openChat({ '코드 작성': [never, never] });
+  const steps = [{ id: 'fix', member: 'coder', label: '고치기', does: '버그를 고친다' }];
+  const task = chat.tasks.lead(s.id, '로그인 버그', 'r', steps) as { id: number };
+  const by = { name: 'test' };
+  const create = (label: string) =>
+    chat.workflows.create({ projectId: p.id, label, use: '버그를 고칠 때', from: { taskId: task.id }, by });
+  expect(create(' 버그 고치기 ')).toEqual({ ok: true, version: 1, kind: 'own-1' });
+  expect(create('버그 고치기')).toMatchObject({ ok: false, problems: [{ code: 'wf.sameName' }] });
+  expect(create(' ')).toMatchObject({ ok: false, problems: [{ code: 'wf.noName' }] });
+  // Its own first, then the samples, which all stay
+  expect(chat.workflows.list(p.id).map((w) => [w.kind, w.label, w.sample])).toEqual([
+    ['own-1', '버그 고치기', false],
+    ...chat.workflows.shipped.map((w) => [w.kind, w.label, true]),
+  ]);
+
+  const again = chat.tasks.start(s.id, 'own-1', '또 다른 버그', 'r');
+  expect(store.readTask(again.id).workflow.steps.map((x) => x.id)).toEqual(['fix']);
+
+  const { rules, shipped } = chat.workflows.read(p.id, 'own-1');
+  expect(shipped).toBeNull();
+  const save = (kind: string, base: number) =>
+    chat.workflows.save({
+      projectId: p.id,
+      kind,
+      base,
+      rules: { ...rules, label: '급한 버그' },
+      by,
+      scope: 'future',
+    });
+  expect(save('own-1', 1)).toEqual({ ok: true, version: 2 });
+  expect(chat.workflows.list(p.id)[0].label).toBe('급한 버그');
+
+  expect(chat.workflows.remove(p.id, 'code')).toBe(false);
+  expect(chat.workflows.remove(p.id, 'own-1')).toBe(true);
+  expect(chat.workflows.list(p.id).every((w) => w.sample)).toBe(true);
+  // A save from an editor still open does not bring it back
+  expect(save('own-1', 0)).toMatchObject({ ok: false, problems: [{ code: 'wf.gone' }] });
+  // Its task keeps its steps, and the next workflow does not take its key
+  expect(store.readTask(again.id).workflow.steps).toHaveLength(1);
+  expect(create('버그 고치기')).toMatchObject({ kind: 'own-2' });
+});

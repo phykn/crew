@@ -67,3 +67,13 @@
   font-size: var(--fs-sm);
   font-weight: var(--fw-normal);
 }
+.ui-menu-label {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  color: var(--text-muted);
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+}
+[role='group'] + [role='group'] > .ui-menu-label {
+  margin-top: var(--sp-1);
+  border-top: var(--bw) solid var(--border-subtle);
+}

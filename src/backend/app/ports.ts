@@ -148,6 +148,10 @@ interface TaskRecords {
 
 interface WorkflowRecords {
   latestWorkflow(projectId: number, kind: string): { version: number; rules: Workflow; layout: unknown } | null;
+  listWorkflowKinds(projectId: number): string[];
+  // A name no workflow or task of the project has had, own-<n>
+  nextWorkflowKind(projectId: number): string;
+  deleteWorkflow(projectId: number, kind: string): void;
   // null when another version was saved after base
   addWorkflowVersion(
     projectId: number,

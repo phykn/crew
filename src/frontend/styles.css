@@ -2023,9 +2023,9 @@ code {
   container: workflow / size;
 }
 .workflow-pick {
-  display: none;
-  flex: 1;
+  flex: 1 1 14em;
   min-width: 0;
+  max-width: var(--w-menu-max);
 }
 .workflow-note {
   display: flex;
@@ -2036,6 +2036,19 @@ code {
   color: var(--text-muted);
   font-family: var(--font-text);
   font-size: var(--fs-sm);
+}
+.workflow-more {
+  display: flex;
+  gap: var(--sp-3);
+  margin-left: auto;
+}
+.workflow-name {
+  display: grid;
+  margin-top: var(--sp-3);
+  gap: var(--sp-3);
+}
+.workflow-problem {
+  color: var(--status-bad-edge);
 }
 .workflow-note.ok {
   color: var(--status-ok-edge);
@@ -2158,14 +2171,6 @@ code {
 .side-text {
   min-height: var(--h-side-textarea);
   field-sizing: content;
-}
-@container workflow (max-width: 34em) {
-  .workflow-kinds {
-    display: none;
-  }
-  .workflow-pick {
-    display: block;
-  }
 }
 @container workflow (min-width: 42em) {
   .workflow-body {

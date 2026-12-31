@@ -138,7 +138,10 @@ export function App({ first, view }: { first: First | null; view: View }) {
     setLogTask(null);
     setLogOnly(null);
   }, [session?.id]);
-  useEffect(() => setMemoryOf(null), [project?.id]);
+  useEffect(() => {
+    setMemoryOf(null);
+    setKind('code');
+  }, [project?.id]);
 
   function openLog(taskId: number | null) {
     setLogTask(taskId);
@@ -304,15 +307,22 @@ export function App({ first, view }: { first: First | null; view: View }) {
               )}
             </TabPanel>
             <TabPanel value="task" className="tab-body" aria-label={task?.title}>
-              {task && (
+              {project && task && (
                 <TaskWindow
                   key={task.id}
+                  projectId={project.id}
                   task={task}
                   members={members}
                   show={card}
                   onLog={openLog}
                   onChanges={setChanges}
                   onConnect={() => setTab('connect')}
+                  onWorkflow={(k) =>
+                    guard(() => {
+                      setKind(k);
+                      setTab('workflow');
+                    })
+                  }
                 />
               )}
             </TabPanel>

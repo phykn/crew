@@ -1,4 +1,4 @@
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -114,6 +114,7 @@ export const openTab = (page: Page, name: string) => page.getByRole('tab', { nam
 export async function manage(page: Page) {
   await page.getByLabel('프로젝트', { exact: true }).click();
   await page.getByRole('option', { name: '프로젝트와 대화 관리' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
 }
 
 // Goes from a report to its task's window, where the files it changed are

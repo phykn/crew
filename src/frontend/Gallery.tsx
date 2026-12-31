@@ -20,8 +20,8 @@ import { Toolbar, ToolbarEnd } from './ui/Toolbar';
 import { PencilIcon, TabIcon, TrashIcon } from './components/Icons';
 
 const OPTIONS = [
-  { value: 'a', label: '첫째', hint: '설명이 붙은 항목' },
-  { value: 'b', label: '둘째' },
+  { value: 'a', label: '첫째', hint: '설명이 붙은 항목', group: '한 묶음' },
+  { value: 'b', label: '둘째', group: '다른 묶음' },
 ];
 const noop = () => {};
 

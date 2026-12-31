@@ -210,7 +210,5 @@ export const REPLAN = 'Re-plan: ';
 export const USER = '_user';
 export const isReplan = (r: StepRun) => r.stepId === USER && !!r.handback?.summary.startsWith(REPLAN);
 
-// The kind of a task whose steps the lead chose itself, rather than a saved workflow
-export const LED = 'led';
 // The kind older versions gave a task whose way was still being decided
 export const UNDECIDED = 'assign';

@@ -13,6 +13,7 @@ import { IMAGE_TYPES, MAX_MESSAGE, MODELS, MODES, MenuWords, Names, View } from 
 
 const id = z.number().int().positive();
 // The last line of the log the window has, so only later ones are sent
+const Layout = z.record(z.string(), z.object({ x: z.number(), y: z.number() }));
 const since = z.number().int().min(0).optional();
 const provider = z.enum(PROVIDERS.map((p) => p.id) as [(typeof PROVIDERS)[number]['id']]);
 // The window writes as the user; names on record are keys the screen words
@@ -202,15 +203,29 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
       openFile(wiki.notesFile(a.projectId, a.memberId)),
     ),
     'usage.list': handle(z.object({ sessionId: id }), (a) => chat.runs.spend(a.sessionId)),
-    'workflows.kinds': handle(z.undefined(), () => workflows.shipped.map((w) => ({ kind: w.kind, label: w.label }))),
+    'workflows.kinds': handle(z.object({ projectId: id }), (a) => workflows.list(a.projectId)),
     'workflows.read': handle(z.object({ projectId: id, kind: z.string() }), (a) => workflows.read(a.projectId, a.kind)),
+    // From the steps on the editor's canvas, or from those a task ran
+    'workflows.create': handle(
+      z.object({
+        projectId: id,
+        label: z.string(),
+        use: z.string().optional(),
+        from: z.union([z.object({ steps: z.unknown() }), z.object({ taskId: id })]),
+        layout: Layout.optional(),
+      }),
+      (a) => workflows.create({ ...a, by: USER }),
+    ),
+    'workflows.remove': handle(z.object({ projectId: id, kind: z.string() }), (a) =>
+      workflows.remove(a.projectId, a.kind),
+    ),
     'workflows.save': handle(
       z.object({
         projectId: id,
         kind: z.string(),
         base: z.number().int().min(0),
         rules: z.unknown(),
-        layout: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
+        layout: Layout.optional(),
         reason: z.string().optional(),
       }),
       (a) => workflows.save({ ...a, by: USER, scope: 'future' }),

@@ -25,7 +25,6 @@ import {
   nextStatus,
   HandbackShape,
   isReplan,
-  LED,
   REPLAN,
   RESTARTED,
   USER,
@@ -42,7 +41,7 @@ import { REFUSE } from '../domain/answers';
 import { failure, pauses } from '../domain/failure';
 import { brief, notesText, report, retryText } from './briefs';
 import type { Locks } from './locks';
-import { ACTIVE, type Say, baseKey } from '../../shared';
+import { ACTIVE, LED, type Say, baseKey } from '../../shared';
 import type { Act } from '../domain/activity';
 
 // Transient failures of one step are retried this many times
@@ -103,12 +102,13 @@ export class Tasks {
 
   // A task whose steps the lead chose for this request alone; a problem is told back instead
   lead(sessionId: number, title: string, request: string, steps: LedStep[]): Task | string {
-    const w = this.withSteps(
-      this.chat.store.projectOf(sessionId).id,
-      { kind: LED, label: '', use: '', steps: [] },
-      steps,
-    );
+    const w = this.workflowOf(this.chat.store.projectOf(sessionId).id, steps);
     return typeof w === 'string' ? w : this.create(sessionId, LED, title, scoped(w, request), w);
+  }
+
+  // A workflow made of the lead's steps alone, or why they cannot run
+  workflowOf(projectId: number, steps: LedStep[]) {
+    return this.withSteps(projectId, { kind: LED, label: '', use: '', steps: [] }, steps);
   }
 
   // A workflow with the lead's steps added, or why they cannot run

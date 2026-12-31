@@ -790,6 +790,29 @@ export class Store implements Records {
       : null;
   }
 
+  // Every kind the project has a version of, in the order they were first saved
+  listWorkflowKinds(projectId: number): string[] {
+    const rows = this.prepare(
+      'SELECT kind FROM workflow_versions WHERE project_id = ? GROUP BY kind ORDER BY MIN(id)',
+    ).all(projectId) as { kind: string }[];
+    return rows.map((r) => r.kind);
+  }
+
+  // Past any number a task still names too, so a deleted workflow's tasks never pass for a new one's
+  nextWorkflowKind(projectId: number): string {
+    const { n } = this.prepare(
+      `SELECT MAX(CAST(substr(kind, 5) AS INTEGER)) AS n FROM (
+         SELECT kind FROM workflow_versions WHERE project_id = ?
+         UNION SELECT tasks.kind FROM tasks JOIN sessions ON sessions.id = tasks.session_id WHERE project_id = ?)
+       WHERE kind LIKE 'own-%'`,
+    ).get(projectId, projectId) as { n: number | null };
+    return `own-${(n ?? 0) + 1}`;
+  }
+
+  deleteWorkflow(projectId: number, kind: string) {
+    this.prepare('DELETE FROM workflow_versions WHERE project_id = ? AND kind = ?').run(projectId, kind);
+  }
+
   // The base check and the insert are one transaction, so two saves from the same base cannot both land
   addWorkflowVersion(
     projectId: number,

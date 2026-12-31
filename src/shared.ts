@@ -108,3 +108,6 @@ export const baseKey = (key: string) => key.split('-')[0];
 
 // A task in these states is being driven: it can be stopped, and what is added to it joins without a new drive
 export const ACTIVE: readonly TaskStatus[] = ['queued', 'running', 'reviewing', 'fixing', 'waiting'];
+
+// The kind of a task whose steps the lead chose itself, rather than a saved workflow
+export const LED = 'led';
