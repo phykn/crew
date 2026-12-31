@@ -153,6 +153,12 @@ function Line({
       {clock(line.at)}
     </time>
   );
+  if (line.kind === 'card')
+    return (
+      <div className="message secretary">
+        <AnswerCard question={line.question} lang={lang()} />
+      </div>
+    );
   if (line.kind === 'news') return <p className="talk-news">{say(line.say)}</p>;
   if (line.kind === 'user')
     return (

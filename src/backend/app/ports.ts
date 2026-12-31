@@ -85,6 +85,7 @@ export interface ConversationRecords {
   addQuestion(q: Omit<Question, 'id' | 'answer'>): number;
   readQuestion(id: number): Question;
   listOpenQuestions(sessionId: number): Question[];
+  listAnswered(taskId: number): { at: string; question: Question }[];
   listWaiting(): { id: number; sessionId: number }[];
   openQuestionIds(sessionId: number, taskId: number | null): number[];
   answerQuestion(id: number, answer: string): void;

@@ -14,7 +14,13 @@ const writes = (folder: () => string, body: string, turn: Turn): Turn => {
 };
 const said = (lines: TalkLine[]) =>
   lines.map((l) =>
-    l.kind === 'step' ? `${l.who.base}: ${l.step}` : l.kind === 'news' ? l.say.code : `${l.kind}: ${l.text}`,
+    l.kind === 'step'
+      ? `${l.who.base}: ${l.step}`
+      : l.kind === 'news'
+        ? l.say.code
+        : l.kind === 'card'
+          ? `card: ${l.question.answer}`
+          : `${l.kind}: ${l.text}`,
   );
 
 function finished(more: { 코드?: Turn[]; 검사?: Turn[] } = {}) {

@@ -41,6 +41,7 @@ export type TalkLine = { id: string; at: string } & (
   | { kind: 'reply'; who: Who; text: string }
   | { kind: 'step'; who: Who; step: string; result: Handback }
   | { kind: 'news'; say: Say }
+  | { kind: 'card'; question: Question }
 );
 export type TaskTalk = { lines: TalkLine[]; cards: Question[]; answering: Who | null };
 // A task as the first screen lists it: the card that waits on the user, and how far it is while it is open
@@ -104,6 +105,10 @@ export class Talk {
       else if (e.kind === 'said' || e.say.code === 'step.failed' || NEWS.includes(e.say.code))
         lines.push({ ...line, kind: 'news', say: e.say });
     }
+    // What the user allowed or chose stays in sight where it was asked
+    for (const { at, question } of store.listAnswered(taskId))
+      lines.push({ id: `q${question.id}`, at, kind: 'card', question });
+    lines.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const turn = this.turns.get(taskId);
     return {
       lines,

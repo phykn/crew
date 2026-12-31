@@ -52,6 +52,7 @@ export function ProjectPicker({
   onManage: () => void;
 }) {
   const { opening, closing, pick } = usePick();
+  const managing = useRef(false);
   const waits = (id: number) => waiting.some((w) => w.project.id === id);
   const elsewhere = waiting.some((w) => w.project.id !== project?.id);
   return (
@@ -63,7 +64,7 @@ export function ProjectPicker({
         onOpenList();
       }}
       onValueChange={(v) => {
-        if (v === MANAGE) return onManage();
+        if (v === MANAGE) return void (managing.current = true);
         pick(() => (v === OPEN ? onOpenFolder() : onProject(projects.find((p) => String(p.id) === v)!)));
       }}
     >
@@ -80,7 +81,14 @@ export function ProjectPicker({
           <b>{project?.name ?? t('project.open')}</b>
         </ChoiceValue>
       </ChoiceTrigger>
-      <SelectMenu onClosing={closing}>
+      <SelectMenu
+        onClosing={(e) => {
+          closing(e);
+          // Once the picker has the focus back, so that closing the list of everything returns there
+          if (managing.current) setTimeout(onManage);
+          managing.current = false;
+        }}
+      >
         {/* The open one is already on the button, so the menu lists only where else to go */}
         {projects
           .filter((p) => p.id !== project?.id)

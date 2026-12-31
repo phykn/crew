@@ -416,6 +416,14 @@ export class Store implements Records {
     ).map(toQuestion);
   }
 
+  // A task's cards the user is done with, oldest first, with when each was asked
+  listAnswered(taskId: number): { at: string; question: Question }[] {
+    const rows = this.prepare(
+      'SELECT id, created_at AS at FROM questions WHERE task_id = ? AND answer IS NOT NULL ORDER BY id',
+    ).all(taskId) as { id: number; at: string }[];
+    return rows.map(({ id, at }) => ({ at, question: this.readQuestion(id) }));
+  }
+
   // Every card waiting for the user, oldest first
   listWaiting(): { id: number; sessionId: number }[] {
     return this.prepare('SELECT id, session_id AS sessionId FROM questions WHERE answer IS NULL ORDER BY id').all() as {

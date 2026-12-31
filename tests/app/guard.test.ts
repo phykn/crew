@@ -53,6 +53,8 @@ test('a tool outside the role becomes an answer card, and the approval holds onl
   );
   chat.questions.answer(card.question!.id, 'allow');
   expect((await pending)!.behavior).toBe('allow');
+  // Its window keeps what was allowed in sight
+  expect(store.listAnswered(1)).toMatchObject([{ question: { id: card.question!.id, answer: 'allow' } }]);
 
   // The same task asks no more; another task asks again
   expect((await inTask(...call('Bash', { command: 'ls -a' })))!.behavior).toBe('allow');
