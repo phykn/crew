@@ -4,7 +4,7 @@ import path from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import { seed } from '../bench/seed';
 import { Store } from '../src/backend/adapters/sqlite/store';
-import { CHANGE, launchApp, makeScratch, openProject, openTask, taskRow } from './launch';
+import { CHANGE, launchApp, makeScratch, openProject, openReport, openTask, taskRow } from './launch';
 
 const hb = (summary: string, more: Record<string, unknown> = {}) => ({
   structured: { summary, body: '', points: [], files: [], checks: [], ...more },
@@ -35,7 +35,7 @@ async function say(page: Page, text: string) {
 }
 
 async function another(page: Page, session: string) {
-  await page.getByLabel('세션').click();
+  await page.getByLabel('대화 고르기').click();
   await page.getByRole('option', { name: session, exact: true }).click();
 }
 
@@ -93,7 +93,7 @@ test('a task’s window shows the way through, who is at work and what they do, 
   await expect(worker).toContainText('명령 실행하는 중');
   await expect(card).not.toContainText('TOKEN');
 
-  await page.locator('.task-back').click();
+  await page.getByRole('tab', { name: '리드와 대화' }).click();
   await say(page, '조사도 해줘');
   // The list says who is at each, and what failed waits on the user
   await expect(page.getByRole('region', { name: '작업 중' })).toContainText('지안');
@@ -193,7 +193,12 @@ test('what a restart cut offers to be asked again only when an answer is missing
   await expect(page.locator('.message').last()).toContainText('결과를 전하지 못했습니다');
   await again.click();
   await expect(page.locator('.message').last()).toContainText('업무 결과를 전합니다');
-  await expect(page.locator('.message').last().locator('.report-files')).toBeVisible();
+  await expect(
+    page
+      .locator('.message')
+      .last()
+      .getByRole('button', { name: /^업무 열기/ }),
+  ).toBeVisible();
   await expect(again).toHaveCount(0);
   await app.close();
 });
@@ -232,7 +237,7 @@ test('a missing login opens Connect from its message, a usage limit waits rather
   await page.screenshot({ path: 'test-results/ways-out.png' });
   await blocked.getByRole('button', { name: '연결 열기' }).click();
   await expect(page.getByRole('tab', { name: '연결' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: '리드와 대화' }).click();
+  await page.getByRole('tab', { name: '리드와 대화' }).click();
 
   // Cards are closed as the app starts, so this one comes while it runs
   await tell(app, scratch.db, sessionId, (live) => {
@@ -253,7 +258,7 @@ test('a missing login opens Connect from its message, a usage limit waits rather
   await app.close();
 });
 
-test('a report says its task was undone, after a look at another session too, and takes the undo back', async () => {
+test('a report says its task was undone, after a look at another session too, and the task’s window takes the undo back', async () => {
   const scratch = makeScratch({ 'search.js': 'v0\n' });
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=u', '-c', 'user.email=u@x', ...args], { cwd: scratch.project });
@@ -264,15 +269,20 @@ test('a report says its task was undone, after a look at another session too, an
   const app = await launchApp(scratch.db, SMALL);
   const page = await openProject(app, scratch.project);
   await say(page, '검색 고쳐줘');
-  const report = page.locator('.report-files');
+  const report = await openReport(page);
   await report.getByRole('button', { name: '되돌리기' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '되돌리기' }).click();
   await expect(report).toContainText('되돌림');
   expect(fs.readFileSync(file, 'utf8')).toBe('v0\n');
 
-  await another(page, '새 세션');
-  await expect(report).toHaveCount(0);
+  await page.getByRole('tab', { name: '리드와 대화' }).click();
+  const told = page.locator('.message').last();
+  await expect(told).toContainText('되돌림');
+  await page.getByRole('button', { name: '새 대화' }).click();
+  await expect(told).toHaveCount(0);
   await another(page, '검색 고쳐줘');
+  await expect(told).toContainText('되돌림');
+  await openReport(page);
   await expect(report).toContainText('되돌림');
   await expect(report.getByRole('button', { name: '되돌리기' })).toHaveCount(0);
   await report.getByRole('button', { name: '되살리기' }).click();
@@ -288,7 +298,7 @@ test('a folder without git still names the files a task changed, and says why th
   const app = await launchApp(scratch.db, SMALL);
   const page = await openProject(app, scratch.project);
   await say(page, '검색 고쳐줘');
-  const report = page.locator('.report-files');
+  const report = await openReport(page);
   await expect(report).toContainText('search.js');
   await expect(report).toContainText('git 기록이 없어');
   await expect(report.getByRole('button')).toHaveCount(0);

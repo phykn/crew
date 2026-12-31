@@ -13,7 +13,7 @@ crew runs on the [OpenCode](https://opencode.ai) you already use, with your own 
 
 In **Connect → OpenCode**, press **Show the models I can use** (this starts OpenCode; the first time can take a few minutes), select a model, and choose **Use this**. The list holds the models that can call tools, local ones first, and shows each one's provider and whether it reads images. A hosted model sends your prompts and attachments to its provider.
 
-Everyone runs on that model unless you give a member one of its own, under **Who runs on which model** in the same tab or in the member's window. A check on a different model than the maker's is less likely to miss the same mistake. A member's own model may come from another provider, as long as OpenCode is signed in to it.
+Everyone runs on that model unless you give a member one of its own, in the member's window (**Crew**, then the member). A check on a different model than the maker's is less likely to miss the same mistake. A member's own model may come from another provider, as long as OpenCode is signed in to it.
 
 ## What the guard checks
 

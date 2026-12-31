@@ -13,26 +13,26 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { TextArea } from '../ui/Field';
 import { Fold } from '../ui/Fold';
-import { AnswerCard } from './AnswerCard';
+import { AnswerCard, showCard } from './AnswerCard';
 import type { ChangesTarget } from './Changes';
-import { BackIcon, DownIcon, MemberDot } from './Icons';
+import { DownIcon, MemberDot } from './Icons';
 import { HandbackView, hasDetail, type Logged } from './Log';
 import { Inline, Markdown } from './Markdown';
-import { ReportFiles } from './Messages';
 import { TaskCard, useSeen } from './TaskCard';
 
 // A task's own window: what was asked, what each member handed in, and a place to talk to whoever works on it
 export function TaskWindow({
   task,
   members,
-  onBack,
+  show,
   onLog,
   onChanges,
   onConnect,
 }: {
   task: BoardTask;
   members: CrewMember[];
-  onBack: () => void;
+  // The card a notification or a click in the camp was about
+  show: { questionId: number } | null;
   onLog: (taskId: number) => void;
   onChanges: (target: ChangesTarget) => void;
   onConnect: () => void;
@@ -59,6 +59,10 @@ export function TaskWindow({
       offResult();
     };
   }, [task.id, task.sessionId]);
+  const asked = talk?.cards.some((q) => q.id === show?.questionId);
+  useEffect(() => {
+    if (asked) showCard(show!.questionId);
+  }, [asked, show]);
   const [sent, setSent] = useState(0);
   useLayoutEffect(() => {
     if (sent) stick();
@@ -66,11 +70,15 @@ export function TaskWindow({
 
   return (
     <div className="chat task-window">
-      <Button variant="quiet" size="md" className="task-back" onClick={onBack}>
-        <BackIcon />
-        {t('board.lead')}
-      </Button>
-      <TaskCard task={task} result={result} members={members} seen={seen} onLog={onLog} onConnect={onConnect} />
+      <TaskCard
+        task={task}
+        result={result}
+        members={members}
+        seen={seen}
+        onLog={onLog}
+        onChanges={onChanges}
+        onConnect={onConnect}
+      />
       <div className="conversation">
         <div
           ref={ref}
@@ -88,14 +96,6 @@ export function TaskWindow({
               <AnswerCard question={q} lang={lang()} />
             </div>
           ))}
-          {/* Last of all, so not while an answer is still to come above it */}
-          {!talk?.answering && result?.files.length && task.status === 'done' ? (
-            <div className="message secretary">
-              <div className="bubble">
-                <ReportFiles result={result} title={task.title} onChanges={onChanges} />
-              </div>
-            </div>
-          ) : null}
           {talk?.answering && (
             <div className="message secretary" data-pending>
               <Speaker {...talk.answering} />

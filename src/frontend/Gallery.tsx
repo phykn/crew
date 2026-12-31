@@ -108,9 +108,9 @@ export function Gallery() {
         <Row label="tabs">
           <div className="gallery-row">
             <Tabs value={tab} onValueChange={setTab}>
-              <TabList>
+              <TabList label="화면">
                 <Tab value="a" name="대화" icon={<TabIcon tab="chat" />} />
-                <Tab value="b" name="로그" icon={<TabIcon tab="log" />} waiting />
+                <Tab value="b" name="로그" icon={<TabIcon tab="log" />} />
               </TabList>
             </Tabs>
           </div>
@@ -255,7 +255,7 @@ export function Gallery() {
         </Row>
         <Row label="toolbar">
           <div className="gallery-wide">
-            <Toolbar>
+            <Toolbar title="제목">
               <Button pressed>왼쪽</Button>
               <ToolbarEnd>
                 <Button>오른쪽</Button>

@@ -212,7 +212,7 @@ test('a long session', async () => {
 
   // Sessions and tabs
   const open = async (name: string) => {
-    await page.getByLabel('세션', { exact: true }).click();
+    await page.getByLabel('대화 고르기').click();
     const option = page.getByRole('option', { name, exact: true });
     await option.waitFor();
     return until(
@@ -334,7 +334,7 @@ test('a long session in a git project', async () => {
   const git = countGit(path.dirname(db));
   const app = await launchApp(db, undefined, git.env);
   const page = await app.firstWindow();
-  const files = page.locator('.report-files');
+  const files = page.getByRole('button', { name: /^업무 열기/ });
   await files.last().waitFor();
   await pause(2000);
   say('git project: git starts on opening', git.starts());

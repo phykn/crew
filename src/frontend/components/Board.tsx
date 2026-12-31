@@ -8,7 +8,6 @@ import { say } from '../locale';
 import { when } from '../time';
 import { Button } from '../ui/Button';
 import { Steps } from '../ui/Steps';
-import { TabIcon } from './Icons';
 import { sessionLabel } from './SessionState';
 import { pill, reason, type Seen, useSeen, Workers } from './TaskCard';
 
@@ -19,7 +18,7 @@ const DONE = 8;
 const waits = (task: BoardTask) => !!task.card || (['stopped', 'failed'].includes(task.status) && !task.dismissed);
 const works = (task: BoardTask) => !waits(task) && (ACTIVE.includes(task.status) || task.status === 'stopping');
 
-// The first screen: every task of the project by what it asks of the user, with the way to the lead over them
+// Every task of the project by what it asks of the user, whichever conversation it came from
 export function Board({
   board,
   project,
@@ -27,10 +26,8 @@ export function Board({
   sessions,
   members,
   taskId,
-  leading,
   onTask,
   onLead,
-  children,
 }: {
   board: Tasks | null;
   project: Project | null;
@@ -39,12 +36,8 @@ export function Board({
   members: CrewMember[];
   // The task whose window is open
   taskId: number | null;
-  // The conversation with the lead is what the panel shows
-  leading: boolean;
   onTask: (taskId: number) => void;
   onLead: (sessionId?: number, questionId?: number) => void;
-  // The pickers of project and session, over the list
-  children: ReactNode;
 }) {
   const seen = useSeen();
   const [all, setAll] = useState(false);
@@ -63,61 +56,51 @@ export function Board({
       task={task}
       members={members}
       seen={seen}
-      from={from(task.sessionId)}
       open={task.id === taskId}
       onOpen={() => onTask(task.id)}
     />
   );
   return (
-    <nav className="board" aria-label={t('board.title')}>
-      {children}
+    <nav className="board-list" aria-label={t('board.title')}>
       {project && (
         <>
-          <div className="board-lead" data-open={leading || undefined}>
-            <Button variant="row" size="md" aria-current={leading || undefined} onClick={() => onLead()}>
-              <TabIcon tab="chat" />
-              {t('board.lead')}
-            </Button>
-          </div>
-          <div className="board-list">
-            {board && !tasks.length && !board.cards.length && <p className="board-empty">{t('board.empty')}</p>}
-            <Group name={t('board.waiting')} n={waiting.length + (board?.cards.length ?? 0)} tone="wait">
-              {board?.cards.map((card) => (
-                <li key={`card-${card.id}`} className="board-item">
-                  <Button
-                    variant="row"
-                    size="md"
-                    className="board-row"
-                    aria-label={t('board.open', { title: t('board.leadAsks'), state: t('task.needsAnswer') })}
-                    onClick={() => onLead(card.sessionId, card.id)}
-                  >
-                    <span className="board-head">
-                      <span className="board-name">{t('board.leadAsks')}</span>
-                      <span className="task-pill" data-tone="wait">
-                        {t('task.needsAnswer')}
-                      </span>
+          {board && !tasks.length && !board.cards.length && <p className="board-empty">{t('board.empty')}</p>}
+          <Group name={t('board.waiting')} n={waiting.length + (board?.cards.length ?? 0)} tone="wait">
+            {board?.cards.map((card) => (
+              <li key={`card-${card.id}`} className="board-item">
+                <Button
+                  variant="row"
+                  size="md"
+                  className="board-row"
+                  aria-label={t('board.open', { title: t('board.leadAsks'), state: t('task.needsAnswer') })}
+                  onClick={() => onLead(card.sessionId, card.id)}
+                >
+                  <span className="board-head">
+                    <span className="board-name">{t('board.leadAsks')}</span>
+                    <span className="task-pill" data-tone="wait">
+                      {t('task.needsAnswer')}
                     </span>
-                    <span className="board-note">{say(card.say)}</span>
-                    <From name={from(card.sessionId)} />
-                  </Button>
-                </li>
-              ))}
-              {waiting.map(row)}
-            </Group>
-            <Group name={t('board.working')} n={working.length}>
-              {working.map(row)}
-            </Group>
-            <Group name={t('board.done')} n={over.length}>
-              {(all ? over : over.slice(0, DONE)).map(row)}
-              {!all && over.length > DONE && (
-                <li>
-                  <Button variant="link" size="sm" className="board-more" onClick={() => setAll(true)}>
-                    {t('board.more', { n: over.length - DONE })}
-                  </Button>
-                </li>
-              )}
-            </Group>
-          </div>
+                  </span>
+                  <span className="board-note">{say(card.say)}</span>
+                  <From name={from(card.sessionId)} />
+                </Button>
+              </li>
+            ))}
+            {waiting.map(row)}
+          </Group>
+          <Group name={t('board.working')} n={working.length}>
+            {working.map(row)}
+          </Group>
+          <Group name={t('board.done')} n={over.length}>
+            {(all ? over : over.slice(0, DONE)).map(row)}
+            {!all && over.length > DONE && (
+              <li>
+                <Button variant="link" size="sm" className="board-more" onClick={() => setAll(true)}>
+                  {t('board.more', { n: over.length - DONE })}
+                </Button>
+              </li>
+            )}
+          </Group>
         </>
       )}
     </nav>
@@ -143,14 +126,12 @@ function TaskRow({
   task,
   members,
   seen,
-  from,
   open,
   onOpen,
 }: {
   task: BoardTask;
   members: CrewMember[];
   seen: Seen;
-  from: string | null;
   open: boolean;
   onOpen: () => void;
 }) {
@@ -195,7 +176,6 @@ function TaskRow({
             </span>
           </span>
         )}
-        <From name={from} />
       </Button>
     </li>
   );

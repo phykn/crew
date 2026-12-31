@@ -8,8 +8,10 @@ import { ACTIVE, type Say } from '../../shared';
 import { call, onActivity } from '../api';
 import { acting, say } from '../locale';
 import { duration, until } from '../time';
+import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Steps } from '../ui/Steps';
+import type { ChangesTarget } from './Changes';
 import { MemberDot } from './Icons';
 import { Undo } from './Undo';
 import { t } from '../lang';
@@ -85,6 +87,7 @@ export function KindIcon({ kind }: { kind: string }) {
   );
 }
 
+const ENDED = ['done', 'stopped', 'failed'];
 // Small framed buttons in the card's warm tones rather than links, so a stop and a log do not read alike
 function TaskLink(props: Parameters<typeof Button>[0]) {
   return <Button variant="secondary" size="sm" className="task-link" {...props} />;
@@ -151,6 +154,7 @@ export function TaskCard({
   members,
   seen,
   onLog,
+  onChanges,
   onConnect,
 }: {
   task: BoardTask;
@@ -158,6 +162,7 @@ export function TaskCard({
   members: CrewMember[];
   seen: Seen;
   onLog: (taskId: number) => void;
+  onChanges: (target: ChangesTarget) => void;
   onConnect: () => void;
 }) {
   // Stop asks once inline, since a click cuts off the work in progress
@@ -241,23 +246,57 @@ export function TaskCard({
             {t('task.resume')}
           </TaskLink>
         )}
-        {ended && (
-          <Undo
-            title={task.title}
-            result={result}
-            trigger={(open, label) => (
-              <TaskLink tone={result?.undone ? undefined : 'danger'} onClick={open}>
-                {label}
-              </TaskLink>
-            )}
-          />
-        )}
         {/* Puts it with the finished ones, so it no longer waits on the user */}
         {ended && !task.dismissed && (
           <TaskLink onClick={() => void call('tasks.dismiss', { id: task.id })}>{t('task.dismiss')}</TaskLink>
         )}
         <TaskLink onClick={() => onLog(task.id)}>{t('tab.log')}</TaskLink>
       </span>
+      {result && ENDED.includes(task.status) && <TaskFiles result={result} title={task.title} onChanges={onChanges} />}
+    </div>
+  );
+}
+
+// The files an ended task changed, each opening its diff, and the undo or, once undone, the way back
+function TaskFiles({
+  result,
+  title,
+  onChanges,
+}: {
+  result: TaskResult;
+  title: string;
+  onChanges: (target: ChangesTarget) => void;
+}) {
+  const { taskId, versionId, files, kept, undone } = result;
+  if (!files.length) return null;
+  return (
+    <div className="task-files">
+      <span className="muted">{t('diff.files')}</span>
+      {undone && <Badge tone="wait">{t('undo.done')}</Badge>}
+      {files.map((file) =>
+        kept ? (
+          <Button
+            key={file}
+            variant="link"
+            title={t('diff.show')}
+            onClick={() => onChanges({ taskId, title, versionId, file, files })}
+          >
+            {file}
+          </Button>
+        ) : (
+          <span key={file}>{file}</span>
+        ),
+      )}
+      <Undo
+        title={title}
+        result={result}
+        trigger={(open, label) => (
+          <Button variant="link" tone={undone ? undefined : 'danger'} onClick={open}>
+            {label}
+          </Button>
+        )}
+      />
+      {!kept && <p className="task-files-note">{t('diff.noGit')}</p>}
     </div>
   );
 }

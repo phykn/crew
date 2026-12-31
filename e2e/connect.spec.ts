@@ -123,13 +123,15 @@ test('OpenCode starts only when its models are asked for, and nothing on the tab
   await open.getByRole('button', { name: '연결 확인' }).click();
   await expect(open.getByText('연결됨')).toBeVisible();
 
-  // Any member may run on another of its models, and the crew's list says so
-  const each = page.getByRole('region', { name: '사람마다 쓰는 모델' });
-  await expect(each.getByRole('combobox', { name: '코드 검토 모델' })).toHaveText('연결에서 고른 모델');
-  await each.getByRole('combobox', { name: '코드 검토 모델' }).click();
+  // Any member may run on another of its models, picked where the member is, and the crew's list says so
+  await open.page().getByRole('button', { name: '크루 열기' }).click();
+  await page.getByLabel('코드 검토 설정').click();
+  const model = page.getByRole('combobox', { name: '코드 검토 모델' });
+  await expect(model).toHaveText('연결에서 고른 모델');
+  await model.click();
   await page.getByRole('option', { name: /Model A/ }).click();
-  await expect(each.getByRole('combobox', { name: '코드 검토 모델' })).toHaveText(/Model A/);
-  await tab('크루');
+  await expect(model).toHaveText(/Model A/);
+  await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
   await expect(page.getByLabel('코드 검토 설정')).toHaveText('코드 검토루이a');
   await expect(page.getByLabel('코드 작성 설정')).toHaveText('코드 작성지안b');
   await tab('연결');

@@ -19,7 +19,7 @@ Ask for a change in one line. A lead hands it to the agents it needs, and they b
 
 One agent that writes code also grades its own homework. In crew, the one who writes the change never signs it off: someone else checks it, and sends it back with notes until it holds. The app sees to that, whatever the agents decide. You talk to one lead, and read one report at the end.
 
-And you can see it happen. Every task has its place in one list, and in the **Crew** tab whoever is working is casting a spell by the fire.
+And you can see it happen. Every task has its place in one list, and in **Crew** whoever is working is casting a spell by the fire.
 
 ## What it does
 
@@ -44,9 +44,9 @@ npm install
 npm start
 ```
 
-Then pick a model in the **Connect** tab, open a project folder, and ask for something. The window speaks English and Korean; the switch is at its top right.
+Then pick a model under **Connect**, open a project folder, and ask for something. The window speaks English and Korean; the switch is at its top right.
 
-Handy keys, with Ctrl in place of Cmd on Windows: **Cmd+1** to **Cmd+6** for the tabs, **Cmd+N** for a new session, **Cmd+K** to pick a session, **Cmd+L** for the message box, and **Cmd+F** to search the conversation. On a Mac, closing the window while the crew works only hides it.
+Handy keys, with Ctrl in place of Cmd on Windows: **Cmd+1** to **Cmd+6** for the screens, **Cmd+N** for a new chat, **Cmd+K** to pick a chat, **Cmd+L** for the message box, and **Cmd+F** to search the conversation. On a Mac, closing the window while the crew works only hides it.
 
 To make an app you can keep, run `npm run package`. It lands in `build/`: `crew.exe` on Windows, `crew.app` in its own folder on macOS.
 

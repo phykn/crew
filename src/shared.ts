@@ -41,8 +41,8 @@ export const Names = z.object({
   modes: z.record(z.string(), z.string()),
 });
 export type Names = z.infer<typeof Names>;
-// What the menu asks of the window: a tab to show, or something to do there
-export const TABS = ['chat', 'log', 'memory', 'connect', 'crew', 'workflow'] as const;
+// What the menu asks of the window: a screen to show, in the order the list on the left has them, or something to do there
+export const TABS = ['chat', 'crew', 'log', 'memory', 'workflow', 'connect'] as const;
 export type Tab = (typeof TABS)[number];
 export const COMMANDS = [...TABS, 'newSession', 'openFolder', 'sessions', 'message'] as const;
 export type Command = (typeof COMMANDS)[number];

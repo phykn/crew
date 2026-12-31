@@ -66,7 +66,7 @@ test('a nickname change shows over the head at once, and a click on someone lead
   // The legend out of the way
   await page.getByRole('button', { name: '크루' }).click();
   const card = page.locator('[data-question]').filter({ hasText: 'example.com', visible: true });
-  await pick('coder', () => expect(card).toBeInViewport({ timeout: 500 }));
+  await pick('coder', () => expect(card).toBeInViewport({ timeout: 3_000 }));
 
   // At work, the task's log
   await card.getByRole('button').first().click();

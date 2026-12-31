@@ -91,7 +91,7 @@ export function Log({
   const authors = [...new Set(members.map((m) => m.base))].filter((base) => seen.has(base));
   return (
     <div className="log">
-      <Toolbar>
+      <Toolbar title={t('tab.log')}>
         <Choice
           label={t('log.task')}
           value={taskId ? String(taskId) : ALL}

@@ -250,9 +250,13 @@ test('record the English demo', async () => {
   );
   await take.stop();
 
-  const changedFile = page.locator('.report-files').getByRole('button', { name: 'src/checkout.js', exact: true });
-  await expect(changedFile).toBeVisible();
   await still(page, 'report', page.locator('.bubble').last());
+  await page
+    .getByRole('button', { name: /^Open task/ })
+    .last()
+    .click();
+  const changedFile = page.locator('.task-files').getByRole('button', { name: 'src/checkout.js', exact: true });
+  await expect(changedFile).toBeVisible();
 
   await changedFile.click();
   const diff = page.getByRole('dialog');

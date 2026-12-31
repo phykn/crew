@@ -69,7 +69,7 @@ test('the editor saves review and test in parallel after 코드 작성 as a new 
   await expect(editor.getByLabel('코드 작성 → 시험')).toHaveCount(1);
   await expect(editor.getByLabel('코드 검토 → 시험')).toHaveCount(0);
   expect(await where()).toBe(moved);
-  await expect(page.getByLabel('세션')).toHaveText('자료 조사해줘');
+  await expect(page.getByLabel('대화 고르기')).toHaveText('자료 조사해줘');
   await app.close();
 });
 

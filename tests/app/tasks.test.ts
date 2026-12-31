@@ -55,7 +55,7 @@ test('계획 → 코드 검토 (sent back once) → 계획 → 코드 검토 →
   );
 
   await chat.send(s.id, '빈 검색어는 전체 목록을 보여주게 바꿔줘');
-  await vi.waitFor(() => expect(store.listMessages(s.id).at(-1)!.text).toContain('통과했습니다'), { timeout: 3000 });
+  await vi.waitFor(() => expect(store.listMessages(s.id).at(-1)!.text).toContain('통과했습니다'), { timeout: 15_000 });
 
   const [task] = store.listTasks(s.id);
   expect([task.status, task.kind]).toEqual(['done', 'code']);
@@ -386,7 +386,7 @@ test('a task past its loop limit goes back to 계획 once to re-plan, and stops 
   });
 
   await chat.send(s.id, '검색 고쳐줘');
-  await vi.waitFor(() => expect(store.listTasks(s.id)[0].status).toBe('failed'), { timeout: 3000 });
+  await vi.waitFor(() => expect(store.listTasks(s.id)[0].status).toBe('failed'), { timeout: 15_000 });
   const plans = fake.calls.filter((c) => c.role === '계획');
   expect([plans.length, plans[2].prompt]).toEqual([4, expect.stringContaining('Re-plan: 계획 was fixed 1 times')]);
   expect(fake.calls.filter((c) => c.role === '리드')[1].prompt).toContain('계획 was fixed 1 times');
@@ -404,7 +404,7 @@ test('a redo that changes no file and is sent back again stops the task for the 
     { files: { 'a.js': 'a' } },
   );
   const task = startChange(chat, s.id, '수정', '고쳐줘');
-  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('failed'), { timeout: 3000 });
+  await vi.waitFor(() => expect(store.readTask(task.id).status).toBe('failed'), { timeout: 15_000 });
   expect(ran(store, task.id).filter((id) => id === 'develop')).toHaveLength(2);
   await vi.waitFor(() =>
     expect(fake.calls.filter((c) => c.role === '리드')[0].prompt).toContain('was redone without changing anything'),

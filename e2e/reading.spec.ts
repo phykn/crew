@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { Store } from '../src/backend/adapters/sqlite/store';
-import { launchApp, makeScratch, openProject, taskRow } from './launch';
+import { launchApp, makeScratch, manage, openProject, taskRow } from './launch';
 
 const LONG = Array.from({ length: 60 }, (_, n) => `- 줄 ${n + 1}`).join('\n');
 
@@ -72,13 +72,12 @@ test('the explorer opens the session picked in it, and with no project every tab
   await page.getByLabel('메시지').fill('첫 질문');
   await page.getByLabel('메시지').press('Enter');
   await expect(page.getByText('안녕하세요')).toBeVisible();
-  await page.getByLabel('세션').click();
-  await page.getByRole('option', { name: '새 세션' }).click();
+  await page.getByRole('button', { name: '새 대화' }).click();
   await expect(page.getByText('안녕하세요')).toHaveCount(0);
-  await page.getByRole('button', { name: '탐색기' }).click();
+  await manage(page);
   await page.getByLabel('프로젝트 목록').getByRole('button', { name: '첫 질문', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByLabel('세션')).toHaveText('첫 질문');
+  await expect(page.getByLabel('대화 고르기')).toHaveText('첫 질문');
   await expect(page.getByText('안녕하세요')).toBeVisible();
   await app.close();
 });
@@ -132,7 +131,7 @@ test('the keyboard opens a workflow step, and the tasks at work never push the m
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(420, 640));
   await page.locator('.connections').hover();
   await page.mouse.wheel(0, 2000);
-  await expect(page.locator('.connection').last().getByRole('combobox').last()).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: '크루 열기' })).toBeInViewport({ ratio: 1 });
   await app.close();
 });
 

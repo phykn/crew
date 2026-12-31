@@ -10,6 +10,7 @@ export const EN: Record<Key, string> = {
   'tab.workflow': 'Workflow',
   'tab.crew': 'Crew',
   'tab.connect': 'Connect',
+  'board.tools': 'Tools',
   'tab.waiting': '{name}, waiting for your answer',
 
   'board.title': 'Tasks',
@@ -21,7 +22,7 @@ export const EN: Record<Key, string> = {
   'board.leadAsks': 'The lead asks',
   'board.open': 'Open {title}, {state}',
   'board.more': 'Show {n} more',
-  'board.from': 'Other session: {name}',
+  'board.from': 'Other chat: {name}',
   'talk.title': 'Talk about {title}',
   'talk.message': 'Message to this task',
   'talk.placeholder': 'Ask whoever works on this, or say what to change',
@@ -37,7 +38,7 @@ export const EN: Record<Key, string> = {
   'app.start.what':
     'Open a project folder and say what you need. The lead listens, hands the work out, and has every change checked, then reports back to you.',
   'app.start.needs': 'It needs one of these: a Claude subscription login, an Anthropic API key, or OpenCode.',
-  'app.start.connect': 'Choose in the Connect tab',
+  'app.start.connect': 'Choose a connection',
 
   'quit.title': 'Quit crew',
   'quit.tasks': 'Tasks at work: {n}. Quitting stops them, and you can resume them next time.',
@@ -45,9 +46,9 @@ export const EN: Record<Key, string> = {
   'quit.yes': 'Quit',
   'quit.no': 'Keep working',
 
-  'menu.newSession': 'New Session',
+  'menu.newSession': 'New Chat',
   'menu.openFolder': 'Open Folder…',
-  'menu.sessions': 'Sessions',
+  'menu.sessions': 'Chats',
   'menu.message': 'Message Box',
   'menu.about': 'About crew',
   'menu.services': 'Services',
@@ -273,7 +274,7 @@ export const EN: Record<Key, string> = {
   'chat.sentPicture': 'Attached picture {n}',
   'chat.me': 'Me',
   'chat.interpreter': 'Lead',
-  'chat.newSession': 'New session',
+  'chat.newSession': 'New chat',
   'chat.latest': 'Go to latest',
   'chat.earlier': 'Go to my earlier question',
   'chat.connect': 'Open Connect',
@@ -295,6 +296,8 @@ export const EN: Record<Key, string> = {
   'provider.claude-api': 'Claude API',
   'provider.claude-api.means': 'Anthropic API key',
 
+  'connect.each': 'Everyone uses the connection chosen here. To give a member a model of their own, click the member.',
+  'connect.crew': 'Open the crew',
   'connect.keyOk': 'The key works.',
   'connect.intro': 'The crew needs an AI model to work. Connect any one of these; you can change it whenever you like.',
   'connect.for.claude-subscription':
@@ -332,7 +335,7 @@ export const EN: Record<Key, string> = {
   'connect.opencodePathAuto': 'Found automatically when left empty',
   'connect.opencodePathBad': 'Enter the full path to the OpenCode program.',
   'connect.opencodePreparing':
-    'Reading the models. The first time can take a few minutes; you can use the other tabs meanwhile.',
+    'Reading the models. The first time can take a few minutes; you can use the other screens meanwhile.',
   'connect.opencodeVersion': 'This OpenCode is version {version}. crew works with OpenCode 1.18, 1.19, or 2.2.',
   'connect.opencodeExe':
     "Choose opencode.exe itself. A .cmd file from npm cannot be started; the .exe is in the opencode-windows-x64 package under npm's node_modules.",
@@ -355,10 +358,7 @@ export const EN: Record<Key, string> = {
   'connect.removeText': 'Removes the saved {means}.',
   'connect.fallback': ' After that the crew runs on the Claude subscription.',
 
-  'model.title': 'Who runs on which model',
   'model.how': 'A check on a different model than the maker’s is less likely to miss the same mistake.',
-  'model.howShared':
-    'Anyone without a model of their own runs on the OpenCode model picked above. A check on a different model than the maker’s is less likely to miss the same mistake.',
   'model.shared': 'The shared model',
   'legend.crew': 'Crew',
   'legend.hired': '{n} hired',
@@ -416,7 +416,7 @@ export const EN: Record<Key, string> = {
 
   'memory.kind': 'Memory kind',
   'memory.wiki': 'Wiki',
-  'memory.agents': 'Memories',
+  'memory.agents': 'By member',
   'memory.graph': 'Graph',
   'memory.member': 'Member',
   'memory.allMembers': 'All members',
@@ -469,7 +469,7 @@ export const EN: Record<Key, string> = {
   'perm.access': '{label} access',
   'perm.changes': 'Permission changes',
 
-  'session.new': 'Empty session {date}',
+  'session.new': 'Empty chat {date}',
   'session.waiting': 'Needs you',
   'session.working': 'Working',
 
@@ -478,9 +478,9 @@ export const EN: Record<Key, string> = {
   'project.missing': 'Folder missing',
   'project.openMore': 'Open folder…',
 
-  'session.label': 'Session',
+  'session.label': 'Choose a chat',
 
-  'tree.title': 'Explorer',
+  'tree.title': 'Manage projects and chats',
   'tree.empty': 'No open projects.',
   'tree.list': 'Projects',
   'tree.filter': 'Find by name',
@@ -492,7 +492,7 @@ export const EN: Record<Key, string> = {
   'tree.runs': '{n} runs',
   'tree.confirm': 'Confirm delete',
   'tree.deletes': 'Deletes {name}.',
-  'tree.sessions': '{n} sessions, ',
+  'tree.sessions': '{n} chats, ',
   'tree.records': '{tasks} tasks, {events} log lines, and {messages} messages will be removed.',
   'tree.filesStay': " The folder's files stay as they are.",
 
@@ -511,6 +511,7 @@ export const EN: Record<Key, string> = {
   'task.stopAsk': 'Stop it?',
   'task.resume': 'Resume',
   'task.show': 'Open task',
+  'task.showFiles': 'Open task, {n} changed files',
   'task.dismiss': 'Move to finished',
   'task.steps': 'Steps',
   'task.try': 'try {n}',
@@ -659,7 +660,7 @@ export const EN: Record<Key, string> = {
   'say.act.NotebookEdit': 'edit a notebook',
   'say.card.whichTask': 'Which task do you mean?',
   'say.card.redo': 'Which task should be redone?\n{change}',
-  'say.confirm.deleteSession': 'Delete session {session}? Its {tasks} tasks and {events} log lines go with it.',
+  'say.confirm.deleteSession': 'Delete chat {session}? Its {tasks} tasks and {events} log lines go with it.',
   'say.task.reverted': 'Task {title} undone: {restored}{kept}',
   'say.task.remade': 'Task {title} put back: {restored}{kept}',
   'say.task.revertKept': ' (left {files}: changed since, or not in git)',
@@ -673,12 +674,12 @@ export const EN: Record<Key, string> = {
   'say.confirm.fire': 'Let go of {role} ({nickname})?',
   'say.confirm.mode': 'Change the approval mode to {mode}?',
   'say.chat.noLogin':
-    'There is no Claude login, or it has expired. Connect with an API key or OpenCode in the Connect tab, or log in again in Claude Code.',
-  'say.chat.badKey': 'The API key does not work. Save it again in the Connect tab.',
+    'There is no Claude login, or it has expired. Connect with an API key or OpenCode under Connect, or log in again in Claude Code.',
+  'say.chat.badKey': 'The API key does not work. Save it again under Connect.',
   'say.chat.openCodeAuth':
-    "OpenCode's model provider refused the login or key. Log in again in OpenCode, or pick another model in the Connect tab.",
+    "OpenCode's model provider refused the login or key. Log in again in OpenCode, or pick another model under Connect.",
   'say.chat.billing':
-    'There is no credit left, or a payment failed. Check billing with the service you use, or pick another connection in the Connect tab.',
+    'There is no credit left, or a payment failed. Check billing with the service you use, or pick another connection under Connect.',
   'say.chat.overloaded': 'The model service is busy or having trouble. Try again in a moment.',
   'say.chat.limit': 'The model usage limit was reached, so there is no answer. Try again once the limit lifts.',
   'say.chat.limitUntil': 'The model usage limit is reached until {until}. Try again after that.',

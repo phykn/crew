@@ -53,10 +53,6 @@ export function SelectItem({
   );
 }
 
-export function SelectSeparator() {
-  return <Select.Separator className="ui-menu-separator" />;
-}
-
 // The same look for a list the page drives itself, such as the slash commands under the chat box
 export function ListMenu({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (

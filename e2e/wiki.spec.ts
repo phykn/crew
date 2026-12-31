@@ -123,7 +123,7 @@ test('the wiki opens on what changed last, finds a document by its words, and ke
   await expect.poll(async () => last === (last = await place())).toBe(true);
   await page.getByRole('tab', { name: '로그' }).click();
   await page.getByRole('tab', { name: '메모리' }).click();
-  await page.getByRole('button', { name: '기억' }).click();
+  await page.getByRole('button', { name: '멤버별' }).click();
   await page.getByRole('button', { name: '위키' }).click();
   await expect(doc.getByRole('heading', { name: '가격' })).toBeVisible();
   expect(await place()).toBe(last);

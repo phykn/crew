@@ -191,7 +191,7 @@ export class Chat {
     this.emit('changed', { topic: 'projects' });
   }
 
-  // A fresh session on the same project and crew (New session, /clear): the interpreter starts without context and older sessions' tasks go on
+  // A fresh session on the same project and crew (New chat, /clear): the interpreter starts without context and older sessions' tasks go on
   createSession(projectId: number) {
     const session = this.store.createSession(projectId);
     this.emit('changed', { topic: 'sessions' });

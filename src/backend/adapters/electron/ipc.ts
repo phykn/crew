@@ -224,6 +224,7 @@ export function createHandlers(chat: Chat, win: () => BrowserWindow | null) {
     'questions.waiting': handle(z.undefined(), () =>
       store.listWaiting().map((q) => ({
         id: q.id,
+        taskId: store.readQuestion(q.id).taskId,
         session: store.readSession(q.sessionId),
         project: store.projectOf(q.sessionId),
       })),

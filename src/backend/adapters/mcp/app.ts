@@ -51,7 +51,7 @@ export const OFF_CATALOG: Record<string, string> = {
   'projects.open': 'opening a folder needs the native dialog',
   'projects.impact': 'removing the project the crew works in is for the user',
   'projects.remove': 'removing the project the crew works in is for the user',
-  'sessions.create': 'a fresh session is the user’s to start, with /clear or New session',
+  'sessions.create': 'a fresh session is the user’s to start, with /clear or New chat',
   'last.read': 'window state, not an action',
   'tasks.notes': 'notes on diff lines are the user’s review; the interpreter reopens a task with reopen_task',
   'board.read': 'feeds the first screen; the interpreter finds tasks with tasks.find',

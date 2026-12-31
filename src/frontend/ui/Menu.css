@@ -67,8 +67,3 @@
   font-size: var(--fs-sm);
   font-weight: var(--fw-normal);
 }
-.ui-menu-separator {
-  height: var(--bw);
-  margin: var(--sp-1) var(--sp-2);
-  background: var(--border-subtle);
-}

@@ -110,6 +110,21 @@ export async function openProject(
 
 export const openTab = (page: Page, name: string) => page.getByRole('tab', { name }).click();
 
+// Opens the list of every project and conversation, the last line of the project picker
+export async function manage(page: Page) {
+  await page.getByLabel('프로젝트', { exact: true }).click();
+  await page.getByRole('option', { name: '프로젝트와 대화 관리' }).click();
+}
+
+// Goes from a report to its task's window, where the files it changed are
+export async function openReport(page: Page) {
+  await page
+    .getByRole('button', { name: /^업무 열기/ })
+    .last()
+    .click();
+  return page.locator('.task-files');
+}
+
 // A task's line in the list on the left, which says how the task stands
 export const taskRow = (page: Page, title: string) =>
   page.getByRole('button', { name: new RegExp(`^${title} 열기, `) });

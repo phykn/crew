@@ -9,6 +9,7 @@ export const KO = {
   'tab.workflow': '워크플로우',
   'tab.crew': '크루',
   'tab.connect': '연결',
+  'board.tools': '도구',
   'tab.waiting': '{name}, 대답 대기',
 
   'board.title': '업무 목록',
@@ -20,7 +21,7 @@ export const KO = {
   'board.leadAsks': '리드의 질문',
   'board.open': '{title} 열기, {state}',
   'board.more': '{n}개 더 보기',
-  'board.from': '다른 세션: {name}',
+  'board.from': '다른 대화: {name}',
   'talk.title': '{title} 업무 대화',
   'talk.message': '업무에 할 말',
   'talk.placeholder': '이 업무를 맡은 사람에게 묻거나 고칠 점을 말하세요',
@@ -36,7 +37,7 @@ export const KO = {
   'app.start.what':
     '프로젝트 폴더를 열고 할 일을 말하세요. 리드가 듣고 일을 나눠 맡긴 뒤, 바뀐 것은 검증까지 거쳐 결과를 알려 드립니다.',
   'app.start.needs': 'Claude 구독 로그인, Anthropic API 키, OpenCode 중 하나가 필요합니다.',
-  'app.start.connect': '연결 탭에서 고르기',
+  'app.start.connect': '연결 고르기',
 
   'quit.title': '종료 확인',
   'quit.tasks': '진행 중인 업무가 {n}건 있습니다. 종료하면 멈추고, 다음에 켤 때 이어서 할 수 있습니다.',
@@ -44,9 +45,9 @@ export const KO = {
   'quit.yes': '종료',
   'quit.no': '계속 일하기',
 
-  'menu.newSession': '새 세션',
+  'menu.newSession': '새 대화',
   'menu.openFolder': '폴더 열기…',
-  'menu.sessions': '세션 목록',
+  'menu.sessions': '대화 목록',
   'menu.message': '메시지 입력',
   'menu.about': 'crew에 관하여',
   'menu.services': '서비스',
@@ -270,7 +271,7 @@ export const KO = {
   'chat.sentPicture': '첨부 그림 {n}',
   'chat.me': '나',
   'chat.interpreter': '리드',
-  'chat.newSession': '새 세션',
+  'chat.newSession': '새 대화',
   'chat.latest': '맨 아래로',
   'chat.earlier': '이전 질문으로',
   'chat.connect': '연결 열기',
@@ -292,6 +293,8 @@ export const KO = {
   'provider.claude-api': 'Claude API',
   'provider.claude-api.means': 'Anthropic API 키',
 
+  'connect.each': '여기서 고른 연결을 모두가 씁니다. 멤버마다 다른 모델을 쓰려면 멤버를 눌러 고르세요.',
+  'connect.crew': '크루 열기',
   'connect.keyOk': '키가 맞습니다.',
   'connect.intro': '크루가 일하려면 AI 모델이 필요합니다. 아래에서 하나만 연결하면 되고, 언제든 바꿀 수 있습니다.',
   'connect.for.claude-subscription':
@@ -330,7 +333,7 @@ export const KO = {
   'connect.opencodePathAuto': '비워 두면 자동으로 찾습니다',
   'connect.opencodePathBad': 'OpenCode 실행 파일의 전체 경로를 입력하세요.',
   'connect.opencodePreparing':
-    '모델 목록을 읽는 중입니다. 처음 한 번은 몇 분 걸릴 수 있고, 그동안 다른 탭을 써도 됩니다.',
+    '모델 목록을 읽는 중입니다. 처음 한 번은 몇 분 걸릴 수 있고, 그동안 다른 화면을 써도 됩니다.',
   'connect.opencodeVersion': '이 OpenCode는 {version} 버전입니다. crew는 OpenCode 1.18, 1.19, 2.2에서 동작합니다.',
   'connect.opencodeExe':
     'opencode.exe 파일을 직접 고르세요. npm이 만든 .cmd 파일은 실행할 수 없고, .exe는 npm의 node_modules 안 opencode-windows-x64 패키지에 있습니다.',
@@ -353,10 +356,7 @@ export const KO = {
   'connect.removeText': '저장한 {means|을} 지웁니다.',
   'connect.fallback': ' 그 뒤로는 Claude 구독으로 돕니다.',
 
-  'model.title': '사람마다 쓰는 모델',
   'model.how': '만드는 사람과 검토하는 사람을 다른 모델로 두면 같은 실수를 함께 놓칠 일이 줄어듭니다.',
-  'model.howShared':
-    '따로 고르지 않으면 위에서 고른 OpenCode 모델을 씁니다. 만드는 사람과 검토하는 사람을 다른 모델로 두면 같은 실수를 함께 놓칠 일이 줄어듭니다.',
   'model.shared': '연결에서 고른 모델',
   'legend.crew': '크루',
   'legend.hired': '{n}명 고용',
@@ -414,7 +414,7 @@ export const KO = {
 
   'memory.kind': '메모리 종류',
   'memory.wiki': '위키',
-  'memory.agents': '기억',
+  'memory.agents': '멤버별',
   'memory.graph': '그래프',
   'memory.member': '멤버',
   'memory.allMembers': '모든 멤버',
@@ -466,7 +466,7 @@ export const KO = {
   'perm.access': '{label} 접근',
   'perm.changes': '권한 변경 기록',
 
-  'session.new': '빈 세션 {date}',
+  'session.new': '빈 대화 {date}',
   'session.waiting': '대답 대기',
   'session.working': '작업 중',
 
@@ -475,9 +475,9 @@ export const KO = {
   'project.missing': '폴더 없음',
   'project.openMore': '폴더 열기…',
 
-  'session.label': '세션',
+  'session.label': '대화 고르기',
 
-  'tree.title': '탐색기',
+  'tree.title': '프로젝트와 대화 관리',
   'tree.empty': '열어 둔 프로젝트가 없습니다.',
   'tree.list': '프로젝트 목록',
   'tree.filter': '이름으로 찾기',
@@ -489,7 +489,7 @@ export const KO = {
   'tree.runs': '실행 {n}회',
   'tree.confirm': '삭제 확인',
   'tree.deletes': '{name|을} 삭제합니다.',
-  'tree.sessions': '세션 {n}개, ',
+  'tree.sessions': '대화 {n}개, ',
   'tree.records': '업무 {tasks}건, 로그 {events}건, 메시지 {messages}건이 지워집니다.',
   'tree.filesStay': ' 폴더의 파일은 그대로 둡니다.',
 
@@ -508,6 +508,7 @@ export const KO = {
   'task.stopAsk': '중단할까요?',
   'task.resume': '재개',
   'task.show': '업무 열기',
+  'task.showFiles': '업무 열기, 바뀐 파일 {n}개',
   'task.dismiss': '끝남으로 옮기기',
   'task.steps': '진행 단계',
   'task.try': '{n}번째',
@@ -655,7 +656,7 @@ export const KO = {
   'say.act.NotebookEdit': '노트북을 고치려 합니다',
   'say.card.whichTask': '어느 업무를 말씀하시나요?',
   'say.card.redo': '어느 업무를 다시 할까요?\n{change}',
-  'say.confirm.deleteSession': '세션 {session|을} 지울까요? 업무 {tasks}개와 기록 {events}줄이 함께 지워집니다.',
+  'say.confirm.deleteSession': '대화 {session|을} 지울까요? 업무 {tasks}개와 기록 {events}줄이 함께 지워집니다.',
   'say.task.reverted': '{title} 업무 되돌림: {restored}{kept}',
   'say.task.remade': '{title} 업무 되살림: {restored}{kept}',
   'say.task.revertKept': ' (업무 뒤 바뀌었거나 git에 없는 {files|은} 그대로 둠)',
@@ -670,12 +671,12 @@ export const KO = {
   'say.confirm.fire': '{role}({nickname}){role|~을} 내보낼까요?',
   'say.confirm.mode': '승인 모드를 {mode|으로} 바꿀까요?',
   'say.chat.noLogin':
-    'Claude 로그인이 없거나 만료되었습니다. 연결 탭에서 API 키나 OpenCode로 연결하거나, Claude Code에서 다시 로그인해 주세요.',
-  'say.chat.badKey': 'API 키가 맞지 않습니다. 연결 탭에서 키를 다시 저장해 주세요.',
+    'Claude 로그인이 없거나 만료되었습니다. 연결 화면에서 API 키나 OpenCode로 연결하거나, Claude Code에서 다시 로그인해 주세요.',
+  'say.chat.badKey': 'API 키가 맞지 않습니다. 연결 화면에서 키를 다시 저장해 주세요.',
   'say.chat.openCodeAuth':
-    'OpenCode의 모델 제공자가 로그인이나 키를 받아 주지 않았습니다. OpenCode에서 다시 로그인하거나, 연결 탭에서 다른 모델을 골라 주세요.',
+    'OpenCode의 모델 제공자가 로그인이나 키를 받아 주지 않았습니다. OpenCode에서 다시 로그인하거나, 연결 화면에서 다른 모델을 골라 주세요.',
   'say.chat.billing':
-    '잔액이 부족하거나 결제가 되지 않았습니다. 쓰는 서비스에서 결제를 확인하거나, 연결 탭에서 다른 연결을 골라 주세요.',
+    '잔액이 부족하거나 결제가 되지 않았습니다. 쓰는 서비스에서 결제를 확인하거나, 연결 화면에서 다른 연결을 골라 주세요.',
   'say.chat.overloaded': '모델 서비스가 붐비거나 잠시 문제가 있습니다. 조금 뒤에 다시 시도해 주세요.',
   'say.chat.limit': '모델 사용 한도에 도달해 답하지 못했습니다. 한도가 풀린 뒤 다시 시도해 주세요.',
   'say.chat.limitUntil': '모델 사용 한도에 도달했습니다. {until}까지 쓸 수 없으니 그 뒤에 다시 시도해 주세요.',

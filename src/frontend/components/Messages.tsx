@@ -13,12 +13,10 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Notice';
 import { AnswerCard } from './AnswerCard';
-import type { ChangesTarget } from './Changes';
 import { imageSrc } from './Composer';
 import { Find } from './Find';
 import { DownIcon, UpIcon } from './Icons';
 import { Inline, Markdown } from './Markdown';
-import { Undo } from './Undo';
 
 // Asks that suit any project, for a session with nothing in it yet
 const STARTERS: Key[] = ['chat.start.explain', 'chat.start.test', 'chat.start.docs'];
@@ -44,7 +42,6 @@ export type Queued = { id: number; sessionId: number; text: string; images: Imag
 
 type Ways = {
   onTask: (taskId: number) => void;
-  onChanges: (target: ChangesTarget) => void;
   onConnect: () => void;
   onAgain: () => void;
 };
@@ -251,7 +248,6 @@ const Row = memo(function Row({
   offer,
   lang,
   onTask,
-  onChanges,
   onConnect,
   onAgain,
 }: {
@@ -311,7 +307,6 @@ const Row = memo(function Row({
           )}
           {/* The user's own words stay as typed; only what the crew writes is laid out */}
           {text && (m.author === 'user' ? <Inline text={text} /> : <Markdown text={text} />)}
-          {result && <ReportFiles result={result} title={title} onChanges={onChanges} />}
         </div>
       )}
       {m.author === 'secretary' && !m.question && !failure && text ? (
@@ -319,9 +314,10 @@ const Row = memo(function Row({
           <CopyAnswer text={text} />
           {m.taskId !== null && title && (
             <Button variant="link" size="sm" onClick={() => onTask(m.taskId!)}>
-              {t('task.show')}
+              {result?.files.length ? t('task.showFiles', { n: result.files.length }) : t('task.show')}
             </Button>
           )}
+          {result?.undone && <Badge tone="wait">{t('undo.done')}</Badge>}
           {time}
         </div>
       ) : (
@@ -425,49 +421,5 @@ function CopyAnswer({ text }: { text: string }) {
         </svg>
       )}
     </Button>
-  );
-}
-
-// Under a finished task's report: the files it changed, each opening its diff, and the undo or, once undone, the way back
-export function ReportFiles({
-  result,
-  title,
-  onChanges,
-}: {
-  result: TaskResult;
-  title: string;
-  onChanges: (target: ChangesTarget) => void;
-}) {
-  const { taskId, versionId, files, kept, undone } = result;
-  if (!files.length) return null;
-  return (
-    <div className="report-files">
-      <span className="muted">{t('diff.files')}</span>
-      {undone && <Badge tone="wait">{t('undo.done')}</Badge>}
-      {files.map((file) =>
-        kept ? (
-          <Button
-            key={file}
-            variant="link"
-            title={t('diff.show')}
-            onClick={() => onChanges({ taskId, title, versionId, file, files })}
-          >
-            {file}
-          </Button>
-        ) : (
-          <span key={file}>{file}</span>
-        ),
-      )}
-      <Undo
-        title={title}
-        result={result}
-        trigger={(open, label) => (
-          <Button variant="link" tone={undone ? undefined : 'danger'} onClick={open}>
-            {label}
-          </Button>
-        )}
-      />
-      {!kept && <p className="report-note">{t('diff.noGit')}</p>}
-    </div>
   );
 }

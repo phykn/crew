@@ -3,7 +3,6 @@ import type { Account } from '../../backend/domain/providers';
 import type { Say } from '../../shared';
 import { call, follow } from '../api';
 import { type Catalog, forgetModels, keptModels, readingModels, readModels } from '../catalog';
-import type { CrewMember } from '../../backend/domain/crew';
 import { modelLabel, providerName, say } from '../locale';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -11,16 +10,15 @@ import { Confirm } from '../ui/Confirm';
 import { Choice } from '../ui/Choice';
 import { Input, Label } from '../ui/Field';
 import { Fold } from '../ui/Fold';
+import { Toolbar } from '../ui/Toolbar';
 import { t } from '../lang';
-import { MemberDot } from './Icons';
-import { ModelPicker, useSharedModel } from './ModelPicker';
 
 type Provider = Awaited<ReturnType<typeof call<'connections.list'>>>[number];
 
 const KEYS_PAGE = 'https://platform.claude.com/settings/keys';
 
 // The connections tab: each service the app can run the crew on, for every project, and the one it runs on now
-export function Connections({ members }: { members: CrewMember[] }) {
+export function Connections({ onCrew }: { onCrew: (() => void) | null }) {
   const [providers, setProviders] = useState<Provider[]>([]);
   useEffect(
     () =>
@@ -33,6 +31,7 @@ export function Connections({ members }: { members: CrewMember[] }) {
   );
   return (
     <div className="connections">
+      <Toolbar title={t('tab.connect')} />
       {providers.length > 0 && <p className="connections-intro">{t('connect.intro')}</p>}
       {providers.map((p) =>
         p.id === 'opencode-local' ? (
@@ -43,32 +42,15 @@ export function Connections({ members }: { members: CrewMember[] }) {
           <LoginConnection key={p.id} provider={p} />
         ),
       )}
-      {members.length > 0 && <CrewModels members={members} />}
+      {onCrew && (
+        <p className="connections-intro">
+          {t('connect.each')}{' '}
+          <Button variant="link" onClick={onCrew}>
+            {t('connect.crew')}
+          </Button>
+        </p>
+      )}
     </div>
-  );
-}
-
-// Who runs on which model, side by side, since what matters is that a check does not run on its maker's
-function CrewModels({ members }: { members: CrewMember[] }) {
-  const shared = useSharedModel();
-  return (
-    <section className="connection" aria-label={t('model.title')}>
-      <header className="connection-head">
-        <h3>{t('model.title')}</h3>
-      </header>
-      <p className="connection-how">{t(shared ? 'model.howShared' : 'model.how')}</p>
-      <ul className="crew-models">
-        {members
-          .filter((m) => m.status === 'hired' && !m.temp)
-          .map((m) => (
-            <li key={m.id}>
-              <MemberDot base={m.base} />
-              <span className="crew-model-who">{m.role}</span>
-              <ModelPicker member={m} shared={shared} />
-            </li>
-          ))}
-      </ul>
-    </section>
   );
 }
 

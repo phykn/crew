@@ -43,7 +43,6 @@ test('a question in a finished task is answered by who made it, and the task sta
     'coder: 코드 작성',
     'reviewer: 코드 검토',
     'tester: 시험',
-    'task.done',
     'user: 왜 이렇게 했어?',
     'reply: 빈 값도 다루려고요.',
   ]);

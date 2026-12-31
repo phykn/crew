@@ -296,7 +296,7 @@ export function WorkflowView({
         : t('wf.shipped');
   return (
     <section className="workflow-view" aria-label={t('wf.editor')}>
-      <Toolbar>
+      <Toolbar title={t('tab.workflow')}>
         <div className="workflow-kinds">
           <Segmented label={t('wf.kind')} value={kind} options={kindOptions} onChange={pickKind} />
         </div>

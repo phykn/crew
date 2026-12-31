@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Message, Session, Task } from '../../backend/domain/records';
 import type { CrewMember } from '../../backend/domain/crew';
 import type { TaskResult } from '../../backend/app/tasks';
@@ -7,7 +7,6 @@ import { call, follow, onStream } from '../api';
 import { giveBack } from '../drafts';
 import { lang } from '../lang';
 import type { First } from '../workspace';
-import type { ChangesTarget } from './Changes';
 import { type Command, Composer } from './Composer';
 import { showCard } from './AnswerCard';
 import { ChatStart, Messages, type Queued } from './Messages';
@@ -19,6 +18,8 @@ function keep<T>(have: T[], next: T[], same: (a: T, b: T) => boolean) {
 }
 const sameMessage = (a: Message, b: Message) =>
   a.id === b.id && a.createdAt === b.createdAt && a.question?.answer === b.question?.answer;
+// A task's own cards are answered in its window, so the talk with 리드 is only that
+const ours = (m: Message) => m.question === null || m.question.taskId === null;
 const sameTask = (a: Task, b: Task) =>
   a.id === b.id &&
   a.updatedAt === b.updatedAt &&
@@ -38,30 +39,26 @@ function useLatest<A extends unknown[], R>(fn: (...args: A) => R) {
 // The conversation of one session: it reads and follows the record, and hands what is said to the parts that draw it
 export function Chat({
   first,
-  hidden,
+  bar,
   members,
   session,
   mode,
   onMode,
-  onWaiting,
   onTask,
-  onChanges,
   onConnect,
   show,
   commands,
 }: {
   // What the window read before it drew, so the session it opens on starts with its messages in place
   first: First | null;
-  // A task's window stands in its place; what is streaming goes on being kept
-  hidden: boolean;
+  // Which conversation this is, and the way to another
+  bar: ReactNode;
   members: CrewMember[];
   session: Session;
   mode: Mode;
   onMode: (m: Mode) => void;
-  onWaiting: (waiting: boolean) => void;
   // Opens a task's own window, from its report
   onTask: (taskId: number) => void;
-  onChanges: (target: ChangesTarget) => void;
   // Opens the Connect tab, where a login or a key is put right
   onConnect: () => void;
   // The card a notification was about, brought into view once its session has been read
@@ -69,7 +66,7 @@ export function Chat({
   commands: Command[];
 }) {
   const opening = first?.session.id === session.id ? first : null;
-  const [messages, setMessages] = useState<Message[]>(opening?.messages ?? []);
+  const [messages, setMessages] = useState<Message[]>(() => opening?.messages.filter(ours) ?? []);
   const [tasks, setTasks] = useState<Task[]>(opening?.tasks ?? []);
   // The files each of the session's tasks left, for its report and its undo
   const [results, setResults] = useState<TaskResult[]>([]);
@@ -111,7 +108,8 @@ export function Chat({
     const id = session.id;
     const offMessages = follow(
       () => call('messages.list', { sessionId: id }),
-      (m) => {
+      (all) => {
+        const m = all.filter(ours);
         setMessages((have) => keep(have, m, sameMessage));
         setRead(id);
         setEnded(null);
@@ -143,8 +141,6 @@ export function Chat({
   }, [session.id]);
 
   const cards = useMemo(() => messages.flatMap((m) => (m.question?.answer === null ? [m.question] : [])), [messages]);
-  const waiting = cards.length > 0;
-  useEffect(() => onWaiting(waiting), [waiting]);
 
   // The saved answer can land a moment before its stream says it is done; then it would show twice
   const last = messages.at(-1);
@@ -216,7 +212,8 @@ export function Chat({
   const queuedHere = useMemo(() => queued.filter((q) => q.sessionId === session.id), [queued, session.id]);
   const words = lang();
   return (
-    <div className="chat" ref={root} hidden={hidden}>
+    <div className="chat" ref={root}>
+      {bar}
       <div className="conversation">
         {read === session.id && !messages.length && !busy ? (
           <ChatStart sessionId={session.id} />
@@ -229,7 +226,7 @@ export function Chat({
             results={results}
             tail={landed ? null : tail}
             busy={busy}
-            asking={cards.some((q) => q.taskId === null)}
+            asking={cards.length > 0}
             speaker={members.find((m) => m.base === 'interpreter')?.id}
             queued={queuedHere}
             lang={words}
@@ -237,7 +234,6 @@ export function Chat({
             onFound={closeFind}
             onSendNow={sendQueued}
             onTask={openTask}
-            onChanges={onChanges}
             onConnect={connect}
             onAgain={again}
           />

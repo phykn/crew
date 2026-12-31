@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CHANGE, launchApp, makeScratch, openProject } from './launch';
+import { CHANGE, launchApp, makeScratch, manage, openProject } from './launch';
 
-const SCRIPT = { 리드: [{ text: '안녕하세요' }, { text: '새 세션입니다' }] };
+const SCRIPT = { 리드: [{ text: '안녕하세요' }, { text: '새 대화입니다' }] };
 
 test('a slash lists the commands, Tab completes one, /clear opens a new session, and deleting a session shows what goes with it', async () => {
   const scratch = makeScratch();
@@ -23,10 +23,10 @@ test('a slash lists the commands, Tab completes one, /clear opens a new session,
   await page.getByLabel('메시지').press('Tab');
   await expect(page.getByLabel('메시지')).toHaveValue('/clear');
   await page.getByLabel('메시지').press('Enter');
-  await expect(page.getByLabel('세션')).toHaveText(/^빈 세션/);
+  await expect(page.getByLabel('대화 고르기')).toHaveText(/^빈 대화/);
   await expect(page.getByText('안녕하세요')).toHaveCount(0);
 
-  await page.getByRole('button', { name: '탐색기' }).click();
+  await manage(page);
   // Who worked in a session is folded under it
   await expect(page.getByLabel('프로젝트 목록')).not.toContainText('리드');
   await page.getByRole('button', { name: '안녕에서 일한 멤버' }).click();
@@ -59,7 +59,7 @@ test('a project whose folder was deleted is marked, cannot be picked or opened a
   await expect(page.getByRole('option', { name: /gone/ })).toContainText('폴더 없음');
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: '탐색기' }).click();
+  await manage(page);
   await page.getByRole('button', { name: 'gone 삭제' }).click();
   await expect(page.getByLabel('삭제 확인')).toContainText('폴더의 파일은 그대로 둡니다');
   await page.getByLabel('삭제 확인').getByRole('button', { name: '삭제', exact: true }).click();
@@ -95,7 +95,7 @@ test("the explorer lists a session's members in columns: every role, nickname, a
   await page.getByLabel('메시지').fill('검색 고쳐줘');
   await page.getByLabel('메시지').press('Enter');
   await expect(page.getByText('끝났습니다.')).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('button', { name: '탐색기' }).click();
+  await manage(page);
   await page.getByRole('button', { name: /에서 일한 멤버$/ }).click();
   await expect(page.locator('.tree-agent')).toHaveCount(5);
   const offsets = await page.locator('.tree-agent').evaluateAll((cells) =>
@@ -128,14 +128,13 @@ test('the explorer finds a session by its name, changes the name in place, and s
   await page.getByLabel('메시지').fill('로그인 화면');
   await page.getByLabel('메시지').press('Enter');
   await expect(page.getByText('네', { exact: true })).toBeVisible();
-  await page.getByLabel('세션').click();
-  await page.getByRole('option', { name: '새 세션' }).click();
-  await expect(page.getByLabel('세션')).toHaveText(/^빈 세션/);
+  await page.getByRole('button', { name: '새 대화' }).click();
+  await expect(page.getByLabel('대화 고르기')).toHaveText(/^빈 대화/);
   await page.getByLabel('메시지').fill('색 정하기');
   await page.getByLabel('메시지').press('Enter');
   await expect(page.locator('.answer-prompt')).toHaveText('무슨 색?');
 
-  await page.getByRole('button', { name: '탐색기' }).click();
+  await manage(page);
   const list = page.getByLabel('프로젝트 목록');
   // Whoever was talked with last comes first
   await expect(list.locator('.tree-session-name')).toHaveText(['색 정하기', '로그인 화면']);
@@ -162,7 +161,7 @@ test('the explorer finds a session by its name, changes the name in place, and s
   await page.getByLabel('이름으로 찾기').fill('DEMO');
   await expect(list.locator('.tree-session-name')).toHaveCount(2);
   await list.getByRole('button', { name: '가입 화면', exact: true }).click();
-  await expect(page.getByLabel('세션, 대답 대기')).toHaveText('가입 화면');
+  await expect(page.getByLabel('대화 고르기')).toHaveText('가입 화면');
   await expect(page.getByLabel('메시지')).toBeFocused();
   await app.close();
 });

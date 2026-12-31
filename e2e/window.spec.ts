@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answerFolderDialog, launchApp, makeScratch, openProject, taskRow } from './launch';
+import { answerFolderDialog, launchApp, makeScratch, manage, openProject, taskRow } from './launch';
 
 const startTask = (title: string) => ({
   call: { name: 'start_task', input: { original: '원문', title, request: 'r', kind: 'research' } },
@@ -97,15 +97,15 @@ test('the menu speaks the window’s language, holds its commands and their keys
   await expect.poll(async () => (await items()).map((i) => i.label)).toContain('파일');
   const korean = await items();
   expect(korean.filter((i) => i.key && !i.role).map((i) => `${i.label} ${i.key}`)).toEqual([
-    '새 세션 CmdOrCtrl+N',
+    '새 대화 CmdOrCtrl+N',
     '폴더 열기… CmdOrCtrl+O',
     '대화 CmdOrCtrl+1',
-    '로그 CmdOrCtrl+2',
-    '메모리 CmdOrCtrl+3',
-    '연결 CmdOrCtrl+4',
-    '크루 CmdOrCtrl+5',
-    '워크플로우 CmdOrCtrl+6',
-    '세션 목록 CmdOrCtrl+K',
+    '크루 CmdOrCtrl+2',
+    '로그 CmdOrCtrl+3',
+    '메모리 CmdOrCtrl+4',
+    '워크플로우 CmdOrCtrl+5',
+    '연결 CmdOrCtrl+6',
+    '대화 목록 CmdOrCtrl+K',
     '메시지 입력 CmdOrCtrl+L',
   ]);
   const roles = korean.map((i) => i.role?.toLowerCase());
@@ -118,16 +118,16 @@ test('the menu speaks the window’s language, holds its commands and their keys
   await pick(app, 'message');
   await expect(page.getByLabel('메시지')).toBeFocused();
   await pick(app, 'sessions');
-  await expect(page.getByRole('option', { name: '새 세션' })).toBeVisible();
+  await expect(page.getByRole('option', { name: /^빈 대화/ })).toBeVisible();
   await page.keyboard.press('Escape');
   // Behind a question nothing moves
-  await page.getByRole('button', { name: '탐색기' }).click();
+  await manage(page);
   await pick(app, 'log');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tab', { name: '대화' })).toHaveAttribute('aria-selected', 'true');
 
   await page.getByRole('group', { name: '언어' }).getByRole('button', { name: 'ENG' }).click();
-  await expect.poll(async () => (await items()).map((i) => i.label)).toContain('New Session');
+  await expect.poll(async () => (await items()).map((i) => i.label)).toContain('New Chat');
   await app.close();
 });
 
@@ -140,38 +140,37 @@ test('the message box has the focus from the start, and words typed right after 
   const box = page.getByLabel('메시지');
   await expect(box).toBeFocused();
   await say(page, 'fix the login page');
-  await expect(page.getByLabel('세션')).toHaveText('fix the login page');
+  await expect(page.getByLabel('대화 고르기')).toHaveText('fix the login page');
 
   // As soon as a hand is back on the keys: "f" on the picker would jump to the session whose name starts with it
-  await page.getByLabel('세션').click();
-  await page.getByRole('option', { name: '새 세션' }).click();
+  await page.getByRole('button', { name: '새 대화' }).click();
   await page.waitForTimeout(50);
   await page.keyboard.type('fix the tests', { delay: 40 });
   await expect(box).toHaveValue('fix the tests');
-  await expect(page.getByLabel('세션')).toHaveText(/^빈 세션/);
+  await expect(page.getByLabel('대화 고르기')).toHaveText(/^빈 대화/);
   // By the keyboard alone
-  await page.getByLabel('세션').focus();
+  await page.getByLabel('대화 고르기').focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('option', { name: '새 세션' })).toBeFocused();
+  await expect(page.getByRole('option', { name: /^빈 대화/ })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('option', { name: 'fix the login page' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByLabel('세션')).toHaveText('fix the login page');
+  await expect(page.getByLabel('대화 고르기')).toHaveText('fix the login page');
   await expect(box).toBeFocused();
   // Leaving the list without a pick goes back to the picker
-  await page.getByLabel('세션').click();
+  await page.getByLabel('대화 고르기').click();
   await page.keyboard.press('Escape');
-  await expect(page.getByLabel('세션')).toBeFocused();
+  await expect(page.getByLabel('대화 고르기')).toBeFocused();
 
   await answerFolderDialog(app, other);
   await pick(app, 'openFolder');
   await expect(page.getByLabel('프로젝트')).toContainText('other');
   await expect(box).toBeFocused();
-  // Closing the explorer gives the focus back to its button
-  await page.getByRole('button', { name: '탐색기' }).press('Enter');
+  // Closing the list of everything gives the focus back to the picker it was opened from
+  await manage(page);
   await expect(page.getByLabel('이름으로 찾기')).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: '탐색기' })).toBeFocused();
+  await expect(page.getByLabel('프로젝트')).toBeFocused();
   await app.close();
 
   app = await launchApp(scratch.db);
@@ -208,12 +207,13 @@ test('a card in another session is marked and told of, on the Dock icon too, and
   // The session the window shows says it on its own card
   await expect(page.getByRole('status').filter({ hasText: '대답을 기다립니다' })).toHaveCount(0);
 
-  await page.getByLabel('세션').click();
-  await page.getByRole('option', { name: '새 세션' }).click();
-  await expect(page.getByLabel('세션, 대답 대기')).toHaveText(/^빈 세션/);
-  await expect(page.getByRole('status')).toContainText('‘색 정하기’에서 대답을 기다립니다.');
-  await page.getByLabel('세션').click();
-  await expect(page.getByRole('option').first()).toHaveText(/^새 세션/);
+  await page.getByRole('button', { name: '새 대화' }).click();
+  await expect(page.getByLabel('대화 고르기')).toHaveText(/^빈 대화/);
+  // This project's cards are in the list on the left, so the line over the conversation is not said twice
+  const waiting = page.getByRole('region', { name: '나를 기다림' });
+  await expect(waiting).toContainText('다른 대화: 색 정하기');
+  await expect(page.getByRole('status').filter({ hasText: '대답을 기다립니다' })).toHaveCount(0);
+  await page.getByLabel('대화 고르기').click();
   await expect(page.getByRole('option', { name: '색 정하기' })).toContainText('대답 대기');
   await page.keyboard.press('Escape');
 
@@ -232,7 +232,7 @@ test('a card in another session is marked and told of, on the Dock icon too, and
     (globalThis as unknown as { notes: Electron.Notification[] }).notes[0].emit('click');
   });
   await expect(page.getByLabel('프로젝트')).toContainText('demo');
-  await expect(page.getByLabel('세션')).toHaveText('색 정하기');
+  await expect(page.getByLabel('대화 고르기')).toHaveText('색 정하기');
   await expect(page.getByRole('button', { name: '파랑' })).toBeFocused();
   await page.getByRole('button', { name: '파랑' }).click();
   await expect.poll(badge).toBe(0);

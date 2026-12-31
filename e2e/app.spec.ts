@@ -17,7 +17,7 @@ test("리드 answers from the help and opens this project's workflow editor", as
   const page = await openProject(app, scratch.project);
   await page.getByLabel('메시지').fill('워크플로우는 어디서 바꿔?');
   await page.getByLabel('메시지').press('Enter');
-  await expect(page.locator('.messages')).toContainText('tab on the right edits the steps');
+  await expect(page.locator('.messages')).toContainText('edits the steps as nodes');
 
   await page.getByLabel('메시지').fill('편집기 열어줘');
   await page.getByLabel('메시지').press('Enter');

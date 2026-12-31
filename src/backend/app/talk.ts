@@ -21,9 +21,8 @@ const ANSWER_SCHEMA = z.toJSONSchema(Answer, { target: 'draft-7', io: 'input' })
 const ADDED = /\n\n(?:The user's own words:|Always in scope \(set by|More from the user:)/;
 // How much of the talk so far goes with new words
 const RECENT = 8;
-// The status lines worth a line in the task's window; starts and stages show on its card
+// The status lines worth a line in the task's window; its start, its stages, and that it is done show on its card
 const NEWS = [
-  'task.done',
   'task.fail',
   'task.stopped',
   'task.limit',

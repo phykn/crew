@@ -46,7 +46,7 @@ Workers are the planner, researcher, coder, writer, reviewer, proofreader, and t
 | Images      | image                                          | Output folder | Sonnet         |
 | Librarian   | wiki                                           | Wiki only     | Sonnet         |
 
-On OpenCode everyone runs on the one model picked in the Connect tab, unless a member is given its own there. A check on a different model than the maker's is less likely to miss the same mistake.
+On OpenCode everyone runs on the one model picked in the Connect tab, unless a member is given its own in its window. A check on a different model than the maker's is less likely to miss the same mistake.
 
 **Talking to a task**
 

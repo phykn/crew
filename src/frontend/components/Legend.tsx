@@ -162,6 +162,7 @@ export function Legend({
             )}
           </div>
         )}
+        <p className="member-hint">{t('model.how')}</p>
         {shown && <Permissions memberId={shown.id} />}
         {/* The instructions are the model's own prompt, kept in English; few people need to read them */}
         <Fold label={t('legend.instructions')} className="def-fold">
